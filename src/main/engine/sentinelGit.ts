@@ -1,0 +1,308 @@
+// A fixed set of GitHub requests through the owner's gh. No branch, title or model
+// output is ever used as a command, URL, GraphQL selection or merge argument.
+import type { PullRequest, Revision } from '../../shared/sentinel';
+import { isRecord } from './ask';
+import { json } from './audit';
+import { exec, halted } from './exec';
+import { visible } from './fence';
+import { line } from './profile';
+import { target } from './project';
+import { find, START } from './pull';
+import { redact } from './redact';
+
+const LONG = 10_000_000;
+const invalid = () =>
+  new Error('GitHub returned incomplete pull request data. Refresh to try again.');
+const count = (x: unknown): x is number =>
+  typeof x === 'number' && Number.isSafeInteger(x) && x >= 0;
+export const oid = (x: unknown): x is string => typeof x === 'string' && /^[a-f0-9]{40}$/.test(x);
+export const numbered = (x: unknown): x is number => count(x) && x > 0 && x <= 2147483647;
+const clean = (value: unknown, max: number) => line(redact(visible(value)), max);
+
+export interface Remote extends PullRequest {
+  body: string;
+  state: 'OPEN' | 'MERGED' | 'CLOSED';
+}
+
+const fields = `
+  number state title body author { login } headRefName headRefOid baseRefName baseRefOid
+  isCrossRepository isDraft changedFiles additions deletions mergeStateStatus mergeable
+  statusCheckRollup { state contexts { totalCount } }
+  reviewDecision latestOpinionatedReviews(first: 50) { totalCount nodes { state } }
+`;
+
+function approval(pr: Record<string, unknown>): PullRequest['approval'] {
+  const r = pr.latestOpinionatedReviews;
+  if (
+    !isRecord(r) ||
+    !Array.isArray(r.nodes) ||
+    r.nodes.length !== r.totalCount ||
+    r.nodes.some(
+      (n: unknown) =>
+        !isRecord(n) || !['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(String(n.state)),
+    )
+  )
+    return 'unknown';
+  if (
+    pr.reviewDecision === 'CHANGES_REQUESTED' ||
+    r.nodes.some((n: unknown) => isRecord(n) && n.state === 'CHANGES_REQUESTED')
+  )
+    return 'changes';
+  if (pr.reviewDecision === 'REVIEW_REQUIRED') return 'required';
+  if (pr.reviewDecision === 'APPROVED') return 'approved';
+  return pr.reviewDecision === null ? 'none' : 'unknown';
+}
+
+function checks(rollup: unknown): PullRequest['ci'] {
+  if (
+    !isRecord(rollup) ||
+    !isRecord(rollup.contexts) ||
+    !count(rollup.contexts.totalCount) ||
+    !rollup.contexts.totalCount
+  )
+    return 'missing';
+  if (rollup.state === 'SUCCESS') return 'passed';
+  return rollup.state === 'FAILURE' || rollup.state === 'ERROR' ? 'failed' : 'pending';
+}
+
+function status(pr: Record<string, unknown>): PullRequest['merge'] {
+  if (pr.mergeable === 'CONFLICTING' || pr.mergeStateStatus === 'DIRTY') return 'conflicts';
+  if (pr.mergeStateStatus === 'BEHIND') return 'behind';
+  if (pr.mergeable !== 'MERGEABLE' || pr.mergeStateStatus === 'UNKNOWN') return 'unknown';
+  return pr.mergeStateStatus === 'CLEAN' ? 'clean' : 'blocked';
+}
+
+function parse(row: unknown, repo: Record<string, unknown>): Remote {
+  if (!isRecord(row)) throw invalid();
+  const {
+    number,
+    headRefOid: head,
+    baseRefOid: base,
+    headRefName: branch,
+    baseRefName: to,
+    isCrossRepository: fork,
+    isDraft: draft,
+    changedFiles: files,
+    additions,
+    deletions,
+    state,
+  } = row;
+  if (
+    !numbered(number) ||
+    !oid(head) ||
+    !oid(base) ||
+    typeof fork !== 'boolean' ||
+    typeof draft !== 'boolean' ||
+    !count(files) ||
+    !count(additions) ||
+    !count(deletions) ||
+    typeof branch !== 'string' ||
+    !branch ||
+    typeof to !== 'string' ||
+    !to ||
+    typeof row.title !== 'string' ||
+    typeof row.body !== 'string' ||
+    (state !== 'OPEN' && state !== 'MERGED' && state !== 'CLOSED')
+  )
+    throw invalid();
+  const primary = repo.defaultBranchRef;
+  return {
+    number,
+    head,
+    base,
+    branch: clean(branch, 255),
+    target: clean(to, 255),
+    fork,
+    draft,
+    files,
+    additions,
+    deletions,
+    state,
+    main: isRecord(primary) && primary.name === to && clean(to, 255) === to,
+    title: clean(row.title, 256),
+    body: clean(row.body, 4000),
+    author: isRecord(row.author) ? clean(row.author.login, 100) || 'unknown' : 'unknown',
+    ci: checks(row.statusCheckRollup),
+    approval: approval(row),
+    merge: status(row),
+    method:
+      repo.mergeCommitAllowed === true
+        ? 'merge'
+        : repo.squashMergeAllowed === true
+          ? 'squash'
+          : repo.rebaseMergeAllowed === true
+            ? 'rebase'
+            : null,
+  };
+}
+
+/** Use immutable commits even if the branch changes between the list and the review.
+ * A missing file, a binary, or a patch truncated by GitHub is never a clean review. */
+function comparison(result: unknown, pr: PullRequest) {
+  const partial = () =>
+    new Error('GitHub did not provide a complete text diff. Review this PR on GitHub.');
+  if (
+    !isRecord(result) ||
+    !isRecord(result.base_commit) ||
+    result.base_commit.sha !== pr.base ||
+    !Array.isArray(result.files) ||
+    !pr.files ||
+    pr.files !== result.files.length
+  )
+    throw partial();
+  let plus = 0,
+    minus = 0;
+  const parts: string[] = [];
+  for (const file of result.files as unknown[]) {
+    if (
+      !isRecord(file) ||
+      typeof file.filename !== 'string' ||
+      !file.filename ||
+      typeof file.patch !== 'string' ||
+      !file.patch ||
+      !count(file.additions) ||
+      !count(file.deletions) ||
+      !['added', 'modified', 'removed', 'renamed', 'copied', 'changed'].includes(
+        String(file.status),
+      ) ||
+      (file.status === 'renamed' && typeof file.previous_filename !== 'string') ||
+      (file.patch.match(/^\+/gm)?.length ?? 0) !== file.additions ||
+      (file.patch.match(/^-/gm)?.length ?? 0) !== file.deletions
+    )
+      throw partial();
+    plus += file.additions;
+    minus += file.deletions;
+    parts.push(
+      JSON.stringify([file.status, file.previous_filename, file.filename]) + '\n' + file.patch,
+    );
+  }
+  if (plus !== pr.additions || minus !== pr.deletions) throw partial();
+  const patch = parts.join('\n\n');
+  if (patch.length > 60_000)
+    throw new Error('This diff exceeds the 60,000 character review limit. Review it on GitHub.');
+  const safe = redact(patch);
+  const sensitive =
+    /auth|password|session|sign[-_ ]?(?:up|in)|log[-_ ]?in|oauth|permission|credential|secret|token|api[-_ ]?key|payment|checkout|billing|stripe|refund|paypal|charge|subscription|migrat|schema|database|\.sql\b|prisma|supabase|terraform|infra|docker|\.github|workflow|\.env\b|deploy|vercel\.json|netlify|kubernetes|package(?:-lock)?\.json|\.lock\b|\.ya?ml\b|\.tf\b|\.sh\b/i;
+  return { patch: safe, owner: result.behind_by !== 0 || safe !== patch || sensitive.test(patch) };
+}
+
+export function github(repo: string, bin = find()) {
+  const to = target(repo);
+  if (to.kind !== 'repo') throw invalid();
+  const { owner, repo: name } = to;
+  async function api(args: string[], input?: string) {
+    if (!bin) throw new Error('Install the GitHub CLI (gh) and sign in to review pull requests.');
+    if (halted()) throw new Error('Sentinel was stopped.');
+    const did = await exec(bin, args, { ...START, last: LONG, input });
+    if (did.code !== 0)
+      throw new Error(
+        did.code === 4
+          ? 'Sign in with gh auth login first.'
+          : 'GitHub could not confirm the request. Check access, repository rules and network, then refresh.',
+      );
+    if (did.out.length >= LONG) throw invalid();
+    return json(did.out);
+  }
+  async function query(which: number | null, after: string | null = null) {
+    if (which !== null && !numbered(which)) throw invalid();
+    const many = which === null;
+    const query = `query($owner:String!,$name:String!,${many ? '$after:String' : '$number:Int!'}){
+      repository(owner:$owner,name:$name){
+        nameWithOwner defaultBranchRef { name } mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
+        ${
+          many
+            ? `pullRequests(first:50,after:$after,states:[OPEN],orderBy:{field:CREATED_AT,direction:ASC}){
+          pageInfo { hasNextPage endCursor } nodes { ${fields} }
+        }`
+            : `pullRequest(number:$number){ ${fields} }`
+        }
+      }
+    }`;
+    const variables = { owner, name, ...(many ? { after } : { number: which }) };
+    const result = await api(
+      ['api', 'graphql', '--input', '-'],
+      JSON.stringify({ query, variables }),
+    );
+    if (
+      !isRecord(result) ||
+      result.errors ||
+      !isRecord(result.data) ||
+      !isRecord(result.data.repository)
+    )
+      throw invalid();
+    const project = result.data.repository;
+    if (
+      typeof project.nameWithOwner !== 'string' ||
+      project.nameWithOwner.toLowerCase() !== `${owner}/${name}`.toLowerCase()
+    )
+      throw invalid();
+    return project;
+  }
+  return {
+    async list(): Promise<Remote[]> {
+      const rows = new Map<number, Remote>();
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      for (;;) {
+        const project = await query(null, cursor);
+        const page = project.pullRequests;
+        if (!isRecord(page) || !Array.isArray(page.nodes) || !isRecord(page.pageInfo))
+          throw invalid();
+        for (const node of page.nodes as unknown[]) {
+          const pr = parse(node, project);
+          if (pr.state !== 'OPEN') throw invalid();
+          rows.set(pr.number, pr);
+        }
+        const { hasNextPage, endCursor } = page.pageInfo;
+        if (hasNextPage === false) return [...rows.values()];
+        if (
+          hasNextPage !== true ||
+          typeof endCursor !== 'string' ||
+          !endCursor ||
+          seen.has(endCursor)
+        )
+          throw invalid();
+        cursor = endCursor;
+        seen.add(cursor);
+      }
+    },
+    async view(number: number) {
+      const project = await query(number);
+      const pr = parse(project.pullRequest, project);
+      if (pr.number !== number) throw invalid();
+      return pr;
+    },
+    async diff(pr: PullRequest) {
+      if (!oid(pr.head) || !oid(pr.base)) throw invalid();
+      const result = await api([
+        'api',
+        '--method',
+        'GET',
+        `repos/${owner}/${name}/compare/${pr.base}...${pr.head}?per_page=1`,
+      ]);
+      return comparison(result, pr);
+    },
+    async merge(pr: Revision, method: PullRequest['method']) {
+      if (
+        !numbered(pr.number) ||
+        !oid(pr.head) ||
+        (method !== 'merge' && method !== 'squash' && method !== 'rebase')
+      )
+        throw invalid();
+      // No queue, auto-merge or admin override. GitHub rejects a different head at write time.
+      const result = await api([
+        'api',
+        '--method',
+        'PUT',
+        `repos/${owner}/${name}/pulls/${pr.number}/merge`,
+        '-f',
+        `sha=${pr.head}`,
+        '-f',
+        `merge_method=${method}`,
+      ]);
+      if (!isRecord(result) || result.merged !== true || !oid(result.sha))
+        throw new Error('Merge unconfirmed. Check GitHub before trying again.');
+      return result.sha;
+    },
+  };
+}
