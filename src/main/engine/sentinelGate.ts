@@ -90,14 +90,26 @@ export function preview(
   const failed = steps.filter((s) => !s.ok);
   const extra = focusedSteps(task.done);
   let focused = false;
-  if (failed.length && !saved.baseChanged && checks) {
+  let key = checks?.at ?? made.at;
+  if (failed.length && checks) {
     const fixed = new Set<string>();
     for (const repair of tasks) {
+      const base = repair.repairs?.base;
+      if (
+        repair.repairs &&
+        base?.passed &&
+        base.commit === pr.base &&
+        failed.some((s) => s.name === repair.repairs?.script) &&
+        Date.parse(base.at) > Date.parse(checks.at)
+      ) {
+        fixed.add(repair.repairs.script);
+        if (Date.parse(base.at) > Date.parse(key)) key = base.at;
+      }
       const landed = repairedAt(repair, pr.target);
       if (repair.repairs && landed && Date.parse(landed) > Date.parse(checks.at))
         fixed.add(repair.repairs.script);
     }
-    if (!failed.every((s) => fixed.has(s.name))) {
+    if (!saved.baseChanged && !failed.every((s) => fixed.has(s.name))) {
       if (
         !missing ||
         saved.sensitive ||
@@ -122,7 +134,7 @@ export function preview(
     required,
     focused,
     previous: checks?.at,
-    key: checks?.at ?? made.at,
+    key,
   };
 }
 

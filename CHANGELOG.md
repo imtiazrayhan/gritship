@@ -13,7 +13,9 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Changed
 
-- Helm checks projects and open task pull requests every 5 minutes. The first check still runs one minute after launch. Agent schedules and retry delays are unchanged.
+- Helm checks projects and open task pull requests every 5 minutes. The first check still runs one minute after launch.
+- Helm rechecks shared failures on the current default branch and keeps unrelated work moving when a repair stalls. A passing check can retire an obsolete repair and prompt Sentinel to recheck affected PRs. Each PR still needs its own passing checks.
+- For eligible local retries, Helm asks for a different approach and prefers another available coding model. A repeated blocker becomes one question on the task. **Overview → What’s next** shows repair progress and Sentinel’s latest decision.
 
 ## 0.10.0 - 2026-12-27
 

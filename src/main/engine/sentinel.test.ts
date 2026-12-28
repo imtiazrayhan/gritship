@@ -163,6 +163,58 @@ describe('Sentinel', () => {
       await auto();
       expect(remote.merge).toHaveBeenCalledTimes(1);
     });
+    it('uses a newer passing base check only to request a complete preview on that exact base', async () => {
+      const { put, io, root, remote } = project('autonomous');
+      const recheck = vi.fn<typeof checkPull>().mockResolvedValue({ ...passed, steps: failed });
+      const auto = () => refresh('demo', { ...io, automatic: () => true, recheck });
+      const proof = (commit: string, when: string) =>
+        put('board', {
+          tasks: [
+            waiting,
+            {
+              ...fix,
+              forged: undefined,
+              repairs: { script: 'test', out: null, base: { at: when, commit, passed: true } },
+            },
+          ],
+        });
+      proof(merged, later);
+      await auto();
+      proof(base, at);
+      await auto();
+      expect(recheck).not.toHaveBeenCalled();
+      proof(base, later);
+      await auto();
+      await auto();
+      expect(recheck).toHaveBeenCalledOnce();
+      expect(board('demo', root).tasks[0]?.forged).toMatchObject({ held: [hold] });
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+
+    it('retries once on fresh base evidence after a changed branch failed its first preview', async () => {
+      const { put, io, remote } = project('autonomous');
+      const recheck = vi.fn<typeof checkPull>().mockResolvedValue({ ...passed, steps: failed });
+      const auto = () => refresh('demo', { ...io, automatic: () => true, recheck });
+      put('board', { tasks: [waiting] });
+      await auto();
+      const next = { ...pr, base: merged };
+      remote.list.mockResolvedValue([next]);
+      remote.view.mockResolvedValue(next);
+      await auto();
+      await auto();
+      expect(recheck).toHaveBeenCalledOnce();
+      const proof = {
+        ...fix,
+        forged: undefined,
+        repairs: { script: 'test', out: null, base: { at: later, commit: merged, passed: true } },
+      };
+      put('board', { tasks: [waiting, proof] });
+      await auto();
+      await auto();
+      expect(recheck).toHaveBeenCalledTimes(2);
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+
     it('still collects focused evidence after the new default branch fails a full recheck', async () => {
       const { put, io, remote, root, run } = project('autonomous');
       const name = 'npm test -- test/site.test.ts';

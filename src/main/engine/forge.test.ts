@@ -24,6 +24,7 @@ import {
   LASTS,
   follow,
   repairPull,
+  checkBase,
   checkPull,
   mend as resume,
   known,
@@ -670,6 +671,73 @@ describe('work', () => {
     });
     expect(ai.jobs[0]?.sites).toBeUndefined();
     expect(ai.jobs[0]?.prompt).toContain('Title: Fix the link number 2');
+  });
+
+  it('rechecks only the failed script on the fetched default branch, leaving the clone alone', async () => {
+    const at = projects();
+    fs.writeFileSync(path.join(at.clone, 'README.md'), 'Unrelated local edit');
+    fs.writeFileSync(path.join(at.from, 'README.md'), 'Already fixed upstream');
+    gitIn(at.from, 'commit', '-am', 'fix');
+    const commit = gitIn(at.from, 'rev-parse', 'HEAD');
+    const status = gitIn(at.clone, 'status', '--porcelain');
+    const run = checks(passed, (dir) => {
+      expect(fs.readFileSync(path.join(dir, 'README.md'), 'utf8')).toBe('Already fixed upstream');
+      expect(fs.existsSync(path.join(dir, '.git'))).toBe(false);
+    });
+    const check = vi.fn(run.check);
+    const io = { root: at.root, ...roomy, check };
+    expect(await checkBase('thing', 'test', () => true, io)).toMatchObject({
+      commit,
+      step: { name: 'test', ok: true },
+    });
+    expect(check.mock.calls[0]?.[1]).toEqual({ only: ['test'] });
+    expect(gitIn(at.clone, 'status', '--porcelain')).toBe(status);
+    expect(await checkBase('thing', 'deploy', () => true, io)).toBeNull();
+    expect(await checkBase('thing', 'test', () => false, io)).toBeNull();
+    expect(check).toHaveBeenCalledOnce();
+  });
+
+  it('rejects incomplete, empty, marked or stale default branch checks', async () => {
+    const at = projects();
+    const io = { root: at.root, ...roomy };
+    for (const result of [
+      { ...passed, steps: [{ ...passed.steps[0]!, empty: true as const }] },
+      { ...passed, left: ['test'] },
+      { ...passed, marks: 'unread' as const },
+      { ...passed, workflow: { status: 'failed' as const, fingerprint: 'workflow' } },
+      { ...passed, steps: [] },
+    ]) {
+      expect(
+        await checkBase('thing', 'test', () => true, { ...io, check: async () => result }),
+      ).toBeNull();
+    }
+    const check = checks(passed, () => {
+      gitIn(at.from, 'commit', '--allow-empty', '-m', 'moved');
+    }).check;
+    expect(await checkBase('thing', 'test', () => true, { ...io, check })).toBeNull();
+  });
+
+  it('gives a blocked repair to another available coder with the previous diagnosis', async () => {
+    const at = projects([old(1, { repairs: { script: 'build', out: 'Offline' } })]);
+    const ai = tools(() => {}, said({ blocked: 'Missing font.' }), 'agy');
+    const io = { root: at.root, models, ask: ai.ask };
+    await work('thing', 1, io);
+    await work('thing', 1, { ...io, recovery: true });
+    expect(ai.jobs[0]?.model).toEqual(['gemini-4-neon-high', 'claude-opus-5-6']);
+    expect(ai.jobs[1]?.model).toEqual(['claude-opus-5-6', 'gemini-4-neon-high']);
+    expect(ai.jobs[1]?.prompt).toContain('Missing font.');
+    expect(ai.jobs[1]?.prompt).toContain('different approach');
+    expect(ai.jobs[1]?.prompt).toContain('smallest decision');
+  });
+
+  it('remembers which coder returned no change before trying another one', async () => {
+    const at = projects([old(1, { repairs: { script: 'build', out: 'Offline' } })]);
+    const ai = tools(() => {}, said(), 'claude');
+    const io = { root: at.root, models, ask: ai.ask };
+    await work('thing', 1, io);
+    expect(at.task(1)?.forged).toMatchObject({ why: 'empty', by: 'claude' });
+    await work('thing', 1, { ...io, recovery: true });
+    expect(ai.jobs[1]?.model).toEqual(['gemini-4-neon-high', 'claude-opus-5-6']);
   });
 
   it('starts from the newest state of the repo, and leaves the clone as it is', async () => {
@@ -1723,6 +1791,21 @@ describe('a check that fails without the change too', () => {
       checks: { steps: [ok('lint'), apart, ok('build')] },
     });
     expect(repair(at)).toHaveLength(1);
+  });
+
+  it('replaces a cached failure when Helm verifies a pass on the same commit', async () => {
+    const at = projects();
+    let bad = true;
+    const run = scripts((name, readme) =>
+      name === 'test' && (bad || readme === changed) ? 'offline' : null,
+    );
+    const io = { root: at.root, models, check: run.check, ask: tools().ask };
+    await work('thing', 1, io);
+    bad = false;
+    expect((await checkBase('thing', 'test', () => true, io))?.step.ok).toBe(true);
+    await work('thing', 2, io);
+    expect(run.runs.map((r) => r.only)).toEqual([null, ['test'], ['test'], null]);
+    expect(at.task(2)?.forged).toMatchObject({ checks: { left: ['build'] } });
   });
 
   it('is run there again after an hour, so that one bad moment hides no check for good', async () => {

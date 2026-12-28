@@ -458,6 +458,345 @@ describe('discovery for repositories on autopilot', () => {
   const enable = (root: string, more = {}) =>
     put(root, 'helm', { on: true, forge: true, beacon: true, content: false, ...more });
 
+  const broken = (id: number) =>
+    ready(id, {
+      forged: change({
+        checks: {
+          ran: true,
+          at: ago(1),
+          left: [],
+          steps: [{ name: 'build', ok: false, alone: true, secs: 1, out: 'Offline' }],
+        },
+        pushed: sent,
+      }),
+    });
+  const stuck = ready(3, {
+    repairs: { script: 'build', out: 'Offline' },
+    priority: 'p1',
+    forged: { ok: false, why: 'blocked', at: ago(1), detail: null },
+    notes: [{ by: 'forge', at: ago(1), text: 'The build needs the missing font file.' }],
+  });
+  const start = { task: 3, at: ago(1), ended: true as const };
+  const base = (ok: boolean) => ({
+    commit,
+    step: { name: 'build', ok, secs: 1, out: ok ? null : 'Font unavailable' },
+  });
+
+  it('keeps independent work moving when a repair is blocked or waiting on a PR', () => {
+    const root = projects();
+    enable(root, { content: true });
+    for (const forged of [
+      stuck.forged,
+      change({
+        checks: { ran: true, at: ago(1), left: [], steps: [base(false).step] },
+        fixes: { made: 5, stop: null, detail: null },
+      }),
+      change({ pushed: sent, opened: { ok: true, at: ago(1), number: 12 } }),
+    ]) {
+      putBoard(root, [
+        broken(1),
+        broken(2),
+        { ...stuck, forged },
+        ready(4),
+        ready(5, { kind: 'content' }),
+      ]);
+      const helm = known('thing', root, noon);
+      expect(helm.discovery).toMatchObject({ code: 1, content: 1, hours: 3 });
+      expect(helm.discovery?.repairUntil).toBeUndefined();
+      expect(helm.forge.next).toBe(4);
+      expect(helm.content?.next).toBe(5);
+    }
+  });
+
+  it('checks the unchanged branch once and retires an obsolete repair without passing the changes', async () => {
+    const root = projects();
+    enable(root, { starts: [start], radar: false, beacon: false });
+    put(root, 'autonomy', { mode: 'full' });
+    putBoard(root, [broken(1), broken(2), stuck, ready(4)]);
+    const checkBase = vi.fn(async () => base(true));
+    const forge = smith(root);
+    const io = {
+      root,
+      now,
+      models: both,
+      checkBase,
+      forge: forge.start,
+      ask: tools({ post: 'A tip for new users.' }).ask,
+    };
+    await round('thing', io, false);
+    await round('thing', io, false);
+    expect(checkBase).toHaveBeenCalledOnce();
+    expect(forge.got).toEqual([4]);
+    const board = boardOf('thing', root);
+    expect(board.tasks[2]).toMatchObject({
+      repairs: { base: { commit, at: ago(0), passed: true } },
+      closed: { as: 'done' },
+    });
+    expect(board.tasks[0]?.forged).toEqual(broken(1).forged);
+    expect(known('thing', root, noon).retries).toEqual([]);
+  });
+
+  it('gives a blocked repair one independent attempt, asks once, and continues with the queue', async () => {
+    const root = projects();
+    enable(root, { starts: [start], radar: false, beacon: false });
+    put(root, 'autonomy', { mode: 'custom', automatic: ['bugs'] });
+    putBoard(root, [
+      broken(1),
+      broken(2),
+      stuck,
+      ready(4, { kind: 'code', defect: true }),
+      ready(5, { area: 'seo' }),
+    ]);
+    const checkBase = vi.fn(async () => base(false));
+    const got: number[] = [];
+    const forge = async (name: string, id: number, retry?: boolean): Promise<Forging> => {
+      got.push(id);
+      if (id !== 3) return smith(root).start(name, id);
+      expect(retry).toBe(true);
+      expect(boardOf(name, root).tasks[2]?.repairs?.out).toBe('Font unavailable');
+      const result = forged(
+        name,
+        id,
+        { ok: false, at: ago(0), why: 'blocked', detail: null },
+        'Provide the local font or approve a fallback.',
+        root,
+      );
+      if (!result.ok) throw new Error('Could not write the test board');
+      return result;
+    };
+    const io = { root, now, models: both, checkBase, forge };
+    await round('thing', io, false);
+    await round('thing', io, false);
+    await round('thing', { ...io, now: () => new Date(ago(-2)) }, false);
+    expect(checkBase).toHaveBeenCalledOnce();
+    expect(got).toEqual([3, 4]);
+    const asks = boardOf('thing', root).tasks[2]?.notes?.filter((n) => n.asks);
+    expect(asks).toHaveLength(1);
+    expect(asks?.[0]).toMatchObject({ by: 'helm', text: expect.stringContaining('local font') });
+    const current = boardOf('thing', root);
+    putBoard(
+      root,
+      current.tasks.map((task) =>
+        task.id === 3
+          ? { ...task, notes: [...(task.notes ?? []), mine('Use the fallback.')] }
+          : task,
+      ),
+    );
+    const resumed = smith(root);
+    await round(
+      'thing',
+      {
+        ...io,
+        now: () => new Date(ago(-3)),
+        ask: tools({ tasks: [entry(3, { reply: 'I recorded your choice.', auto: 'yes' })] }).ask,
+        forge: resumed.start,
+      },
+      false,
+    );
+    expect(resumed.got).toEqual([3]);
+    expect(boardOf('thing', root).tasks[2]?.notes?.filter((n) => n.asks)).toHaveLength(1);
+  });
+
+  it('can finish the second attempt after a temporary model outage in an approved area', async () => {
+    const root = projects();
+    enable(root, { starts: [start], radar: false, beacon: false });
+    put(root, 'autonomy', { mode: 'custom', automatic: ['bugs'] });
+    putBoard(root, [broken(1), broken(2), stuck]);
+    const later = smith(root, { ok: false, why: 'later', detail: null, at: ago(0) });
+    const checkBase = vi.fn(async () => base(false));
+    const io = { root, now, models: both, checkBase, forge: later.start };
+    await round('thing', io, false);
+    expect(later.got).toEqual([3]);
+    const resumed = smith(root, { ok: false, why: 'blocked', detail: null, at: ago(-2) });
+    const forge = vi.fn(resumed.start);
+    await round('thing', { ...io, now: () => new Date(ago(-2)), forge }, false);
+    expect(forge).toHaveBeenCalledWith('thing', 3, true);
+    expect(boardOf('thing', root).tasks[2]?.notes?.filter((n) => n.asks)).toHaveLength(1);
+  });
+
+  it('does not retry or recheck a repair outside the approved area and discards a late result after a pause', async () => {
+    const root = projects();
+    enable(root, { starts: [start], radar: false, beacon: false });
+    putBoard(root, [broken(1), broken(2), stuck]);
+    const checkBase = vi.fn(async () => {
+      turn('thing', false, root);
+      return base(true);
+    });
+    const forge = smith(root);
+    const io = { root, now, models: both, checkBase, forge: forge.start };
+    put(root, 'autonomy', { mode: 'custom', automatic: ['features'] });
+    await round('thing', io, false);
+    expect(checkBase).not.toHaveBeenCalled();
+    put(root, 'autonomy', { mode: 'custom', automatic: ['bugs'] });
+    await round('thing', io, false);
+    expect(checkBase).toHaveBeenCalledOnce();
+    expect(forge.got).toEqual([]);
+    expect(boardOf('thing', root).tasks[2]).toEqual(stuck);
+  });
+
+  it('preserves a repair PR and ignores checks overtaken by an owner edit', async () => {
+    const root = projects();
+    enable(root, { radar: false, beacon: false });
+    const pr = change({ pushed: sent, opened: { ok: true, at: ago(1), number: 12 } });
+    const tasks = [broken(1), broken(2), { ...stuck, forged: pr }];
+    putBoard(root, tasks);
+    const io = { root, now, models: both, forge: smith(root).start };
+    await round(
+      'thing',
+      {
+        ...io,
+        checkBase: async () => {
+          putBoard(
+            root,
+            tasks.map((t) => (t.id === 3 ? { ...t, title: 'New request' } : t)),
+          );
+          return base(true);
+        },
+      },
+      false,
+    );
+    expect(boardOf('thing', root).tasks[2]?.repairs?.base).toBeUndefined();
+    await round('thing', { ...io, checkBase: async () => base(true) }, false);
+    const kept = boardOf('thing', root).tasks[2];
+    expect(kept).toMatchObject({
+      title: 'New request',
+      forged: pr,
+      repairs: { base: { passed: true } },
+    });
+    expect(kept?.closed).toBeUndefined();
+  });
+
+  it('leaves unsafe repairs and outstanding owner decisions alone', async () => {
+    const root = projects();
+    enable(root, { starts: [start], radar: false, beacon: false });
+    const checkBase = vi.fn(async () => base(true));
+    const forge = smith(root);
+    for (const task of [
+      {
+        ...stuck,
+        forged: { ok: false as const, why: 'unsafe' as const, detail: null, at: ago(1) },
+      },
+      {
+        ...stuck,
+        notes: [{ by: 'helm' as const, text: 'Which font?', asks: true as const, at: ago(1) }],
+      },
+      {
+        ...stuck,
+        forged: change({
+          checks: { ran: true, at: ago(1), left: [], steps: [base(false).step], marks: 'unread' },
+        }),
+      },
+    ]) {
+      putBoard(root, [broken(1), broken(2), task]);
+      await round('thing', { root, now, models: both, checkBase, forge: forge.start }, false);
+      expect(checkBase).not.toHaveBeenCalled();
+    }
+    expect(forge.got).toEqual([]);
+  });
+
+  it('waits after inconclusive checks and keeps other tasks moving without taking manual work', async () => {
+    const root = projects();
+    enable(root, { radar: false, beacon: false });
+    putBoard(root, [broken(1), broken(2), stuck, ready(4)]);
+    const checkBase = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(base(false));
+    const forge = smith(root);
+    const io = { root, now, models: both, checkBase, forge: forge.start };
+    await round('thing', io, false);
+    await round('thing', { ...io, now: () => new Date(ago(-0.25)) }, false);
+    expect(checkBase).toHaveBeenCalledOnce();
+    await round('thing', { ...io, now: () => new Date(ago(-1)) }, false);
+    await round('thing', { ...io, now: () => new Date(ago(-2)) }, false);
+    expect(checkBase).toHaveBeenCalledTimes(2);
+    expect(forge.got).toEqual([4]);
+    expect(boardOf('thing', root).tasks[2]?.closed).toBeUndefined();
+  });
+
+  it('exposes the latest Sentinel decision without fetching or sharing the pull request contents', () => {
+    const root = projects();
+    enable(root);
+    put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
+    const latest = { number: 24, at: ago(0), what: 'Owner review needed.' };
+    put(root, 'sentinel', {
+      repo: 'https://github.com/owner/thing',
+      at: ago(0),
+      error: null,
+      pulls: [],
+      history: [{ ...latest, head: commit, base: commit, target: 'main' }],
+    });
+    expect(known('thing', root, noon).sentinel?.latest).toEqual(latest);
+    put(root, 'sentinel', { history: [{ ...latest, number: 'invalid' }] });
+    expect(known('thing', root, noon).sentinel?.latest).toBeUndefined();
+  });
+
+  it('escalates a repeated failing check in full mode without endlessly reworking the same change', async () => {
+    const root = projects();
+    enable(root, { starts: [start], radar: false, beacon: false });
+    put(root, 'autonomy', { mode: 'full' });
+    const failed = change({
+      checks: {
+        ran: true,
+        at: ago(1),
+        left: [],
+        steps: [{ name: 'test', ok: false, secs: 1, out: 'Assertion failed on line 42' }],
+      },
+    });
+    putBoard(root, [ready(3, { forged: failed }), ready(4)]);
+    const mend = smith(root, failed);
+    const forge = smith(root);
+    const io = {
+      root,
+      now,
+      models: both,
+      mend: mend.start,
+      forge: forge.start,
+      ask: tools({ post: 'A tip for new users.' }).ask,
+    };
+    await round('thing', io, false);
+    await round('thing', { ...io, now: () => new Date(ago(-3)) }, false);
+    await round('thing', { ...io, now: () => new Date(ago(-4)) }, false);
+    expect(mend.got).toEqual([3]);
+    expect(forge.got).toEqual([4]);
+    expect(boardOf('thing', root).tasks[0]?.notes?.at(-1)).toMatchObject({
+      by: 'helm',
+      asks: true,
+      text: expect.stringContaining('Assertion failed on line 42'),
+    });
+    expect(known('thing', root, noon).retries).toEqual([]);
+  });
+
+  it('keeps a retry available when no model could run or the failure changed', async () => {
+    const checks = (out: string) => ({
+      ran: true as const,
+      at: ago(1),
+      left: [],
+      steps: [{ name: 'test', ok: false, secs: 1, out }],
+    });
+    for (const result of [
+      change({ checks: checks('First error'), fixes: { made: 0, stop: 'later', detail: null } }),
+      change({ checks: checks('Different error') }),
+    ]) {
+      const root = projects();
+      enable(root, { starts: [start], radar: false, beacon: false });
+      put(root, 'autonomy', { mode: 'full' });
+      putBoard(root, [ready(3, { forged: change({ checks: checks('First error') }) })]);
+      const mend = smith(root, result);
+      await round(
+        'thing',
+        {
+          root,
+          now,
+          models: both,
+          mend: mend.start,
+          ask: tools({ post: 'A tip for new users.' }).ask,
+        },
+        false,
+      );
+      expect(mend.got).toEqual([3]);
+      expect(boardOf('thing', root).tasks[0]?.notes?.some((n) => n.asks)).toBeFalsy();
+      expect(known('thing', root, noon).retries).toEqual([3]);
+    }
+  });
+
   it.each([
     [0, 1],
     [1, 3],

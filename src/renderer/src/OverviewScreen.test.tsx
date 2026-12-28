@@ -254,6 +254,67 @@ describe('OverviewScreen', () => {
     expect(next).not.toContain('fails on the base');
   });
 
+  it('shows recovery on the default branch without claiming the outstanding PRs passed', () => {
+    const checks = { ran: true, at: at(24), steps: [{ name: 'build', ok: false, alone: true }] };
+    const html = drawn({
+      board: {
+        ...facts.board,
+        tasks: [
+          task(1, made({ checks, opened: { ok: true, number: 41 } })),
+          task(2, made({ checks, opened: { ok: true, number: 42 } })),
+          task(3, {
+            repairs: {
+              script: 'build',
+              out: null,
+              base: { commit: 'a'.repeat(40), passed: true, at: at(25) },
+            },
+          }),
+        ],
+      },
+      helm: { ...facts.helm, radar: { on: false } },
+      forge: { task: null },
+    });
+    const next = part(html, 'What’s next');
+    expect(next).toContain(
+      'The build check passed on the default branch. 2 PRs still need rechecking.',
+    );
+    expect(next).not.toContain('fails on the base');
+  });
+
+  it('points to the repair question when an automatic attempt has already failed twice', () => {
+    const checks = { ran: true, at: at(24), steps: [{ name: 'build', ok: false, alone: true }] };
+    const html = drawn({
+      board: {
+        ...facts.board,
+        tasks: [
+          task(1, made({ checks })),
+          task(2, made({ checks })),
+          task(3, {
+            repairs: { script: 'build', out: null },
+            notes: [{ by: 'helm', asks: true, at: at(25), text: 'Which font?' }],
+          }),
+        ],
+      },
+      helm: { ...facts.helm, radar: { on: false } },
+      forge: { task: null },
+    });
+    expect(part(html, 'What’s next')).toContain('Repair #3 needs your answer.');
+  });
+
+  it('shows the latest Sentinel decision alongside the next eligible task', () => {
+    const html = resting({
+      sentinel: {
+        mode: 'autonomous',
+        requirePull: true,
+        github: true,
+        latest: { number: 60, at: at(25, '13:36'), what: 'Owner review needed.' },
+      },
+    });
+    expect(html).toContain('Sentinel');
+    expect(html).toContain('PR #60');
+    expect(html).toContain('Owner review needed.');
+  });
+
   it('links a waiting initiative to the step that needs verification', () => {
     const html = drawn({
       board: {

@@ -57,6 +57,7 @@ import { jobs } from './jobs';
 import { EACH, kept, load as logOf } from './log';
 import {
   able,
+  checkedBase,
   CHOICES,
   choicesOf,
   data,
@@ -75,13 +76,24 @@ import {
 } from './board';
 import { bySelf, heldRun, heldTask, lookedAt } from './connect';
 import { told } from './direct';
-import { endOf, follow, known as forgeOf, mend, work, workContent } from './forge';
+import {
+  checkBase,
+  endOf,
+  follow,
+  known as forgeOf,
+  mend,
+  repeatedFailure,
+  work,
+  workContent,
+} from './forge';
 import { isQuiet, quietOf } from './hours';
 import { onSleep } from './power';
 import { refresh as reviewPulls } from './sentinel';
 import { autonomyOf, parseAutonomy, sameSender, saveAutonomy } from './autonomy';
 import { known as senders } from './mail';
 import { policy } from './sentinelPolicy';
+import { load as sentinelState } from './sentinelState';
+import { redact } from './redact';
 import { stateOf as services } from './services';
 import {
   productContext,
@@ -484,7 +496,18 @@ const untouched = (did: Forged | undefined) => !did || (!did.ok && did.why === '
 function repairUntil(tasks: readonly Task[], affected: Map<string, Task[]>, now: Date) {
   let until = now.getTime();
   for (const task of tasks) {
-    if (task.closed || !task.repairs || repairedAt(task)) continue;
+    if (task.closed || !task.repairs || task.repairs.base?.passed || repairedAt(task)) continue;
+    // Give a new repair the first turn. Once it needs help or a PR, waiting
+    // for the same check on every unrelated task cannot advance the repair.
+    const made = task.forged;
+    if (
+      task.approval ||
+      !task.auto ||
+      task.outside ||
+      task.notes?.findLast((n) => n.by === 'helm')?.asks ||
+      (made && (!made.ok || made.checks || made.pushed || made.held?.length || made.fixes?.stop))
+    )
+      continue;
     const group = affected.get(task.repairs.script);
     if (!group || group.length < 2) continue;
     for (const { forged } of group) {
@@ -503,9 +526,20 @@ function rolledBack(task: Task) {
 
 /** Retry only work Helm started. Owner edits, discarded changes, published
  * branches and unsafe work folders must never become local retries. */
-function retryable(task: Task, starts: readonly Start[], now?: Date) {
+function retryable(task: Task, starts: readonly Start[], full: boolean, now?: Date) {
   const change = task.forged;
   if (!task.auto || task.approval || task.outside || task.closed) return false;
+  if (task.repairs?.base?.passed) return false;
+  // Outside full mode only a confirmed, still-failing repair with no local
+  // change gets a fresh attempt. Never take over a manually created change.
+  if (
+    !full &&
+    (!task.repairs?.base?.commit ||
+      !change ||
+      change.ok ||
+      (change.why !== 'blocked' && change.why !== 'empty' && change.why !== 'later'))
+  )
+    return false;
   if (change?.ok) {
     if (
       change.cleared ||
@@ -523,7 +557,8 @@ function retryable(task: Task, starts: readonly Start[], now?: Date) {
     (s) => s.task === task.id && Date.parse(s.at) >= Date.parse(task.added),
   );
   const last = attempts.at(-1);
-  if (!last || (!change && attempts.some((s) => s.ended))) return false;
+  const finished = attempts.some((s) => s.ended);
+  if (!last || (!full && !finished) || (!change && finished)) return false;
   if (!now) return true;
   const minutes = Math.min(24 * 60, PACE.retry * 2 ** Math.min(6, attempts.length - 1));
   return now.getTime() - Date.parse(last.at) >= minutes * 60_000;
@@ -535,6 +570,7 @@ function eligible(
   kind: TaskKind,
   delay?: string,
   retryAt?: Date,
+  full = false,
 ) {
   const unheard = waiting(tasks);
   return tasks.filter(
@@ -552,11 +588,11 @@ function eligible(
       ((untouched(task.forged) &&
         !starts.some(
           (one) =>
-            (retryAt || one.ended) &&
+            (full || one.ended) &&
             one.task === task.id &&
             Date.parse(one.at) >= Date.parse(task.added),
         )) ||
-        (retryAt && retryable(task, starts, retryAt))),
+        (retryAt && retryable(task, starts, full, retryAt))),
   );
 }
 
@@ -626,14 +662,15 @@ export function pick(
     starts,
     kind,
     full ? undefined : repairUntil(tasks, affected, now),
-    full ? now : undefined,
+    now,
+    full,
   );
   // Alternate due repairs and new work. Within repairs the longest wait wins.
-  if (full) {
+  const due = fit.filter((t) => retryable(t, starts, full, now));
+  if (due.length) {
     const last = starts.at(-1);
     const lastWasRetry = last && starts.some((s) => s.task === last.task && s !== last);
-    const due = fit.filter((t) => retryable(t, starts, now));
-    if (due.length && (!lastWasRetry || due.length === fit.length)) {
+    if (!lastWasRetry || due.length === fit.length) {
       return due.reduce((first, next) =>
         starts.findLastIndex((s) => s.task === first.id) <
         starts.findLastIndex((s) => s.task === next.id)
@@ -1173,7 +1210,7 @@ export interface Io {
   /** Has Beacon run once for a project, and returns what is known of Beacon after it. */
   beacon: (name: string) => Promise<Beacon>;
   /** Has Beacon work on one content task of a project, and returns how that went. */
-  beaconWork: (name: string, id: number) => Promise<Forging>;
+  beaconWork: (name: string, id: number, recovery?: boolean) => Promise<Forging>;
   /** Has Signal run once for a project, and returns what is known of Signal after it. */
   signal: (name: string, sending?: boolean) => Promise<Signal>;
   post?: (name: string, sender: Sender) => Post | undefined;
@@ -1188,9 +1225,10 @@ export interface Io {
     correcting: (worker: 'forge' | 'beacon') => void,
   ) => Promise<unknown>;
   /** Has Forge work on one code task of a project, and returns how that went. */
-  forge: (name: string, id: number) => Promise<Forging>;
+  forge: (name: string, id: number, recovery?: boolean) => Promise<Forging>;
+  checkBase: (name: string, script: string, allowed: () => boolean) => ReturnType<typeof checkBase>;
   /** Has the agent that made the change of a task go on from it, and returns how that ended. */
-  mend: (name: string, id: number) => Promise<Forging>;
+  mend: (name: string, id: number, recovery?: boolean) => Promise<Forging>;
   /** True when a run of Radar would get nothing that the last one did not get. It asks no AI. */
   same: (name: string, investigation?: Investigation) => Promise<boolean>;
   now: () => Date;
@@ -1385,13 +1423,13 @@ async function giveTask(
     const profile = profileOf(folder);
     const planned = profile && priorities(folder, tasks, profile, io.now());
     const task = cut ?? selected(folder, tasks, starts, kind, io.now(), planned?.preferred);
-    return task && { tasks, cut, task, budget: planned?.strategy.budget };
+    return task && { tasks, starts, cut, task, budget: planned?.strategy.budget };
   };
   // Only for a task that is there the tools are asked. That takes a moment, so all is read again.
   if (!next() || (await waits()) || jobs.waiting) return null;
   const given = next();
   if (!given) return null;
-  const { tasks, cut, task, budget } = given;
+  const { tasks, starts, cut, task, budget } = given;
 
   // Written down before the work begins, and taken back when it did not begin. The app can be
   // closed while the agent works. What was spent on the plan of the owner must count then too.
@@ -1436,7 +1474,15 @@ async function giveTask(
       : kind === 'content'
         ? io.beaconWork
         : io.forge;
-  const did = await runWorker(project.name, task.id).catch((error: unknown): Forging => ({
+  const recovery =
+    !cut &&
+    !!task.forged &&
+    !rolledBack(task) &&
+    (!untouched(task.forged) ||
+      starts.some(
+        (s) => s.ended && s.task === task.id && Date.parse(s.at) >= Date.parse(task.added),
+      ));
+  const did = await runWorker(project.name, task.id, recovery).catch((error: unknown): Forging => ({
     ok: false,
     why: 'failed',
     detail: short(reason(error)),
@@ -1462,6 +1508,32 @@ async function giveTask(
     );
     // Keep the attempt in the activity count even when no AI could finish the job.
     note(end === 'later' ? start : { ...start, ended: true });
+    if (recovery && task.forged && left && !halted() && !jobs.waiting && load(folder).on) {
+      const repeated = repeatedFailure(task.forged, left);
+      const by = left.by ?? task.by;
+      if (repeated && by !== 'you') {
+        const last = did.board.tasks.find((t) => t.id === task.id)?.notes?.at(-1);
+        const reason =
+          (!left.ok || left.fixes?.stop === 'blocked') && last?.by === (left.worker ?? 'forge')
+            ? line(redact(last.text), 370)
+            : '';
+        const reply = [
+          repeated,
+          reason,
+          'What should the agent try next? Reply here to resume this task.',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        // As with a normal Helm answer, a concurrent owner edit wins.
+        settle(
+          project.name,
+          decided({ tasks: [{ id: task.id, reply, asks: true }] }, [task]),
+          [task],
+          by,
+          io.root,
+        );
+      }
+    }
     return { ok: true, task: task.id, end };
   }
   // Nobody can go on with this change. Without a start that ended, Helm would try it at each look.
@@ -1664,6 +1736,62 @@ async function outreach(
   return last;
 }
 
+/** One sandbox check per scheduled round, without spending a model call.
+ * A fix can land independently of the repair's own branch. */
+async function revisit(project: Project, folder: string, io: Io) {
+  const { name } = project;
+  const { tasks } = boardOf(name, io.root);
+  const affected = affectedByCheck(tasks);
+  const waitingForHelm = waiting(tasks);
+  const repair = tasks.find((task) => {
+    const base = task.repairs?.base;
+    return (
+      task.repairs &&
+      task.forged &&
+      (task.forged.ok ? !task.forged.checks?.marks : task.forged.why !== 'unsafe') &&
+      !task.closed &&
+      !task.approval &&
+      !task.outside &&
+      task.auto &&
+      kindOf(task) === 'code' &&
+      !repairedAt(task) &&
+      !base?.passed &&
+      affected.has(task.repairs.script) &&
+      !waitingForHelm.includes(task) &&
+      !task.notes?.findLast((n) => n.by === 'helm')?.asks &&
+      prerequisite(tasks, task.id) === null &&
+      (!base || !within(Date.parse(base.at), io.now(), base.commit ? PACE.quiet * 60 : PACE.retry))
+    );
+  });
+  if (!repair?.repairs) return;
+  const allowed = () => {
+    const saved = load(folder);
+    const current = find(name, io.root);
+    if (
+      jobs.waiting ||
+      halted() ||
+      !saved.on ||
+      rests(saved, io.now()) ||
+      current?.repo !== project.repo ||
+      current?.added !== project.added ||
+      readingOf(name, io.root).reading ||
+      forgeOf(name, io.root).task !== null
+    )
+      return false;
+    const board = boardOf(name, io.root);
+    const latest = board.tasks.find((t) => t.id === repair.id);
+    return (
+      enabled(saved, board.tasks, 'forge') &&
+      !!latest &&
+      !latest.approval &&
+      JSON.stringify(latest) === JSON.stringify(repair)
+    );
+  };
+  if (!allowed()) return;
+  const result = await io.checkBase(name, repair.repairs.script, allowed).catch(() => null);
+  if (allowed()) checkedBase(name, repair, io.now().toISOString(), result, io.root);
+}
+
 async function once(project: Project, folder: string, io: Io, force: boolean): Promise<void> {
   // Helm and Radar work from what GritShip understood of the product. A reading that goes on
   // replaces those words, and sets the clone anew.
@@ -1758,6 +1886,15 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
         .catch((error: unknown) => console.error('sentinel:', reason(error)));
     });
   }
+  if (
+    !force &&
+    on &&
+    project.repo &&
+    !correcting &&
+    !ended() &&
+    boardOf(name, io.root).tasks.some((t) => t.repairs && !t.closed && t.forged)
+  )
+    await takes('forge', () => revisit(project, folder, io));
   const strategy = priorities(folder, boardOf(name, io.root).tasks, profile, io.now()).strategy;
   const order: Timer[] = strategy.budget?.on
     ? strategy.budget.discovery.map(({ name }) =>
@@ -1924,6 +2061,17 @@ let strained: Strain | null = null;
 /** The rounds that are going on, by project folder. */
 const going = new Map<string, Promise<void>>();
 
+function latestReview(folder: string, repo: string | null) {
+  if (!repo) return;
+  try {
+    const last = sentinelState(folder, repo).history[0];
+    if (last) return { number: last.number, at: last.at, what: line(redact(last.what), 180) };
+  } catch {
+    // Pull requests reports unreadable history. Keep Overview available.
+  }
+  return undefined;
+}
+
 function helmOf(folder: string, project: Project, root: string, now: Date): Helm {
   const saved = load(folder);
   const {
@@ -2002,13 +2150,13 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     ...(autonomy && { autonomy }),
     ...((autonomy || posts.length) && { posts }),
     ...(on &&
-      autonomy?.mode === 'full' && {
+      (autonomy?.mode === 'full' || tasks.some((t) => t.repairs?.base?.commit)) && {
         retries: tasks
           .filter((task) => {
             const code = kindOf(task) === 'code';
             return (
               (code ? forge : beacon && content) &&
-              retryable(task, code ? starts : contentStarts) &&
+              retryable(task, code ? starts : contentStarts, autonomy?.mode === 'full') &&
               !task.notes?.findLast((note) => note.by === 'helm')?.asks &&
               prerequisite(tasks, task.id) === null
             );
@@ -2028,7 +2176,13 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     ...(scan && { discovery: scan }),
     ...(sentinel &&
     (sentinel.mode !== 'off' || tasks.some((t) => t.forged?.ok && t.forged.opened?.ok))
-      ? { sentinel: { ...sentinel, github: services(folder).github } }
+      ? {
+          sentinel: {
+            ...sentinel,
+            github: services(folder).github,
+            latest: latestReview(folder, project.repo),
+          },
+        }
       : {}),
     radar: { on: radar, next: limited(scouting(board, tries, saved.passed, scan?.hours)) },
     beacon: { on: beacon, next: limited(NEXT.beacon(project.name, root, saved)) },
@@ -2086,14 +2240,15 @@ function whole(io: Partial<Io>): Io {
     ask: live('helm'),
     radar: (project, investigation) => radar(project, { root, investigation }),
     beacon: (project) => runBeacon(project, { root }),
-    beaconWork: (project, id) => workContent(project, id, { root }),
+    beaconWork: (project, id, recovery) => workContent(project, id, { root, recovery }),
     signal: (project, sending) => runSignal(project, { root, sending }),
     agent: (project, id) => runAgent(project, id, { root }),
     pulls: (project) => follow(project, root),
     sentinel: (project, automatic, correcting) =>
       reviewPulls(project, { root, automatic, correcting }),
-    forge: (project, id) => work(project, id, { root }),
-    mend: (project, id) => mend(project, id, { root }),
+    forge: (project, id, recovery) => work(project, id, { root, recovery }),
+    mend: (project, id, recovery) => mend(project, id, { root, recovery }),
+    checkBase: (project, script, allowed) => checkBase(project, script, allowed, { root }),
     same: (project, investigation) => unchanged(project, { root, investigation }),
     now: () => new Date(),
     ...io,

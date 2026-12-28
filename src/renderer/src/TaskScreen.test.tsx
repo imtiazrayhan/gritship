@@ -196,6 +196,17 @@ describe('one task', () => {
     expect(drawn()).not.toContain('What the check printed');
   });
 
+  it('shows the latest default branch result separately from earlier failure output', () => {
+    const result = (commit: string | null, passed: boolean) =>
+      drawn({ repairs: { script: 'test', out: 'Earlier error', base: { at, commit, passed } } });
+    const fixed = result(pushed.commit, true);
+    expect(fixed).toContain('Passed on aaaaaaaa');
+    expect(fixed).toContain('Previous failure output');
+    expect(fixed).toContain('Earlier error');
+    expect(result(pushed.commit, false)).toContain('Failed on aaaaaaaa');
+    expect(result(null, false)).toContain('No conclusive result');
+  });
+
   it('shows what was written under it, with who wrote it and when', () => {
     const notes: Task['notes'] = [
       { at: '2020-03-04T18:02:00', text: 'Use the <b>name</b>.' },
