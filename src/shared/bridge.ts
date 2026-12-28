@@ -6,6 +6,7 @@ import type { Beacon } from './beacon';
 import type { Board, Changed, Closed, Own, TaskEdit } from './board';
 import type { Chats, Named, Taken } from './chat';
 import type { Finding } from './doctor';
+import type { Sentinel, Request, Policy } from './sentinel';
 import type { Forge, Forging, Pair, Patch, Preview } from './forge';
 import type { Helm, Quiet } from './helm';
 import type {
@@ -30,6 +31,13 @@ import type { UsageSummary } from './usage';
 
 /** Everything that the page can ask the app for. */
 export interface Bridge {
+  sentinel: {
+    known(name: string): Promise<Sentinel>;
+    configure(name: string, policy: Policy): Promise<Sentinel>;
+    refresh(name: string): Promise<Sentinel>;
+    act(name: string, request: Request): Promise<Sentinel>;
+    page(name: string, id: number): Promise<boolean>;
+  };
   browserChecks: import('./journey').BrowserActions;
   outcomes: OutcomeActions;
   pulse: {

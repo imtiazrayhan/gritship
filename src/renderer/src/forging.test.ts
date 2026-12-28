@@ -86,7 +86,7 @@ describe('offer', () => {
 describe('pledge', () => {
   it('says what Forge does and does not do, before the user starts it', () => {
     expect(pledge(false)).toBe(
-      'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, and stops after two corrections in a row that bring the checks no further, or after five in all. A second AI model then reads the change, and what it finds goes back to the first one once. When no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back, such as a changed script of package.json, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. For a branch that it pushed by itself, GritShip also makes the pull request, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac. Nothing reaches the main branch: for that you merge the pull request on GitHub. The work is on your AI plan and can take a few minutes.',
+      'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, and stops after two corrections in a row that bring the checks no further, or after five in all. A second AI model then reads the change, and what it finds goes back to the first one once. When no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back, such as a changed script of package.json, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. For a branch that it pushed by itself, GritShip also makes the pull request, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac. Nothing reaches the main branch automatically. Use Assisted mode in Pull requests or merge the pull request on GitHub. The work is on your AI plan and can take a few minutes.',
     );
     expect(pledge(true)).toMatch(/a few minutes\. The change that is there now is replaced\.$/);
   });
@@ -97,7 +97,7 @@ describe('pledge', () => {
 
     expect(on).not.toContain('Nothing reaches the main branch');
     expect(on).toContain(
-      'The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, when every check passed and there is nothing in it for you to look at first, such as a new package. No person reads it before that. GritShip then looks at https://thing.example/ for 10 minutes, and undoes the release when the page stops answering. When it does not release such a change, it makes a pull request for it, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac.',
+      'The release is switched on. When Require pull requests is on, Sentinel’s merge settings apply. Otherwise GritShip can release a change directly if checks pass and nothing requires your review, such as a new package. GritShip then looks at https://thing.example/ for 10 minutes, and undoes the release when the page stops answering. When it does not release such a change, it makes a pull request for it, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac.',
     );
     // The rest is the same, word for word.
     expect(on.replace(/The release is switched on.*?gh has on this Mac\./, '')).toBe(
@@ -277,7 +277,7 @@ describe('the push', () => {
       sent: true,
     });
     expect(pulled(did, 'UTC')).toEqual({
-      said: 'Pull request 12 for this change was open on GitHub on 25 December 2026 at 09:46. The button at the top opens it. GritShip merges nothing. For the main branch, you merge the pull request on GitHub.',
+      said: 'Pull request 12 for this change was open on GitHub on 25 December 2026 at 09:46. The button at the top opens it. Use Pull requests to review it with Sentinel.',
       problem: false,
     });
     expect(way(did)).toBe('Open pull request 12');
@@ -640,7 +640,7 @@ describe('the release', () => {
 
   it('says what the switch does, off and on', () => {
     const what =
-      'a change that GritShip pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and in which there is nothing for you to look at first, such as a changed script of package.json, a new package, a test that is left out or a change of the database. Any other change waits for you.';
+      'unless you require pull requests, an eligible change can go straight to the main branch without a person reading it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and in which there is nothing for you to look at first, such as a changed script of package.json, a new package, a test that is left out or a change of the database. Any other change waits for you. The following applies to direct releases.';
 
     expect(mandate({ on: false, url: null })).toBe(
       `With this switch on, Forge and Beacon release by themselves: ${what} GritShip looks at the live page before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right. To switch it on, name the live page of the product. GritShip looks at it once, and it must answer.`,

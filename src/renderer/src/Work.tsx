@@ -616,6 +616,9 @@ export function Work({
               </pre>
             )}
             {pull && <p className={pull.problem ? 'note problem' : 'note'}>{pull.said}</p>}
+            {did?.ok && did.opened?.ok && !did.opened.end && (
+              <a href={to(project.name, { on: 'pulls' })}>Review with Sentinel</a>
+            )}
           </div>
         </Panel>
       )}

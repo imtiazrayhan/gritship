@@ -262,11 +262,11 @@ export function errand(on: boolean, pace: Pace, worker: Worker = 'forge'): strin
 export function caution(live: string | null, script?: string): Line {
   return live
     ? {
-        text: `Caution: the release is switched on for this project. A change that is pushed like this goes to the main branch too, when every check passed and there is nothing in it for you to look at first, such as a new package. So it goes live with no step of yours. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.${probed(script)}`,
+        text: `Auto-deploy is on. Require pull requests sends changes through the PR queue. Otherwise a change can go live without your approval when every check passes and nothing needs your review. For direct releases, GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.${probed(script)}`,
         problem: true,
       }
     : {
-        text: 'The release is switched off for this project, so nothing reaches the main branch by itself. For that you merge the pull request on GitHub.',
+        text: 'Auto-deploy is off. Nothing reaches the main branch automatically. You can merge in Assisted mode or on GitHub.',
         problem: false,
       };
 }
@@ -558,8 +558,8 @@ export const share = (worker: Worker = 'forge'): string =>
 /** What Forge does with a change while the release switch is on. Without a live page it cannot be turned on. */
 export const further = ({ on, url }: Release): string =>
   on || url
-    ? 'A change that passed every check also goes to the main branch.'
-    : 'A change that passed every check also goes to the main branch. To switch it on, name the live page first.';
+    ? 'Eligible changes can reach the main branch automatically. Require pull requests prevents direct releases.'
+    : 'Eligible changes can reach the main branch automatically. Require pull requests prevents direct releases. To switch it on, name the live page first.';
 
 /** What Helm does while the switch for Radar, Beacon or Signal is on: a title, and a line under it. */
 export function cadence(which: Timer, pace: Pace): { title: string; words: string } {

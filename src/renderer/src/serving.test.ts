@@ -41,6 +41,7 @@ describe('what the screen says of the switch of GitHub', () => {
       'changes nothing',
       'the runs of GitHub Actions that failed on the main branch in the last 14 days',
       'the open Dependabot alerts',
+      'Assisted mode allows a merge you request',
       'the 20 newest open issues',
       'goes to the vendor of the AI tool',
       'Anybody can write an issue. So each task from a run that got issues waits for you: Helm never gives it to Forge.',

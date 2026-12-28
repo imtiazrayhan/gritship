@@ -16,6 +16,13 @@ import { basename, join } from 'node:path';
 import { crashes, crashLog, STUCK, told, UNSTARTED } from './crash';
 import { look } from './doctor';
 import { latest } from './download';
+import {
+  act as decidePull,
+  configure as setSentinel,
+  known as sentinelOf,
+  pullPage,
+  refresh as checkPulls,
+} from './engine/sentinel';
 import { acting, onActing } from './engine/acting';
 import { known as activityOf } from './engine/activity';
 import {
@@ -669,6 +676,11 @@ function start(): void {
       freshMenu();
     }
   });
+  answer('sentinel:known', (name) => sentinelOf(name));
+  answer('sentinel:configure', (name, settings) => setSentinel(name, settings));
+  answer('sentinel:refresh', (name) => checkPulls(name));
+  answer('sentinel:act', (name, request) => decidePull(name, request));
+  answer('sentinel:page', (name, id) => open(pullPage(name, id)));
   answer('forge:known', (name) => forgeOf(name));
   answer('forge:work', (name, id) => work(name, id));
   answer('forge:check', (name, id) => recheck(name, id));

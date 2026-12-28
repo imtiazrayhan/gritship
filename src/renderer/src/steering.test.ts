@@ -543,7 +543,7 @@ describe('errand', () => {
 describe('caution', () => {
   it('says plainly that a change goes live without the user when the release is on', () => {
     expect(caution('https://thing.example/')).toEqual({
-      text: 'Caution: the release is switched on for this project. A change that is pushed like this goes to the main branch too, when every check passed and there is nothing in it for you to look at first, such as a new package. So it goes live with no step of yours. GritShip then looks at https://thing.example/ for 10 minutes, and undoes the release when the page stops answering.',
+      text: 'Auto-deploy is on. Require pull requests sends changes through the PR queue. Otherwise a change can go live without your approval when every check passes and nothing needs your review. For direct releases, GritShip then looks at https://thing.example/ for 10 minutes, and undoes the release when the page stops answering.',
       problem: true,
     });
   });
@@ -559,7 +559,7 @@ describe('caution', () => {
 
   it('says that nothing reaches the main branch when the release is off', () => {
     expect(caution(null)).toEqual({
-      text: 'The release is switched off for this project, so nothing reaches the main branch by itself. For that you merge the pull request on GitHub.',
+      text: 'Auto-deploy is off. Nothing reaches the main branch automatically. You can merge in Assisted mode or on GitHub.',
       problem: false,
     });
   });
@@ -929,7 +929,7 @@ describe('the short line under a switch', () => {
       words: 'Helm starts Signal when its last run is 24 hours old and fewer than 5 drafts wait.',
     });
     expect(further({ on: false, url: 'https://thing.example/' })).toBe(
-      'A change that passed every check also goes to the main branch.',
+      'Eligible changes can reach the main branch automatically. Require pull requests prevents direct releases.',
     );
     expect(further({ on: false, url: null })).toContain('name the live page first');
     expect(cadence('beacon', { ...pace, beacon: 3 }).title).toBe('Run every 3 days');

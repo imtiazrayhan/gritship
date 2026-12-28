@@ -33,6 +33,7 @@ export type Place =
   | { on: 'task'; id: number }
   | { on: 'new-task' }
   | { on: 'changes' }
+  | { on: 'pulls' }
   /** `id` is the draft that is open beside the list. Null opens the first one of the tab. */
   | { on: 'drafts'; tab: (typeof DRAFTS)[number]; id: number | null }
   /** `talk` is the conversation that is open beside the list. Null opens none. */
@@ -73,6 +74,7 @@ function placeOf([first, second, third]: readonly string[], asked: URLSearchPara
       if (id) return { on: 'task', id };
       return { on: 'tasks', tab: oneOf(TASKS, asked.get('tab')) ?? 'open' };
     }
+    case 'pulls':
     case 'changes':
       return { on: first };
     case 'settings': {
@@ -160,6 +162,8 @@ function pathOf(place: Place): string {
       return '/agents/new';
     case 'changes':
       return '/changes';
+    case 'pulls':
+      return '/pulls';
     case 'settings':
       if (place.connect) return '/settings?connect=' + place.connect;
       return place.tab ? '/settings?tab=' + place.tab : '/settings';

@@ -38,6 +38,7 @@ describe('Inside', () => {
       ['Overview', '', '#/p/thing'],
       ['Tasks', '', '#/p/thing/tasks'],
       ['Changes', '', '#/p/thing/changes'],
+      ['Pull requests', '', '#/p/thing/pulls'],
       ['Drafts', '', '#/p/thing/drafts'],
       ['Mailbox', '', '#/p/thing/mailbox'],
       ['Activity', '', '#/p/thing/activity'],
@@ -98,6 +99,9 @@ describe('Inside', () => {
   it('has no row for changes in a project without a repo, which has no code', () => {
     const site = { ...project, repo: null, site: 'https://thing.example/' };
     expect(rows(drawn(state(), undefined, site)).map(([name]) => name)).not.toContain('Changes');
+    expect(rows(drawn(state(), undefined, site)).map(([name]) => name)).not.toContain(
+      'Pull requests',
+    );
   });
 
   it('counts the open tasks and the drafts that wait, and shows no zero', () => {
@@ -179,6 +183,7 @@ describe('Inside', () => {
     expect(lockedNames(unreadHtml)).toEqual([
       'Tasks',
       'Changes',
+      'Pull requests',
       'Drafts',
       'Mailbox',
       'Activity',

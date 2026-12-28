@@ -56,8 +56,8 @@ export function pledge(
   worker: Worker = 'forge',
 ): string {
   const main = live
-    ? `The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, when every check passed and there is nothing in it for you to look at first, such as a new package. No person reads it before that. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.${probed(script)} When it does not release such a change, it makes a pull request for it, ${WITH_GH}.`
-    : `For a branch that it pushed by itself, GritShip also makes the pull request, ${WITH_GH}. Nothing reaches the main branch: for that you merge the pull request on GitHub.`;
+    ? `The release is switched on. When Require pull requests is on, Sentinel’s merge settings apply. Otherwise GritShip can release a change directly if checks pass and nothing requires your review, such as a new package. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.${probed(script)} When it does not release such a change, it makes a pull request for it, ${WITH_GH}.`
+    : `For a branch that it pushed by itself, GritShip also makes the pull request, ${WITH_GH}. Nothing reaches the main branch automatically. Use Assisted mode in Pull requests or merge the pull request on GitHub.`;
   const opening =
     worker === 'beacon'
       ? 'Beacon fetches the newest state of the repo and has an AI write or edit the content for this task, in a folder and on a branch of its own.'
@@ -543,7 +543,7 @@ export function pulled(
   }
   if (pull.ok) {
     return {
-      said: `Pull request ${pull.number} for this change was open on GitHub on ${when}. The button at the top opens it. GritShip merges nothing. For the main branch, you merge the pull request on GitHub.`,
+      said: `Pull request ${pull.number} for this change was open on GitHub on ${when}. The button at the top opens it. Use Pull requests to review it with Sentinel.`,
       problem: false,
     };
   }
@@ -734,7 +734,7 @@ export function launched(
 /** What the release switch of a project does, said next to it. */
 export function mandate(release: Release): string {
   const what =
-    'a change that GritShip pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and in which there is nothing for you to look at first, such as a changed script of package.json, a new package, a test that is left out or a change of the database. Any other change waits for you.';
+    'unless you require pull requests, an eligible change can go straight to the main branch without a person reading it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and in which there is nothing for you to look at first, such as a changed script of package.json, a new package, a test that is left out or a change of the database. Any other change waits for you. The following applies to direct releases.';
   const test = (page: string) =>
     `GritShip looks at ${page} before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right.`;
   return release.on && release.url

@@ -24,6 +24,7 @@ const places: [Place, string][] = [
   [{ on: 'task', id: 9 }, '/tasks/9'],
   [{ on: 'new-task' }, '/tasks/new'],
   [{ on: 'changes' }, '/changes'],
+  [{ on: 'pulls' }, '/pulls'],
   [{ on: 'drafts', tab: 'waiting', id: null }, '/drafts'],
   [{ on: 'drafts', tab: 'sent', id: 3 }, '/drafts/3?tab=sent'],
   [{ on: 'mailbox', talk: null }, '/mailbox'],

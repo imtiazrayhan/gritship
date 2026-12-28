@@ -87,6 +87,7 @@ describe('Next and Work', () => {
     const push = drawn(change({ pushed: undefined }));
 
     expect(buttons(pull)).toEqual(['Open pull request 12', ...again]);
+    expect(pull).toContain('Review with Sentinel');
     expect(filled(pull)).toEqual(['Open pull request 12']);
     expect(buttons(push)).toEqual(['Commit and push the branch', ...again]);
     expect(filled(push)).toEqual(['Commit and push the branch']);

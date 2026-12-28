@@ -137,6 +137,7 @@ const places: [Place, string][] = [
   [{ on: 'task', id: 9 }, 'Fix the login'],
   [{ on: 'new-task' }, 'Add task'],
   [{ on: 'changes' }, 'Changes'],
+  [{ on: 'pulls' }, 'Pull requests'],
   [{ on: 'drafts', tab: 'waiting', id: null }, 'Drafts'],
   [{ on: 'mailbox', talk: null }, 'Mailbox'],
   [{ on: 'activity', who: null }, 'Activity'],

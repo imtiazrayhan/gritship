@@ -5,6 +5,13 @@ import type { Bridge } from '../shared/bridge';
 // The page reaches the system only through what is listed here. Each entry asks the main
 // process one fixed question: the page cannot name a channel, a file or a program.
 const bridge: Bridge = {
+  sentinel: {
+    known: (name) => ipcRenderer.invoke('sentinel:known', name),
+    configure: (name, policy) => ipcRenderer.invoke('sentinel:configure', name, policy),
+    refresh: (name) => ipcRenderer.invoke('sentinel:refresh', name),
+    act: (name, request) => ipcRenderer.invoke('sentinel:act', name, request),
+    page: (name, id) => ipcRenderer.invoke('sentinel:page', name, id),
+  },
   browserChecks: {
     known: (name) => ipcRenderer.invoke('browser-checks:known', name),
     turn: (name, on) => ipcRenderer.invoke('browser-checks:turn', name, on),

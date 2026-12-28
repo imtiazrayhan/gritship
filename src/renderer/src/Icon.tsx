@@ -9,7 +9,15 @@ const SHAPES = {
       <circle cx="6" cy="6" r="2.4" />
       <circle cx="6" cy="18" r="2.4" />
       <circle cx="18" cy="18" r="2.4" />
-      <path d="M6 8.4v7.2M18 15.6V10a4 4 0 0 0-4-4h-2.5" />
+      <path d="M6 8.4v7.2M8.4 6h2.1a7.5 7.5 0 0 1 7.5 7.5v2.1" />
+    </>
+  ),
+  pulls: (
+    <>
+      <circle cx="6" cy="6" r="2.4" />
+      <circle cx="6" cy="18" r="2.4" />
+      <circle cx="18" cy="18" r="2.4" />
+      <path d="M6 8.4v7.2M18 15.6V10a4 4 0 0 0-4-4h-3m3-3-3 3 3 3" />
     </>
   ),
   drafts: (

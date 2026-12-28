@@ -109,6 +109,7 @@ const SCREENS = [
     holds: ['tasks', 'task', 'new-task'],
   },
   { name: 'Changes', icon: 'changes', place: { on: 'changes' }, holds: ['changes'] },
+  { name: 'Pull requests', icon: 'pulls', place: { on: 'pulls' }, holds: ['pulls'] },
   {
     name: 'Drafts',
     icon: 'drafts',
@@ -184,7 +185,9 @@ export function Inside({
       />
       <div>
         {/* A website without a repo has no code that Forge could change. */}
-        {SCREENS.filter(({ name }) => name !== 'Changes' || project.repo).map((screen) => (
+        {SCREENS.filter(
+          ({ place }) => (place.on !== 'changes' && place.on !== 'pulls') || project.repo,
+        ).map((screen) => (
           <Row
             key={screen.name}
             href={leads(screen.place)}

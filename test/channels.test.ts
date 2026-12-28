@@ -70,7 +70,7 @@ describe('the channels between the page and the app', () => {
   // The app opens an address outside itself in one place only: the function `open`. The engine
   // makes each address that it gets, from the name of a project and a number, or takes it from
   // GitHub, as for a preview. The page of the app gives no part of one. Only an address of the web or of a mail gets out.
-  it('opens no address outside the app but the five that the engine gives it', () => {
+  it('opens no address outside the app but the six that the engine gives it', () => {
     expect(all(main, /\bshell\.(\w+)\(/g)).toEqual(['openExternal']);
     // The import and that one use: nothing takes `shell` under another name.
     expect(main.match(/\bshell\b/g)).toHaveLength(2);
@@ -82,15 +82,16 @@ describe('the channels between the page and the app', () => {
       ...main.matchAll(/answer\('([^']+)', \(name, id\) => open\((\w+)\(name, id\)\)\);/g),
     ].map(([, channel, maker]) => [channel, maker]);
     expect(calls).toEqual([
+      ['sentinel:page', 'pullPage'],
       ['forge:page', 'page'],
       ['signal:mail', 'letter'],
       ['signal:page', 'source'],
     ]);
-    // The fourth is a conversation at Gmail. The page gives its number, and the engine makes the
+    // The fifth is a conversation at Gmail. The page gives its number, and the engine makes the
     // address from that and from the address of the owner.
     const talk = "answer('mailbox:page', (service, id) => open(talkAt(service, id, mailOf())));";
     expect(main).toContain(talk);
-    // The fifth is the preview of a change. Its address comes from GitHub, and the engine holds it
+    // The sixth is the preview of a change. Its address comes from GitHub, and the engine holds it
     // to a page of the web. The page of the app hears only whether there is one.
     const flat = main.replace(/\s+/g, ' ');
     const asks = 'const found = await preview(name, id);';
@@ -102,10 +103,11 @@ describe('the channels between the page and the app', () => {
       `answer('forge:visit', async (name, id) => { ${asks} return open(${there} ? found.url : null); });`,
     );
     expect(main).toMatch(/import \{[^}]*\bpreview\b[^}]*\} from '\.\/engine\/forge';/);
-    // `open` is named where it is written and in these five calls, and nowhere else.
+    // `open` is named where it is written and in these six calls, and nowhere else.
     expect(main.match(/\bopen\b/g)).toHaveLength(1 + calls.length + 2);
     expect(main).toMatch(/import \{[^}]*\bpage as talkAt\b[^}]*\} from '\.\/engine\/mailbox';/);
-    // The three that make an address are the engine's own.
+    // The four that make an address are the engine's own.
+    expect(main).toMatch(/import \{[^}]*\bpullPage\b[^}]*\} from '\.\/engine\/sentinel';/);
     expect(main).toMatch(/import \{[^}]*\bpage\b[^}]*\} from '\.\/engine\/forge';/);
     expect(main).toMatch(
       /import \{[^}]*\bletter\b[^}]*\bsource\b[^}]*\} from '\.\/engine\/signal';/,
