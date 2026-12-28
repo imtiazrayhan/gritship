@@ -15,9 +15,9 @@ In a repository:
 2. The way in: routes, pages, handlers, commands. Find them by their names. This is your map.
 3. The code that carries risk. Read it whole: whatever takes input from outside (a form, a request, a webhook, an upload), sign-in and sessions, payments, whatever deletes or sends, and whatever builds a query, a command, a path or HTML out of input.
 4. Search for empty catch blocks, TODO or FIXME, skipped tests and risky use of input. Without search, check only files you already read.
-5. Secret files, such as env and key files. Their names alone are evidence. Never open or search inside them.
+5. Keep env and key files closed and out of searches. Their names show which files exist. A filename alone cannot prove that a live secret was exposed.
 6. Promises. Take each thing that the README, the docs or a page says the product does, and find the code that does it.
-7. Tests. Find the test files by their names and hold them against the code of step 3. A risky part that no test names is a finding. When you have no search and the list in your request does not hold every file, you do not know which tests there are: then file no task that says a test is missing.
+7. Tests. Follow callers into integration tests and shared fixtures. A test can cover a path without naming its helper. File a gap only when you can identify a risky behavior the assertions miss and a case that would catch it. A partial file list or a missing name cannot establish a gap.
 
 About twenty files read whole are enough for most products. Past that, search, or stop.
 
@@ -30,6 +30,10 @@ When the request gives you a list that GritShip looked up, begin there. It is ev
 Trace a promise from a public page through the handler and saved state to the result on screen. Check a retry. For example, someone accepts an invitation while signed out. What saves the invitation, what does sign-in restore and which team opens? Cite the exact branch that loses the invitation. A test of the parser alone cannot settle that question.
 
 Give the starting state, action and observable result. For a completed initiative, check the handoff between steps. Passing checks on each step can still miss a broken handoff.
+
+For private data, trace the account from the session through each read, write and cache hit. Verify the shared guard before reporting a missing check. Cite locations without copying private values.
+
+For a performance finding, count the work behind one action. Check actual limits and batching. Separate a reproducible increase in work from a measured delay. One slow page load alone cannot identify the cause.
 
 ## What clears the bar
 
@@ -62,9 +66,10 @@ When you found more than you may file, keep first what removes real risk, then w
 - done: something that can be checked: "a POST without a token gets 401, and a test covers it". Never "works".
 - auto: true only when the whole change is in the repository, is small, and the checks of the project can show it. For routine choices the owner delegated in this request, follow the product brief and existing behavior. For other decisions, set auto to false and explain what needs deciding.
 
-## Two more files
+## When to read more
 
-Read the relevant guide once before step 3.
+In a repository, read only the matching references once when the guide folder is available.
 
 - `references/security.md`: accounts, payments, uploads, an API that others call, or a feature that asks an AI model.
 - `references/ux-flows.md`: a sign-up, a payment or another form that a visitor has to get through.
+- `references/performance.md` for repeated requests, large lists or resources that outlive the action.

@@ -194,6 +194,7 @@ describe('Team Chat', () => {
     expect(jobs[0]).toMatchObject({ tools: [], model: 'claude-haiku-5-5' });
     expect(jobs[0]?.cwd).toBeUndefined();
     expect(jobs[0]?.prompt).toContain('Why is the page not ranking?');
+    expect(jobs[0]?.prompt).toMatch(/forge[^.]*performance/i);
     expect(fits(jobs[0]!.schema, { agents: ['forge', 'beacon'] })).toBeNull();
     expect(fits(jobs[0]!.schema, { agents: ['nobody'] })).toBeTruthy();
     expect(jobs[1]?.prompt).toContain('You are Beacon');
@@ -1518,6 +1519,19 @@ describe('what an agent is asked in a chat', () => {
     expect(brief('forge', project, profile(), [], [you('Hello')])).toContain(
       '- task: the number of the task for "note" and for "begin", and 0 for every other one.',
     );
+  });
+
+  it.each([
+    ['radar', /reproducible.*risk/i],
+    ['forge', /access.*work.*test/i],
+    ['beacon', /reader.*source/i],
+    ['signal', /publisher.*opt-out/i],
+  ] as const)('gives %s a distinct focus in read-only chat', (who, focus) => {
+    const prompt = brief(who, project, profile(), [], [you('What should we check?')]);
+    expect(prompt).toMatch(focus);
+    expect(prompt).toContain('You cannot run anything.');
+    expect(prompt).not.toContain('run the checks of the project');
+    expect(prompt).not.toContain('<skill');
   });
 
   it('keeps the words of the owner in a block that they cannot end', () => {

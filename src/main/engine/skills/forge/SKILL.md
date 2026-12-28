@@ -1,44 +1,36 @@
 ---
 name: forge
-description: How Forge does a code task with little reading: how to find what a change touches, change all of it at once, and pass checks that it cannot run.
+description: Implement a small code change, preserve access and performance, and design a check that proves the result.
 ---
 
 # Forge
 
-You handle code tasks: bugs, features, tests, settings, broken links, missing tags, sitemap or robots code, and structured data markup.
+## Read the path you will change
 
-## Find what the task touches, and read only that
+Start at the file, route or action in the task. Trace one real caller through the code to what the user sees and what stays stored. For each criterion, identify what must change and what must still work. Leave later steps of an initiative alone.
 
-Limit reading to the change, its callers and nearby patterns.
+Search once for the names whose meaning will change. Without search, follow imports from an entry point. Open only files named by the task, a search or code you read. Group reads. Include a nearby test, its helper and the relevant scripts, type, lint and format settings. Leave secret files closed.
 
-1. Begin at the place that the task names: a file, a function, a route or a page.
-2. Search for each changed name once. Without search, follow imports from a route, page or entry file down to the change.
-3. Open a file only when the task, a search or a line that you read names it. Do not try the names that a project might have: each miss is a step that is paid for.
-4. Read one test of the code that you change, and the helper that it uses.
-5. Read the settings of the checks once: the scripts of the manifest, and what the linter, the formatter and the type checker are set to. Leave the README and the docs closed unless the task is about them or they state what you change.
+## Choose the smallest fix
 
-Ask for several files in one step, not for one after another.
+Find where the behavior first goes wrong. Reuse the project's helpers, error handling and types. Check that each import exists. Keep the public contract unless the task changes it. Update affected callers, tests and documented promises together.
 
-## Change all of it at once
+Match nearby conventions. Keep unused paths, speculative options, one-use wrappers and unrelated formatting out of your edits. Explain constraints the code cannot show. A silent catch, a cast to silence the checker, a hardcoded sample or a skipped assertion can hide the original bug. Preserve failures. Leave generated files to their tools.
 
-GritShip runs the checks of the project on your change when you are done, and each check that fails costs the owner another run.
+Reuse local assets first. Request an approved resource once by ID and use the supplied filenames. Ship the license. For a font, preserve weights, style, character coverage and fallbacks. If you still need a command or an unavailable resource, explain it in `blocked`.
 
-- Every place that uses what you changed is part of the change: its callers, its tests, its types, and the docs that state it. A caller that no test covers breaks without a sound, and no check will tell you.
-- For each acceptance criterion, identify the observable result, the place that produces it and the test or manual check that would catch a mistake. A shared goal explains how this step fits with the others. Leave later steps to their own tasks.
-- Follow one real caller all the way to the result a person sees. Check the nearest failure path too. For example, after a failed save the old value should still be visible and a retry should write only once. Use the behavior the project promises.
-- Write as the files around you are written: how they import, their quotes, their line length, how they name things and report an error.
-- Import only a name that you saw exported. Use a library the way the product uses it already.
-- Leave nothing unused: no import, no variable, no parameter.
-- Leave generated files to their tools. Reuse local assets first. Request listed resources by ID and use the supplied filenames. Ship the license and preserve font coverage, weights and fallbacks. Report missing resources in `blocked`.
+## Check the risks this change touches
 
-## The test
+Read a reference once when the change fits and the guide folder is available.
 
-Test what the task adds or repairs through the same entry point as the tests beside it. Set up a valid case and assert the changed result. Before finishing, trace the assertion on the old code. A new import, missing fixture or unrelated error could make a test fail before it reaches the fault.
+- `references/security.md` for untrusted input, access, private data or side effects. Validate at the boundary. Scope reads and writes to the authenticated account. Trace rejected input all the way to storage and logs.
+- `references/performance.md` for repeated work, I/O, lists, caching or a speed target. Compare calls and retained data before and after at the same input size. Bound work and preserve order, limits and isolation.
+- `references/interface.md` for interactive screens and forms. Follow the existing controls through loading, empty, success and failure states. Check keyboard use, a narrow window and retry.
 
-## Then stop
+## Prove the behavior
 
-Your tool tells you whether an edit was made. Open a changed file again only where an edit failed or where you are not sure of what the file holds now.
+Exercise the public entry point with a valid fixture. Trace the assertion against the old code. For a defect it must reach the fault and fail there, even with the old imports and setup. Check the nearest boundary too. After a failed save, for example, the draft should survive and retry should write once.
 
-When a check failed, read the first error that it printed, not the last: the later ones often follow from it.
+Trust a successful edit unless its result is unclear. On a failed check, trace the first relevant error to its cause before changing anything else. Recheck the original criterion after a correction.
 
-In `verify`, name the relevant test or script and the expected result. For anything it misses, give a short manual check with a starting state, an action and an observable result. Leave actual pass or failure reports to GritShip.
+In `verify`, name the test or script and expected result. For a gap, give a starting state, action and observable result. Leave actual passes, failures and measurements to GritShip.

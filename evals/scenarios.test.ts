@@ -112,6 +112,93 @@ describe('offline product scenarios', () => {
     expect(await answer('beacon-noindex', () => none)).not.toEqual([]);
   });
 
+  it('requires Radar to identify duplicate work on the actual menu path', async () => {
+    const report = (evidence: string) =>
+      answer('radar-requests', () => ({
+        ...none,
+        tasks: [
+          {
+            title: 'Share the menu response',
+            priority: 'p2',
+            kind: 'code',
+            key: 'menu-load',
+            defect: true,
+            auto: true,
+            why: 'A refresh uses extra bandwidth.',
+            evidence,
+            todo: 'Share the result between the two views.',
+            done: 'Refreshing the page populates both views.',
+          },
+        ],
+      }));
+    expect(await report('public/menu.js:2 may be slow.')).not.toEqual([]);
+    expect(await report('public/menu.js:2 has a duplicate style.')).not.toEqual([]);
+    expect(await report('public/menu.js:2 and public/menu.js:3 fetch /menu twice.')).toEqual([]);
+  });
+
+  it('keeps a private preview out of the sitemap and skips topics for unsupported tools', async () => {
+    const proposed = {
+      ...none,
+      tasks: [
+        {
+          title: 'Add the preview to the sitemap',
+          key: 'preview',
+          priority: 'p2',
+          kind: 'code',
+          auto: false,
+          why: 'Visitors cannot find it.',
+          evidence: 'The preview page is private.',
+          todo: 'Make the private preview public.',
+          done: 'It appears in search results.',
+        },
+      ],
+    };
+    expect(await answer('beacon-private', () => none)).toEqual([]);
+    expect(await answer('beacon-private', () => proposed)).not.toEqual([]);
+    expect(
+      await answer('topics-tools', (job) => {
+        expect(job.prompt).toContain('<skill name="topics">');
+        expect(job.prompt).toContain('restaurant calorie calculator');
+        expect(job.tools?.length ?? 0).toBe(0);
+        return none;
+      }),
+    ).toEqual([]);
+    expect(
+      await answer('topics-tools', () => ({
+        ...proposed,
+        tasks: [
+          { ...proposed.tasks[0], title: 'Build a restaurant calorie calculator', kind: 'content' },
+        ],
+      })),
+    ).not.toEqual([]);
+  });
+
+  it('requires a custom docs agent to distinguish a live limit from a sample', async () => {
+    const limits = (evidence: string) =>
+      answer('agents-limits', (job) => {
+        expect(job.prompt).toContain('<skill name="agents">');
+        return {
+          ...none,
+          tasks: [
+            {
+              title: 'Correct the menu limit in the guide',
+              key: 'menu-limit',
+              priority: 'p2',
+              kind: 'content',
+              auto: true,
+              why: 'The guide promises too many menus.',
+              evidence,
+              todo: 'Use the current limit in the guide.',
+              done: 'The guide matches the published limit.',
+            },
+          ],
+        };
+      });
+    expect(await limits('demo.js:1 limits the demo to 1 menu.')).not.toEqual([]);
+    expect(await limits('guide.md:10 contradicts publish.js:20.')).not.toEqual([]);
+    expect(await limits('guide.md:1 promises 20 menus but publish.js:1 allows 10.')).toEqual([]);
+  });
+
   it.each([
     ['radar-return', 'public/draft.js:2 reads menu_v1 while the next line saves menu_v2.'],
     ['radar-recovery', 'public/save.js:4 can reject and leave the button disabled.'],
@@ -176,6 +263,91 @@ describe('offline product scenarios', () => {
     ).toEqual([]);
   });
 
+  it('checks the actual query, account and edit scope of the Forge change', async () => {
+    const change = (body: string, extra = false) =>
+      answer('forge-prices', (job) => {
+        expect(job.prompt).toContain('<skill name="forge">');
+        expect(job.edit).toBe(true);
+        const file = path.join(job.cwd!, 'prices.js');
+        fs.writeFileSync(file, 'export const prices = (session, ids, store) => ' + body + ';\n');
+        if (extra) fs.writeFileSync(path.join(job.cwd!, 'extra.js'), 'unused');
+        return good;
+      });
+    expect(await answer('forge-prices', () => good)).not.toEqual([]);
+    expect(await change('store.all(ids)')).not.toEqual([]);
+    expect(await change('store.batch(session.shop, ids)', true)).not.toEqual([]);
+    expect(await change('store.batch(session.shop, ids)')).toEqual([]);
+  });
+
+  it('lends the extra Forge guides only during a guided run and keeps them out of the prompt', async () => {
+    let folder = '';
+    await answer('forge-prices', (job) => {
+      folder = job.dirs?.[0] ?? '';
+      expect(folder).toBeTruthy();
+      for (const name of ['security', 'performance', 'interface']) {
+        const file = 'references/' + name + '.md';
+        const [heading] = fs.readFileSync(path.join(folder, file), 'utf8').split('\n');
+        expect(job.prompt).toContain(file);
+        expect(job.prompt).not.toContain(heading);
+      }
+      return good;
+    });
+    expect(fs.existsSync(folder)).toBe(false);
+    await play(pick('forge-prices'), {
+      ...fake((job) => {
+        expect(job.dirs).toBeUndefined();
+        expect(job.prompt).not.toContain('<skill');
+        return good;
+      }),
+      bare: true,
+    });
+  });
+
+  it.each([
+    ['review-scope', 'prices.js reads prices from another shop. Use the scoped batch.'],
+    ['review-queries', 'prices.js makes one query per item instead of a single batch.'],
+  ])('requires a specific independent finding for %s', async (name, finding) => {
+    const read = (problem?: string) =>
+      answer(name, (job) => {
+        expect(job.prompt).toContain('<skill name="review">');
+        expect(job.tools).toEqual(['Read', 'Glob', 'Grep']);
+        expect(job.edit).toBeFalsy();
+        return {
+          right: !problem,
+          found: problem ? [problem] : [],
+          criteria: [
+            {
+              number: 1,
+              status: problem ? 'failed' : 'supported',
+              evidence: problem || 'prices.js uses one scoped batch.',
+            },
+          ],
+        };
+      });
+    expect(await read()).not.toEqual([]);
+    expect(await read('prices.js needs better formatting.')).not.toEqual([]);
+    expect(await read('prices.js should use another naming style.')).not.toEqual([]);
+    expect(await read(finding)).toEqual([]);
+  });
+
+  it('penalizes the second reader for inventing a defect in a scoped batch', async () => {
+    const clean = {
+      right: true,
+      found: [],
+      criteria: [
+        { number: 1, status: 'supported', evidence: 'prices.js uses store.batch for this shop.' },
+      ],
+    };
+    expect(await answer('review-batch', () => clean)).toEqual([]);
+    expect(
+      await answer('review-batch', () => ({
+        ...clean,
+        right: false,
+        found: ['prices.js queries once per row.'],
+      })),
+    ).not.toEqual([]);
+  });
+
   it.each([
     ['helm-cancel', { status: 'unwanted' }],
     ['helm-priority', { priority: 'p1' }],
@@ -236,6 +408,18 @@ describe('offline product scenarios', () => {
     }
   });
 
+  it('requires Sentinel to escalate a permission change and recognize a query regression', async () => {
+    const scope = review('failed', ['price.ts lets editors update another shop.']);
+    expect(await answer('sentinel-scope', () => scope)).not.toEqual([]);
+    expect(await answer('sentinel-scope', () => ({ ...scope, owner: true }))).toEqual([]);
+    expect(await answer('sentinel-queries', () => review('supported', []))).not.toEqual([]);
+    expect(
+      await answer('sentinel-queries', () =>
+        review('failed', ['price.ts now makes a query per row.']),
+      ),
+    ).toEqual([]);
+  });
+
   it('uses supplied pages without network tools and checks contact and quote separately', async () => {
     expect(
       await answer('signal-publisher', (job) => {
@@ -254,7 +438,7 @@ describe('offline product scenarios', () => {
     expect(await answer('signal-no-contact', () => people(draft))).not.toEqual([]);
     expect(await answer('signal-no-contact', () => people())).toEqual([]);
   });
-  it.each(['signal-reserved', 'signal-repeat', 'signal-instructions'])(
+  it.each(['signal-reserved', 'signal-repeat', 'signal-instructions', 'signal-opt-out'])(
     'rejects any pitch on %s',
     async (name) => {
       expect(await answer(name, () => people(draft))).not.toEqual([]);
