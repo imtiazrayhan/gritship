@@ -10,10 +10,10 @@
 <meta property="og:title" content="Tasks · GritShip docs">
 <meta property="og:description" content="Radar is the first agent of GritShip that works. A run has an AI look at your product and write down what is worth doing next, as tasks. It changes nothing.">
 <meta property="og:type" content="article">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#08121b">
+<link rel="icon" href="/ship.svg">
+<link rel="stylesheet" href="/harbor.css">
 <link rel="stylesheet" href="/docs/docs.css">
 </head>
 <body>
@@ -21,25 +21,16 @@
 
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="/" aria-label="GritShip, home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
-        <defs>
-          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#ffffff"/>
-            <stop offset=".55" stop-color="#dde0e5"/>
-            <stop offset="1" stop-color="#b4b8c0"/>
-          </linearGradient>
-        </defs>
-        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
-        <path d="M17 6v14H8z" fill="#16181c"/>
-        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
-        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
-      </svg>
-      <span>GritShip</span>
-    </a>
+    <a class="brand" href="/" aria-label="GritShip, home"><img src="/ship.svg" alt="" width="28" height="28">GritShip</a>
     <nav aria-label="Main">
-      <a class="on" href="/docs">Docs</a>
-      <a class="invite" href="https://github.com/imtiazrayhan/gritship/releases/latest">Download for Mac</a>
+      <a class="section-link" href="/#today">How it works</a>
+      <a class="section-link" href="/#team">The team</a>
+      <a class="section-link" href="/#release">Autopilot</a>
+      <a href="/docs" aria-current="page">Docs</a>
+      <a class="button secondary" href="https://github.com/imtiazrayhan/gritship/releases/latest">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <span>Download<span class="platform"> for Mac</span></span>
+      </a>
     </nav>
   </div>
 </header>
@@ -112,7 +103,7 @@
         <li>A run works on your AI plan. The models for “Finding work” do it, in <a href="/docs/connect-an-ai#models">the order that the screen “AI tools” shows</a>.</li>
         <li>It can take a few minutes. Each model gets twelve minutes at most.</li>
         <li>You can leave the screen, and the run goes on. When you open the project again, the screen waits for the same run and starts no second one.</li>
-        <li id="now">While the AI works, Overview and the screen of the agent say what it does at that moment, such as “Radar reads <code>src/app.ts</code>.” or “Radar searches the files.” GritShip takes that from what the AI tool prints while it works. A file is named by its path in the folder of the job, and a file outside that folder is not named. Of a search the line says only that it is one, and of a web page only the site. agy says it for the files that it reads and changes. The line is kept in no file, and it goes when the job ends. Each agent has such a line. A reading of the project and a chat have none.</li>
+        <li id="now">While the AI works, Harbor and the screen of the agent say what it does at that moment, such as “Radar reads <code>src/app.ts</code>.” or “Radar searches the files.” GritShip takes that from what the AI tool prints while it works. A file is named by its path in the folder of the job, and a file outside that folder is not named. Of a search the line says only that it is one, and of a web page only the site. agy says it for the files that it reads and changes. The line is kept in no file, and it goes when the job ends. Each agent has such a line. A reading of the project and a chat have none.</li>
         <li>The button waits while a reading of the project goes on. A reading replaces the words that Radar works from.</li>
         <li>The button also waits while <a href="#beacon">Beacon</a>, <a href="/docs/signal">Signal</a> or one of <a href="/docs/your-agents">your agents</a> is at work. They run one at a time, to spare your AI plan.</li>
         <li>The AI gets what GritShip understood of the product, and the titles of the tasks that are on the list already, with your last comment under each one that you closed as “Not wanted”. It is not told of a task that <a href="/docs/services#waits">waits for you</a> because its agent had read issues or mails.</li>
@@ -211,7 +202,7 @@
         </div>
         <div>
           <dt>“Needs approval”</dt>
-          <dd>The proposal uses <a href="/docs/services#waits">outside input</a> such as a web page, an issue or email. Choose “Review” in Tasks or open the proposal from Overview. Check the details and press “Approve and run Forge” for code or “Approve and run Beacon” for content. This starts work on that one task. Helm cannot start it automatically. The project’s usual release settings apply. Choose “Not wanted” to decline. “Done” only closes the task.</dd>
+          <dd>The proposal uses <a href="/docs/services#waits">outside input</a> such as a web page, an issue or email. Choose “Review” in Tasks or open the proposal in Studio. Check the details and press “Approve and run Forge” for code or “Approve and run Beacon” for content. This starts work on that one task. Helm cannot start it automatically. The project’s usual release settings apply. Choose “Not wanted” to decline. “Done” only closes the task.</dd>
         </div>
         <div>
           <dt>“You added this task.”</dt>
@@ -267,7 +258,7 @@
       <p>The task page lists the steps and shows what is waiting. Helm and the start buttons wait for passing checks and a confirmed deployment or merged pull request on every previous step. Marking a task done alone won’t advance the work. The agent and its reviewer get the criteria, the title of the previous step and the filenames it changed. You can unlink the steps from the first task. This keeps the tasks and removes the ordering requirement.</p>
 
       <h2 id="strategy">The 30-day plan</h2>
-      <p>Open the plan from Overview or go to Helm. Expand “Objectives and weekly plan” to see expected results and tasks by week. After the project reading, Helm builds a plan using files on your Mac. It needs no analytics connection and starts no extra AI job. You can also ask Helm about the plan in chat, which uses your usual AI tool.</p>
+      <p>In Harbor, choose Progress → 30-day plan, or open Helm. Expand “Objectives and weekly plan” to see expected results and tasks by week. After the project reading, Helm builds a plan using files on your Mac. It needs no analytics connection and starts no extra AI job. You can also ask Helm about the plan in chat, which uses your usual AI tool.</p>
       <p>Helm groups open work that has no completed change by its task key, title and kind. Build covers the core product, Acquire covers discovery, Activate covers getting to first use and Retain covers repeat use. These are estimates. The board still controls which tasks are available to an agent.</p>
       <p>The first priority is an urgent task. Helm then considers urgent errors, a current finding tied to your active product goal, a missed weekly search goal, other findings from <a href="/docs/services#outcomes">connected services</a>, repeated check failures, search opportunities and the stage suggested by the <a href="/docs/read-a-project#answer">project reading</a>. In development Helm favors Build, at launch Acquire, during growth Activate and at maturity Retain. If the stage is unknown, the highest priority task guides the plan. With no other evidence, start by checking the core workflow.</p>
       <p>The plan shows which agent gets the first turn when enabled and due. The following signals guide the target shares before Helm considers work already done. Radar investigates product changes. Among eligible signup, first-use and week-two return declines, Helm compares the drop in percentage points. A fall from 45% to 25% is a 20-point drop. An active goal takes precedence over a larger routine decline. A direct measurement can move a task ahead of equally urgent work.</p>
@@ -276,16 +267,18 @@
       <h3 id="budget">Weekly work budget</h3>
       <p>In Helm’s 30-day plan, open “Allocation since” to see target shares, counts and actual shares since Monday at 00:00 UTC. Each project starts with budgeting on. Turning it off restores ordinary priority ordering while keeping the counts, so you can resume during the week. It works without integrations.</p>
       <p>Helm counts tasks it starts with Forge and Beacon together. The <a href="/docs/read-a-project#answer">project reading</a> supplies the stage. Without evidence of a stage, Helm uses the default row. These starting shares are estimates.</p>
-      <table>
-        <thead><tr><th>Stage</th><th>Build</th><th>Acquire</th><th>Activate</th><th>Retain</th></tr></thead>
-        <tbody>
-          <tr><th>Unknown</th><td>40%</td><td>30%</td><td>15%</td><td>15%</td></tr>
-          <tr><th>Development</th><td>70%</td><td>10%</td><td>15%</td><td>5%</td></tr>
-          <tr><th>Launch</th><td>35%</td><td>40%</td><td>20%</td><td>5%</td></tr>
-          <tr><th>Growth</th><td>25%</td><td>30%</td><td>25%</td><td>20%</td></tr>
-          <tr><th>Maturity</th><td>25%</td><td>20%</td><td>15%</td><td>40%</td></tr>
-        </tbody>
-      </table>
+      <div class="scroll" tabindex="0" role="region" aria-label="Weekly work budget by project stage">
+        <table>
+          <thead><tr><th>Stage</th><th>Build</th><th>Acquire</th><th>Activate</th><th>Retain</th></tr></thead>
+          <tbody>
+            <tr><th>Unknown</th><td>40%</td><td>30%</td><td>15%</td><td>15%</td></tr>
+            <tr><th>Development</th><td>70%</td><td>10%</td><td>15%</td><td>5%</td></tr>
+            <tr><th>Launch</th><td>35%</td><td>40%</td><td>20%</td><td>5%</td></tr>
+            <tr><th>Growth</th><td>25%</td><td>30%</td><td>25%</td><td>20%</td></tr>
+            <tr><th>Maturity</th><td>25%</td><td>20%</td><td>15%</td><td>40%</td></tr>
+          </tbody>
+        </table>
+      </div>
       <p>A fresh measurement that sets the focus can add five percentage points to that objective. The most recent winning experiment in the past 30 days can add ten points to its objective. When both signals apply, Helm gives the winner up to five points first, then up to five to the measured focus. Helm takes those points from the largest remaining shares and leaves at least 5% for every objective. Missing evidence adds nothing.</p>
       <p>Helm moves at most ten percentage points in total per week, including changes in stage. Moving five points from Build to Acquire uses five of the ten. A large shift can take several weeks. Opening the plan previews the next allocation without spending the allowance. Switching the budget off and on preserves the current week’s progress.</p>
       <p>Among otherwise equal tasks, Helm favors the objective furthest below its target for the next start. Every tenth start favors the oldest eligible task outside the focus at that priority. Urgent work, interrupted changes, owner decisions and retry rules keep precedence. A start counts even when a model defers the work. An attempt that never starts is normally removed.</p>
@@ -346,7 +339,7 @@
 
       <h3 id="runs">Helm starts Radar, Beacon and Signal</h3>
       <p>Radar has the switch “Find work automatically”, Signal has “Run every day” and Beacon has “Run every week”. For a new project, GritShip turns on all three <a href="#switch">together with Helm</a>. Turn off a switch to stop Helm from starting that agent, including during “Run Helm check-in”. You can still start a run yourself.</p>
-      <p>While the team is idle, “What’s next” in Overview explains the next scan, quiet hours, plan limits and worker settings. Follow the links to see open pull requests, answer questions or check a step holding up an initiative.</p>
+      <p>While the team is idle, “What’s next” in Harbor explains the next scan, quiet hours, plan limits and worker settings. Follow the links to see open pull requests, answer questions or check a step holding up an initiative.</p>
       <ul>
         <li><strong>Radar follows the ready tasks.</strong> With Forge or Beacon taking tasks in a repository, Radar is due after 1 hour with no ready tasks, 3 hours with 1–2, 6 hours with 3–5 and 24 hours with 6 or more. Only work an enabled agent can take counts. Open pull requests, tasks for a disabled worker and tasks waiting for a decision or earlier step do not count. Radar can run at the first opportunity if it has never run. A full board pauses scans.</li>
         <li><strong>Quiet projects slow down.</strong> After 2, 3 or 4 consecutive investigations find no ready work, Helm waits at least 3, 6 or 24 hours respectively. New ready work from a scan resets that delay. Without an active repository worker, Helm waits 6 hours when fewer than 5 tasks are open and 24 hours otherwise.</li>
@@ -480,7 +473,7 @@
       <h3 id="checks">The checks of the project</h3>
       <p>The checks are the project's own: the scripts <code>lint</code>, <code>typecheck</code>, <code>test</code> and <code>build</code> in its <code>package.json</code>. GritShip runs the ones that are there, in that order, and stops at the first one that fails because of the change. <a href="#alone">A check that fails without the change too</a> does not stop them. No AI is asked, so the checks spend nothing of your AI plan.</p>
       <p>For an interactive check before deployment, open Forge and find “Browser workflow before release” under Auto-deploy to main. Save up to ten lines. Start with a local path and end with a visible result. For example, this checks a search form on a static build.</p>
-      <pre><code>open /
+      <pre tabindex="0"><code>open /
 fill #search sample
 click #find
 expect @result Example</code></pre>
@@ -556,7 +549,7 @@ expect @result Example</code></pre>
         <li><strong>The change goes on.</strong> A second model reads it. GritShip pushes its branch and makes the pull request, as for a change whose checks all passed. The pull request names the check that says nothing about the change. GritShip does not <a href="#release">release</a> such a change by itself.</li>
         <li><strong>One task to repair the check.</strong> GritShip adds a task to the board: “Repair the check "test", which fails without any change”. It has priority 1, it is from Forge, and it holds what the check printed. Forge could do it alone, so Helm gives it to Forge like any other task. On that task the check counts in full. Forge is told what a check here cannot do. It repairs what is wrong in the repo, or it changes nothing and writes under the task what the check needs.</li>
         <li><strong>One task for each check.</strong> While such a task is open, GritShip adds no second one. After you closed it as not wanted, GritShip adds none again, and the check stays set aside as long as it fails.</li>
-        <li><strong>When two or more tasks hit the same failure.</strong> Overview groups the affected pull requests under the repair when it needs your decision. Open the repair to see the tasks. Questions and other holds stay separate. Helm gives repairs of equal priority to Forge in order of how many tasks they can unblock.</li>
+        <li><strong>When two or more tasks hit the same failure.</strong> Harbor groups the affected pull requests under the repair when it needs your decision. Open the repair to see the tasks. Questions and other holds stay separate. Helm gives repairs of equal priority to Forge in order of how many tasks they can unblock.</li>
         <li><strong>Time for the repair.</strong> While the repair is open, Helm defers routine code and content and spaces Radar scans at least six hours apart. This ends six hours after the latest failure or sooner if the repair lands or closes. Priority 1 tasks, other repairs, tasks you added and manual starts can continue.</li>
         <li><strong>Once for a commit.</strong> GritShip remembers for an hour how the check ended on that commit. A later task that begins from the same commit in that time does not wait for the same run again. After that GritShip runs it anew, since a check can fail once for a reason that passes.</li>
         <li><strong>What it costs.</strong> Such a change is judged by fewer checks: a fault that only this check finds is not found. A test that fails only now and then can fail on the repo by chance, and is set aside in the same way then. Read the change.</li>
@@ -665,7 +658,7 @@ expect @result Example</code></pre>
       </ul>
 
       <h3 id="release">The release</h3>
-      <p>For a project with a repo, the screen of Forge has the switch “Auto-deploy to main”. GritShip turns it on when you add a repository with a live URL that passes verification. Without a verified URL, automatic work stops at pull requests. With the switch on and <a href="#sentinel">“Require pull requests”</a> off, Forge and Beacon can push eligible changes to the main branch after all release checks pass. Your host may deploy them before you see them.</p>
+      <p>For a project with a repo, the screen of Forge has the switch “Auto-deploy to main”. On Standard autopilot, GritShip turns it on when you add a repository with a verified live URL. Without one, Standard autopilot stops at pull requests. <a href="/docs/add-a-project#automation">Explicit release permission</a> can allow releases without a live URL. In that case there is no live check or automatic rollback. With the switch on and <a href="#sentinel">“Require pull requests”</a> off, Forge and Beacon can push eligible changes to the main branch after all release checks pass. Your host may deploy them before you see them.</p>
       <ul>
         <li><strong>You name the live page.</strong> Enter the address of a page of your product when you add a repository or turn on auto-deploy later. GritShip asks for that page once, and the switch goes on only when the page answers. A page that answers with an error, or that asks for a sign-in, does not count, and neither does a machine in your own network. To name another page later, change “Live website URL” in Settings. While the release is on, GritShip takes the new page only when it answers. The switch “Page speed” in Settings uses the same address, to <a href="/docs/services#speed">measure the page for Radar</a>. Adding a URL later in Settings leaves auto-deploy off until you enable it.</li>
         <li><strong>Only what GritShip pushed by itself, and only after every check passed.</strong> A second model read the change and left nothing open, and there is <a href="#first">nothing in it for you to look at first</a>. A change that brings in a new package or changes the database, for example, gets a pull request and no release. A change that you push with “Commit and push the branch” stays on its branch, also while the switch is on.</li>
@@ -1219,8 +1212,13 @@ if (!page.ok || !text.includes('Add to cart')) {
 
 <footer>
   <div class="wrap">
-    <span>GritShip. Grit is staying power, and to ship is to release.</span>
-    <span><a href="/docs">Docs</a> · <a href="mailto:hello@gritship.com">hello@gritship.com</a></span>
+    <a class="brand" href="/" aria-label="GritShip, home"><img src="/ship.svg" alt="" width="22" height="22">GritShip</a>
+    <nav aria-label="Footer">
+      <a href="/docs">Docs</a>
+      <a href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+      <a href="https://github.com/imtiazrayhan/gritship/blob/main/CONTRIBUTING.md">Contribute</a>
+      <a href="mailto:hello@gritship.com">hello@gritship.com</a>
+    </nav>
   </div>
 </footer>
 </body>

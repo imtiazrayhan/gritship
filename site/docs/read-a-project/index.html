@@ -10,10 +10,10 @@
 <meta property="og:title" content="Read a project · GritShip docs">
 <meta property="og:description" content="GritShip has an AI read your project. It says what the product is, who it is for, and which of the four agents fit. You can correct its words.">
 <meta property="og:type" content="article">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#08121b">
+<link rel="icon" href="/ship.svg">
+<link rel="stylesheet" href="/harbor.css">
 <link rel="stylesheet" href="/docs/docs.css">
 </head>
 <body>
@@ -21,25 +21,16 @@
 
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="/" aria-label="GritShip, home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
-        <defs>
-          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#ffffff"/>
-            <stop offset=".55" stop-color="#dde0e5"/>
-            <stop offset="1" stop-color="#b4b8c0"/>
-          </linearGradient>
-        </defs>
-        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
-        <path d="M17 6v14H8z" fill="#16181c"/>
-        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
-        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
-      </svg>
-      <span>GritShip</span>
-    </a>
+    <a class="brand" href="/" aria-label="GritShip, home"><img src="/ship.svg" alt="" width="28" height="28">GritShip</a>
     <nav aria-label="Main">
-      <a class="on" href="/docs">Docs</a>
-      <a class="invite" href="https://github.com/imtiazrayhan/gritship/releases/latest">Download for Mac</a>
+      <a class="section-link" href="/#today">How it works</a>
+      <a class="section-link" href="/#team">The team</a>
+      <a class="section-link" href="/#release">Autopilot</a>
+      <a href="/docs" aria-current="page">Docs</a>
+      <a class="button secondary" href="https://github.com/imtiazrayhan/gritship/releases/latest">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <span>Download<span class="platform"> for Mac</span></span>
+      </a>
     </nav>
   </div>
 </header>
@@ -75,7 +66,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Read a project</h1>
-      <p class="lede">GritShip reads a new project as soon as you add it. An AI describes the product and suggests agents. After a successful reading, <a href="/docs/add-a-project#starts">all available built-in agents start</a>. In a repository, Forge and Beacon can <a href="/docs/add-a-project#ask">change files in the first round</a>.</p>
+      <p class="lede">GritShip reads a new project as soon as you add it. An AI describes the product and suggests agents. After a successful reading, <a href="/docs/add-a-project#starts">the team starts work under your automation settings</a>. In a repository, Forge and Beacon can <a href="/docs/add-a-project#ask">change files in the first round</a>.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#reading">What a reading does</a>
@@ -83,7 +74,7 @@
         <a href="#fails">When the first reading fails</a>
         <a href="#answer">What you get</a>
         <a href="#correct">Correct the words</a>
-        <a href="#agents">The four agents</a>
+        <a href="#agents">Suggested agents</a>
         <a href="#messages">What the screen can say</a>
       </nav>
 
@@ -106,7 +97,7 @@
       <p>The limits behind this, and <a href="/docs/what-a-job-can-touch#outside">what holds for text from outside</a>, are on the page <a href="/docs/what-a-job-can-touch">What a job can touch</a>.</p>
 
       <h2 id="first-run">The first run</h2>
-      <p>The “First run” panel on Overview shows the reading and progress for Radar, Beacon and Signal. Projects with a repository also show Forge. Each step can take a few minutes. Forge and Beacon can work on separate tasks at the same time.</p>
+      <p>The “First run” panel in Harbor shows the reading and progress for Radar, Beacon and Signal. Projects with a repository also show Forge. Each step can take a few minutes. Forge and Beacon can work on separate tasks at the same time.</p>
       <dl class="says">
         <div>
           <dt>“Next”</dt>
@@ -134,7 +125,7 @@
         </div>
       </dl>
       <p>Above the rows the panel can say “This project waits for its turn.” When GritShip begins the work by itself, it works for two projects at a time, and it works for two others then. When Forge works in one of them, the wait can be long. A line about the Mac can stand there too, such as “Helm waits until the Mac is cooler”: see <a href="/docs/tasks#strain">when a look waits</a>.</p>
-      <p>You can leave this screen or close the window while the first run continues. The panel gives way to the list of agents when the first round ends. If you quit after the reading, Helm keeps its settings and resumes on the next launch.</p>
+      <p>You can leave this screen or close the window while the first run continues. The Harbor map and review queue appear when the first round ends. If you quit after the reading, Helm keeps its settings and resumes on the next launch.</p>
 
       <h2 id="fails">When the first reading fails</h2>
       <p>Then Helm and the other agents wait for a successful reading. The same is true when you quit GritShip before the reading has ended. The overview says why the reading failed, and it has the button “Read the project”. The button is in “Settings” too. GritShip does not try again by itself.</p>
@@ -170,9 +161,9 @@
       <p>“Read again” starts a new reading. It replaces what is here, and your own words with it. What is here stays until the new reading is whole, so a reading that fails takes nothing away.</p>
       <p>“Built with” and the suggestions cannot be changed by hand.</p>
 
-      <h2 id="agents">The four agents</h2>
+      <h2 id="agents">Suggested agents</h2>
       <p>Open “Settings” → “Agents” to see why the AI recommends each agent for your product. These recommendations are advisory. Even agents marked “Not suggested” <a href="/docs/add-a-project#starts">start by default</a> when available. Use the agent switches to control future runs. Reading the project again keeps your settings.</p>
-      <div class="scroll" tabindex="0" role="region" aria-label="The four agents">
+      <div class="scroll" tabindex="0" role="region" aria-label="Suggested agents">
         <table>
           <thead>
             <tr><th scope="col">Agent</th><th scope="col">What it does</th><th scope="col">When it fits</th></tr>
@@ -181,12 +172,12 @@
             <tr><th scope="row"><span class="agent a-board"><span>Radar</span></span></th><td>Looks at the product as it is now, decides what is worth doing next, and files that as tasks for Forge or for the owner.</td><td>The product is still being worked on.</td></tr>
             <tr><th scope="row"><span class="agent a-coder"><span>Forge</span></span></th><td>Takes a code task, changes the code in the repo, runs the checks of the project, and releases the change.</td><td>The repo holds the code of the product.</td></tr>
             <tr><th scope="row"><span class="agent a-growth"><span>Beacon</span></span></th><td>Finds search improvements for pages that already exist, proposes pages that the product lacks, and writes or edits content for content tasks.</td><td>The product has public pages that people could find through a search engine.</td></tr>
-            <tr><th scope="row"><span class="agent a-outreach"><span>Signal</span></span></th><td>Finds people whose site could link to the product, or whose own product fits together with it, and drafts one email for each. The owner sends it.</td><td>The product is public and would gain from links or partners.</td></tr>
+            <tr><th scope="row"><span class="agent a-outreach"><span>Signal</span></span></th><td>Finds people whose site could link to the product, or whose own product fits together with it, and drafts one email for each. By default, you send it.</td><td>The product is public and would gain from links or partners.</td></tr>
           </tbody>
         </table>
       </div>
       <p>One suggestion is not left to the AI. A project without a repo has no code to change, so Forge is never suggested for it and does not start.</p>
-      <p>Forge and Beacon can release eligible changes when <a href="/docs/tasks#release">auto-deploy is on</a>. Helm, the fifth agent, leads the other four. It is not among the suggestions, and <a href="/docs/tasks#helm">has a screen of its own</a>.</p>
+      <p>Forge and Beacon can release eligible changes when <a href="/docs/tasks#release">auto-deploy is on</a>. <a href="/docs/tasks#helm">Helm</a> coordinates the team. Harbor also shows <a href="/docs/services#pulse">Pulse</a> for organic search and <a href="/docs/tasks#sentinel">Sentinel</a> for pull request reviews.</p>
 
       <h2 id="messages">What the screen can say</h2>
       <dl class="says">
@@ -227,8 +218,13 @@
 
 <footer>
   <div class="wrap">
-    <span>GritShip. Grit is staying power, and to ship is to release.</span>
-    <span><a href="/docs">Docs</a> · <a href="mailto:hello@gritship.com">hello@gritship.com</a></span>
+    <a class="brand" href="/" aria-label="GritShip, home"><img src="/ship.svg" alt="" width="22" height="22">GritShip</a>
+    <nav aria-label="Footer">
+      <a href="/docs">Docs</a>
+      <a href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+      <a href="https://github.com/imtiazrayhan/gritship/blob/main/CONTRIBUTING.md">Contribute</a>
+      <a href="mailto:hello@gritship.com">hello@gritship.com</a>
+    </nav>
   </div>
 </footer>
 </body>

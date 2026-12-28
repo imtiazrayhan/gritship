@@ -1,0 +1,110 @@
+/* Keep the site and the Mac window in the same appearance. See src/renderer/src/app.css. */
+:root {
+  color-scheme: dark;
+  --bg: #08121b;
+  --chrome: #0c1720;
+  --card: #101e2a;
+  --ink: #f1f8fc;
+  --on-ink: #07231e;
+  --body: #c0cfda;
+  --muted: #93aabc;
+  --rule: #1c2d39;
+  --edge: #223441;
+  --line: #354e5f;
+  --soft: #162936;
+  --soft-over: #1c3240;
+  --accent: #82efcf;
+  --tint: #113631;
+  --focus: #90ceff;
+  --helm: #91ffda;
+  --radar: #79bfff;
+  --forge: #ffab72;
+  --beacon: #62ebce;
+  --signal: #e9a5da;
+  --pulse: #f6d37a;
+  --sentinel: #b8adff;
+  --sans: system-ui, -apple-system, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --gutter: clamp(20px, 5vw, 72px);
+  --bar: 76px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: calc(var(--bar) + 24px); }
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--body);
+  font: 1rem/1.6 var(--sans);
+  letter-spacing: -0.012em;
+  -webkit-font-smoothing: antialiased;
+}
+::selection { color: var(--ink); background: #255368; }
+h1, h2, h3, p, ul, ol, dl, dd, pre, figure { margin: 0; padding: 0; }
+h1, h2, h3, strong, b, th, dt { color: var(--ink); font-weight: 600; }
+h1, h2, h3 { line-height: 1.14; letter-spacing: -0.04em; text-wrap: balance; }
+p { text-wrap: pretty; }
+ul, ol { list-style: none; }
+code, pre { font-family: var(--mono); letter-spacing: normal; }
+a { color: var(--accent); text-underline-offset: 4px; text-decoration-color: #39645e; }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+.wrap { width: min(1200px, 100% - 2 * var(--gutter)); margin-inline: auto; }
+.skip { position: fixed; z-index: 10; left: -999px; top: 8px; background: var(--card); padding: 8px 12px; }
+.skip:focus { left: 8px; }
+.icon {
+  width: 20px; height: 20px; flex: none; stroke: currentColor; stroke-width: 1.7;
+  stroke-linecap: round; stroke-linejoin: round; fill: none;
+}
+.button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 14px 22px; background: var(--accent); color: var(--on-ink);
+  border: 1px solid transparent; border-radius: 10px; cursor: pointer;
+  font: 600 1rem/1.35 var(--sans); letter-spacing: -0.02em; text-decoration: none;
+}
+.button:hover { background: #a1f7dd; }
+.button.secondary { background: var(--card); border-color: var(--line); color: var(--ink); }
+.button.secondary:hover { background: var(--soft-over); border-color: var(--muted); }
+
+.top {
+  position: sticky; top: 0; z-index: 5; background: #08121bf2;
+  border-bottom: 1px solid var(--rule); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+}
+.top .wrap, .top nav, .brand, footer .wrap, footer nav { display: flex; align-items: center; }
+.top .wrap { justify-content: space-between; height: var(--bar); }
+.brand {
+  gap: 10px; color: var(--ink); text-decoration: none;
+  font-size: 1.375rem; font-weight: 600; line-height: 1; letter-spacing: -0.032em;
+}
+.brand img { width: 28px; height: 28px; }
+.top nav { gap: clamp(22px, 3vw, 42px); font-size: 0.9375rem; font-weight: 500; }
+.top nav a:not(.button), footer nav a { color: inherit; text-decoration: none; }
+.top nav a:not(.button):is(:hover, [aria-current]), footer nav a:hover { color: var(--accent); }
+.top .button { font-size: 0.875rem; padding: 9px 15px; border-radius: 8px; gap: 7px; }
+.top .button .icon { width: 17px; height: 17px; stroke-width: 2; }
+
+footer { border-top: 1px solid var(--edge); }
+footer .wrap {
+  min-height: 100px; padding-block: 28px; flex-wrap: wrap; justify-content: space-between;
+  gap: 20px 32px; font-size: 0.875rem; color: var(--muted);
+}
+footer .brand { font-size: 1.125rem; gap: 8px; }
+footer .brand img { width: 22px; height: 22px; }
+footer nav { gap: 12px 24px; flex-wrap: wrap; }
+
+@media (max-width: 760px) {
+  :root { --bar: 64px; }
+  .top .section-link { display: none; }
+  .brand { gap: 7px; font-size: 1.1875rem; }
+  .brand img { width: 24px; height: 24px; }
+  .top nav { gap: 18px; font-size: 0.875rem; }
+  footer nav { gap: 12px 18px; }
+}
+@media (max-width: 480px) {
+  .top .button { padding: 8px 12px; }
+  .top .button .icon, .top .platform { display: none; }
+  .top nav { gap: 14px; }
+}

@@ -4,6 +4,10 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Changed
+
+- The website and docs now match Harbor. Explore the team map, compare a sample fix in Studio and see which actions each Autopilot mode allows.
+
 ## 0.13.0 - 2026-12-28
 
 ### Added

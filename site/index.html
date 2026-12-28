@@ -3,625 +3,284 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GritShip: AI agents that keep shipping your project</title>
-<meta name="description" content="GritShip is a free, open-source Mac app. Its AI agents find work in your project, prepare changes and report on a board. You use your own AI plan.">
+<title>GritShip — Grow Your Product on autopilot</title>
+<meta name="description" content="GritShip is a free, open-source Mac app. Its AI agents build features, improve pages for search, and draft outreach emails. You decide what ships.">
 <link rel="canonical" href="https://www.gritship.com/">
 <meta property="og:url" content="https://www.gritship.com/">
-<meta property="og:title" content="GritShip">
-<meta property="og:description" content="Free, open-source AI agents that look after your project on your own Mac.">
+<meta property="og:title" content="GritShip — Grow Your Product on autopilot">
+<meta property="og:description" content="GritShip’s AI agents build features, improve pages for search, and draft outreach emails on your Mac. You decide what ships.">
 <meta property="og:type" content="website">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
-<link rel="preload" href="/fonts/poppins-700.woff2" as="font" type="font/woff2" crossorigin>
-<style>
-  /* The page is laid out in the Swiss manner: one grid, type that begins at the left edge, square
-     corners, and thin lines that show the grid. It is the page of a product: the app itself is the
-     picture, large and first, and each step shows the piece of the screen that it is about.
-     Chrome is the main color: a run of metal tones from polished silver to graphite. Color comes
-     in as accents. Blue is the accent: links and the small labels above headings. Each agent has a
-     color of its own, and a state has one too. site/docs/docs.css keeps the same values.
-     Text colors are checked for a contrast of 4.5 or more against their background, in both modes. */
-  :root {
-    --bg: #f5f6f8;
-    --surface: #ffffff;
-    --well: #f0f1f4;
-    --ink: #16181c;
-    --muted: #5f646d;
-    --steel: #5d626b;
-    --line: #d3d6dc;
-    --hair: rgba(22, 24, 28, 0.1);
-    --sheen: linear-gradient(180deg, #5d626b 0%, #16181c 70%);
-    /* The two ends of the metal of the small signs. It is the sheen of the headline, a little
-       lighter at the top, so that it shows on a shape as small as a sign. */
-    --metal-top: #7b8089;
-    --metal-foot: #16181c;
-    --button: linear-gradient(180deg, #4a4e56 0%, #22252a 50%, #121316 100%);
-    --on-button: #ffffff;
-    --press: inset 0 1px 0 rgba(255, 255, 255, 0.22);
-    /* A label stands on a wash of its color, also on a gray card. This green keeps its contrast there. */
-    --ok: #1a7340;
-    --ok-fill: rgba(26, 115, 64, 0.07);
-    --no: #8a5a00;
-    --no-fill: rgba(138, 90, 0, 0.07);
-    --fill: rgba(22, 24, 28, 0.06);
-    --accent: #0066cc;
-    --tint: rgba(0, 102, 204, 0.08);
-    --board: #0066cc;
-    --coder: #6941d8;
-    --growth: #0a7a72;
-    --outreach: #b84a0c;
-    --bar: rgba(245, 246, 248, 0.86);
-    --shade: 0 36px 80px -36px rgba(22, 24, 28, 0.34);
-    --band: #0b0c0e;
-    --sans: "Helvetica Neue", Helvetica, Arial, ui-sans-serif, system-ui, sans-serif;
-    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #08090a;
-      --surface: #131417;
-      --well: #1b1d21;
-      --ink: #f4f5f7;
-      --muted: #a0a5ae;
-      --steel: #a0a5ae;
-      --line: #2d3036;
-      --hair: rgba(255, 255, 255, 0.1);
-      --sheen: linear-gradient(180deg, #ffffff 30%, #9da2ab 100%);
-      --metal-top: #ffffff;
-      --metal-foot: #8f949d;
-      --button: linear-gradient(180deg, #ffffff 0%, #dfe2e7 50%, #b9bdc5 100%);
-      --on-button: #111215;
-      --press: inset 0 1px 0 #ffffff;
-      --ok: #4cd080;
-      --ok-fill: rgba(76, 208, 128, 0.14);
-      --no: #f2c14e;
-      --no-fill: rgba(242, 193, 78, 0.14);
-      --fill: rgba(255, 255, 255, 0.1);
-      --accent: #5cabff;
-      --tint: rgba(92, 171, 255, 0.12);
-      --board: #5cabff;
-      --coder: #ab94ff;
-      --growth: #45cfc0;
-      --outreach: #ff9a5c;
-      --bar: rgba(8, 9, 10, 0.86);
-      --shade: 0 36px 90px -30px #000000;
-      --band: #111214;
-    }
-  }
-
-  /* The headings are set in Poppins, and the text in Helvetica Neue. Poppins is open source under
-     the SIL Open Font License 1.1; its files and its license are in /fonts. The values below set
-     a heading: the family, the weight of a large and of a small heading, the space between the
-     letters of the main headline, the height of its lines and its widest line, a scale for the
-     large and for the small headings, the weight of the large numerals, and the space between
-     words, which Poppins keeps narrow. */
-  @font-face { font-family: "Poppins"; src: url("/fonts/poppins-300.woff2") format("woff2"); font-weight: 300; font-display: swap; }
-  @font-face { font-family: "Poppins"; src: url("/fonts/poppins-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
-  @font-face { font-family: "Poppins"; src: url("/fonts/poppins-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
-  :root { --head: "Poppins", var(--sans); --hw: 700; --hw3: 600; --ht: -0.04em; --hl: 1; --hm: 11em; --hs: 0.9; --hs3: 0.95; --hn: 300; --hws: 0.05em; }
-
-  *, *::before, *::after { box-sizing: border-box; }
-  /* The top bar stays in view, so a jump to a section stops below it. */
-  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 88px; }
-  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--ink);
-    font: 400 17px/1.45 var(--sans);
-    -webkit-font-smoothing: antialiased;
-  }
-  h1, h2, h3, p, ul, ol, dl, dd, figure, pre { margin: 0; padding: 0; }
-  .brand, h1, h2, h3, .points dt, .flow > li::before, footer b { font-family: var(--head); word-spacing: var(--hws); font-synthesis: none; }
-  ul, ol { list-style: none; }
-  a { color: inherit; }
-  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-  ::selection { background: var(--tint); }
-
-  .wrap { max-width: 1264px; margin: 0 auto; padding: 0 32px; }
-  .skip { position: absolute; z-index: 10; left: -999px; top: 8px; background: var(--surface); padding: 8px 12px; }
-  .skip:focus { left: 8px; }
-
-  /* Top bar */
-  .top {
-    position: sticky; top: 0; z-index: 5;
-    background: var(--bar); border-bottom: 1px solid var(--line);
-    -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
-  }
-  .top .wrap { display: flex; align-items: center; justify-content: space-between; height: 56px; }
-  .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: var(--hw); font-size: 1.06rem; letter-spacing: -0.02em; text-decoration: none; }
-  .brand svg { width: 24px; height: 24px; flex: none; }
-  .top nav { display: flex; align-items: center; gap: 30px; font-size: 0.86rem; font-weight: 500; }
-  .top nav a { text-decoration: none; }
-  .top nav a:hover { color: var(--accent); }
-  .top nav a.invite { color: var(--on-button); background: var(--button); box-shadow: var(--press); padding: 7px 13px; }
-  .top nav a.invite:hover { filter: brightness(1.15); }
-
-  /* Hero: the headline and the way in, and then the app */
-  .hero { padding: 56px 0 0; }
-  .now { display: flex; align-items: center; gap: 10px; font-size: 0.86rem; font-weight: 500; }
-  /* A square of the accent. The one mark of color above the headline. */
-  .now::before { content: ""; flex: none; width: 9px; height: 9px; background: var(--accent); }
-  h1 {
-    /* The letters show a gradient that is painted in the box of the headline only. The box is made
-       taller than its lines, so letters that reach above or below a line are not cut. */
-    margin: calc(26px - 0.15em) 0 -0.22em; padding: 0.15em 0 0.3em; max-width: var(--hm); text-wrap: balance;
-    font-size: calc(clamp(2.6rem, 7.6vw, 6.1rem) * var(--hs)); line-height: var(--hl); letter-spacing: var(--ht); font-weight: var(--hw);
-    background: var(--sheen); -webkit-background-clip: text; background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
-  @media (forced-colors: active) {
-    h1 { background: none; -webkit-text-fill-color: currentColor; }
-  }
-  .lede { margin-top: 26px; max-width: 32em; font-size: clamp(1.12rem, 1.65vw, 1.36rem); line-height: 1.36; letter-spacing: -0.012em; color: var(--muted); text-wrap: pretty; }
-  .cta { margin-top: 30px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px 30px; }
-  .btn {
-    display: inline-flex; align-items: center; gap: 0.7em;
-    background: var(--button); color: var(--on-button); box-shadow: var(--press);
-    font-weight: 500; font-size: 1.02rem; text-decoration: none; padding: 13px 18px 13px 20px;
-  }
-  .btn:hover { filter: brightness(1.15); }
-  .link { color: var(--accent); font-size: 1.02rem; font-weight: 500; text-decoration: none; }
-  .link:hover { text-decoration: underline; text-underline-offset: 4px; }
-  /* A screen reader skips the decorative arrows. */
-  .btn::after, .link::after { content: "\2192"; content: "\2192" / ""; }
-  .link::after { margin-left: 0.4em; }
-  .facts { margin-top: 30px; display: flex; flex-wrap: wrap; gap: 8px 26px; font-size: 0.86rem; color: var(--muted); }
-  .facts li { display: flex; align-items: center; gap: 9px; }
-  .facts li::before { content: ""; width: 5px; height: 5px; background: var(--steel); }
-
-  /* The screen of a project, drawn in the frame of an app window. It is the picture of the page. */
-  .window { margin-top: 60px; background: var(--surface); border-radius: 12px; box-shadow: 0 0 0 1px var(--line), var(--shade); overflow: hidden; }
-  .bar { position: relative; display: flex; align-items: center; gap: 7px; height: 42px; padding: 0 16px; border-bottom: 1px solid var(--hair); }
-  .bar i { width: 11px; height: 11px; border-radius: 50%; }
-  /* The three buttons of a Mac window, in their own colors. */
-  .bar i:nth-child(1) { background: #ff5f57; }
-  .bar i:nth-child(2) { background: #febc2e; }
-  .bar i:nth-child(3) { background: #28c840; }
-  .bar span { position: absolute; left: 0; right: 0; text-align: center; font-size: 0.8rem; font-weight: 500; color: var(--muted); }
-  .shot { display: grid; gap: 9px; padding: 18px; }
-  .card { background: var(--well); border-radius: 6px; padding: 14px 18px; }
-  /* One row of the screen: Helm with its switch, or the title of a task with its labels. */
-  .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
-  .line + .line { margin-top: 11px; }
-  .line b { flex: 1 1 15em; min-width: 0; font-size: 0.95rem; line-height: 1.35; font-weight: 700; letter-spacing: -0.012em; }
-  .line p { flex: 1 1 15em; min-width: 0; font-size: 0.86rem; line-height: 1.4; color: var(--muted); }
-  /* A task is a row that opens. Its arrow points down on the open one. */
-  .task .line::before { content: ""; flex: none; width: 6px; height: 6px; margin-right: 2px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
-  .task.open .line::before { transform: translateY(-2px) rotate(45deg); }
-  .tag { display: inline-flex; align-items: center; gap: 7px; font-size: 0.7rem; line-height: 1; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--steel); }
-  /* The tag of an agent carries its color, as a square. Helm keeps the chrome. */
-  .tag::before { content: ""; width: 7px; height: 7px; background: currentColor; }
-  .t-board { color: var(--board); }
-  .t-coder { color: var(--coder); }
-  /* Helm and Radar stand one above the other, so their words begin at the same place. */
-  .shot .line .tag { min-width: 4.8em; }
-  /* The switch of Helm, turned on. On is a state, so it has the color of one. */
-  .sw { position: relative; flex: none; width: 30px; height: 18px; border-radius: 999px; background: var(--ok); }
-  .sw::after { content: ""; position: absolute; top: 2px; right: 2px; width: 14px; height: 14px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 2px rgba(22, 24, 28, 0.35); }
-  .lbl { flex: none; font-size: 0.7rem; line-height: 1; font-style: normal; font-weight: 500; white-space: nowrap; padding: 5px 8px; border-radius: 3px; color: var(--muted); background: var(--fill); }
-  .lbl.new { color: var(--ok); background: var(--ok-fill); }
-  .lbl.bad { color: var(--no); background: var(--no-fill); }
-  /* Inside the open task: what Forge changed, and how the checks of the project ended on it. */
-  .cols { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px 40px; margin: 13px 0 3px 18px; padding-top: 14px; border-top: 1px solid var(--hair); }
-  .cols small { display: block; margin-top: 9px; font-size: 0.8rem; line-height: 1.4; color: var(--muted); }
-  .mono { margin-top: 8px; font: 0.76rem/1.35 var(--mono); }
-  .mono li { display: flex; justify-content: space-between; gap: 14px; padding: 5px 0; }
-  .mono li + li { border-top: 1px solid var(--hair); }
-  /* A path has no place to break. */
-  .mono span:first-child { min-width: 0; overflow-wrap: anywhere; }
-  .mono span:last-child { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .mono span.ok { color: var(--ok); }
-  .caption { margin-top: 16px; font-size: 0.82rem; color: var(--muted); }
-
-  /* A section: a small label, a heading at the left, and one sentence beside it at the right */
-  .sec { margin-top: 128px; }
-  .head { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 24px; align-items: end; margin-bottom: 40px; }
-  .head > div { grid-column: 1 / span 7; }
-  .eyebrow { font-size: 0.86rem; font-weight: 500; color: var(--accent); }
-  h2 { margin-top: 12px; max-width: 12em; font-size: calc(clamp(1.9rem, 4.1vw, 3.3rem) * var(--hs)); line-height: calc(var(--hl) + 0.04); letter-spacing: calc(var(--ht) * 0.93); font-weight: var(--hw); text-wrap: balance; }
-  .head .note { grid-column: 8 / -1; padding-bottom: 0.25em; font-size: 1.06rem; line-height: 1.4; color: var(--muted); text-wrap: pretty; }
-  h3 { font-size: calc(1.2rem * var(--hs3)); line-height: 1.2; font-weight: var(--hw3); letter-spacing: calc(var(--ht) * 0.62); }
-
-  /* Cells: what belongs together stands on a surface, and thin lines between the cells show the
-     grid. The lines are the gaps of the grid, through which the color of the lines shows. */
-  .cells { display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); }
-  .cells > * { background: var(--surface); min-width: 0; }
-  .pad { padding: 26px 26px 30px; }
-
-  /* The small signs: a few large shapes of metal, with one part in a color. Each drawing names
-     the gradient at the top of the page as its fill, so one sheen runs from the top of a sign to
-     its foot. A part with the class k has the color: of an agent, or else the accent. */
-  .defs { position: absolute; width: 0; height: 0; }
-  #metal stop:first-child { stop-color: var(--metal-top); }
-  #metal stop:last-child { stop-color: var(--metal-foot); }
-  .ico { display: block; width: 38px; height: 38px; margin-bottom: 22px; }
-  .ico svg { display: block; width: 100%; height: 100%; }
-  .ico .k, .ico .k2 { fill: var(--k, var(--accent)); }
-  .ico .k2 { opacity: 0.38; }
-
-  /* What it is: four cells side by side */
-  .points { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .points dt { font-size: calc(1.12rem * var(--hs3)); line-height: 1.22; font-weight: var(--hw3); letter-spacing: calc(var(--ht) * 0.58); }
-  .points dd { margin-top: 8px; color: var(--muted); font-size: 0.96rem; }
-
-  /* What it does today: six cells. Each shows the piece of the screen that the step is about,
-     and says below it what happens. */
-  .feats { grid-template-columns: repeat(3, minmax(0, 1fr)); counter-reset: step; }
-  .feats > li { counter-increment: step; position: relative; display: flex; flex-direction: column; }
-  .demo { display: flex; flex-direction: column; justify-content: center; gap: 8px; height: 216px; padding: 20px 24px; overflow: hidden; background: var(--well); border-bottom: 1px solid var(--line); font-size: 0.8rem; line-height: 1.38; }
-  .txt { padding: 22px 26px 28px; }
-  .txt h3 { display: flex; align-items: baseline; gap: 0.6em; }
-  .txt h3::before { content: counter(step); color: var(--accent); font-variant-numeric: tabular-nums; }
-  .txt h3::after { content: "\2192"; content: "\2192" / ""; color: var(--accent); transition: transform 0.2s; }
-  .txt h3 a { flex: 1; }
-  .txt p { margin-top: 8px; color: var(--muted); font-size: 0.96rem; }
-  /* The name of a step leads to its page in the docs, and the whole cell is that link. */
-  .feats h3 a { text-decoration: none; }
-  .feats h3 a::before { content: ""; position: absolute; inset: 0; }
-  .feats > li:hover h3 a { color: var(--accent); }
-  .feats > li:hover h3::after { transform: translateX(4px); }
-  .feats h3 a:focus-visible { outline: none; }
-  .feats h3 a:focus-visible::before { outline: 2px solid var(--accent); outline-offset: -2px; }
-  /* The pieces of the screen inside a cell: small cards, a field, labels and comments. */
-  .mc { background: var(--surface); border-radius: 6px; box-shadow: 0 0 0 1px var(--hair); padding: 10px 12px; }
-  .mc .line { flex-wrap: nowrap; }
-  .mc .line b { flex: 1 1 auto; font-size: 0.84rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .kv { display: flex; justify-content: space-between; gap: 12px; margin-top: 7px; color: var(--muted); }
-  .kv span:last-child { color: var(--ok); font-weight: 500; }
-  .cap { color: var(--muted); font-weight: 500; }
-  .field { display: flex; gap: 8px; }
-  .field span:first-child { flex: 1; min-width: 0; padding: 8px 11px; background: var(--surface); border-radius: 6px; box-shadow: 0 0 0 1px var(--line); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .field span:last-child { padding: 8px 14px; border-radius: 6px; background: var(--button); color: var(--on-button); font-weight: 500; }
-  .say { font-size: 0.86rem; line-height: 1.4; }
-  .fits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; }
-  .fits span { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 9px; background: var(--surface); border-radius: 6px; box-shadow: 0 0 0 1px var(--hair); font-weight: 700; }
-  .by { display: block; margin-bottom: 3px; font-size: 0.72rem; font-weight: 700; color: var(--muted); }
-  .mc.helm { margin-left: 22px; box-shadow: 0 0 0 1px var(--hair), inset 2px 0 0 var(--steel); }
-  .mc .mono { margin-top: 7px; }
-  .passed { color: var(--ok); font-weight: 500; }
-
-  /* How far a part is: a full dot is built. */
-  .state { display: flex; align-items: center; gap: 7px; font-size: 0.8rem; font-weight: 500; color: var(--ok); }
-  .state::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-
-  /* The agents: Helm leads, so its cell is twice as wide and its sign is of metal alone. The sign
-     of an agent is the thing that its name says, and it is larger than the other signs. */
-  .agents { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .agents > li { position: relative; }
-  .agents .wide { grid-column: span 2; }
-  .agents h3 { font-size: calc(1.5rem * var(--hs3)); line-height: 1; letter-spacing: calc(var(--ht) * 0.84); }
-  .agents p { margin-top: 10px; max-width: 31em; color: var(--muted); font-size: 0.96rem; }
-  .agents .ico { width: 46px; height: 46px; }
-  .agents .state { position: absolute; top: 26px; right: 26px; height: 46px; }
-  /* The middle of the wheel is a hole, through which the cell shows. */
-  .c-helm { --k: var(--surface); }
-  .c-board { --k: var(--board); }
-  .c-coder { --k: var(--coder); }
-  .c-growth { --k: var(--growth); }
-  .c-outreach { --k: var(--outreach); }
-
-  /* One section is dark in both modes, so its colors are set here and not by the mode. */
-  .band {
-    --ink: #f4f5f7; --muted: #a0a5ae; --line: #2d3036; --surface: #16171a; --accent: #5cabff; --ok: #4cd080;
-    margin-top: 128px; padding: 104px 0 112px;
-    background: var(--band); color: var(--ink);
-  }
-  /* The four steps of a release, as one line of cells. An arrow leads from each to the next. */
-  .flow { grid-template-columns: repeat(4, minmax(0, 1fr)); counter-reset: step; }
-  .flow > li { counter-increment: step; position: relative; display: flex; flex-direction: column; }
-  .flow > li::before { content: counter(step); display: block; margin-bottom: 30px; font-size: 3.2rem; line-height: 0.9; font-weight: var(--hn); letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
-  .flow > li + li::after {
-    content: "\2192"; content: "\2192" / ""; position: absolute; left: -14px; top: 32px;
-    display: grid; place-items: center; width: 27px; height: 27px; font-size: 0.86rem; color: var(--muted);
-    background: var(--band); box-shadow: 0 0 0 1px var(--line);
-  }
-  /* The label stands at the foot of its cell, so the four labels form one line. */
-  .flow .state { margin-top: auto; padding-top: 26px; }
-  .flow h3 a { text-underline-offset: 4px; text-decoration-thickness: 1px; }
-  .flow h3 a::before { content: ""; position: absolute; inset: 0; }
-  .flow > li:hover h3 a { color: var(--accent); }
-  .flow p { margin-top: 8px; color: var(--muted); font-size: 0.96rem; }
-
-  /* Where it stands: the list at the left, and the way to the app at the right */
-  .stand { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
-  .status { padding: 6px 26px 8px; }
-  .status li { display: grid; grid-template-columns: 26px minmax(0, 1fr); padding: 15px 0 16px; font-size: 0.98rem; }
-  .status li + li { border-top: 1px solid var(--line); }
-  /* A full dot is done and a ring is not. */
-  .status li::before { content: ""; width: 9px; height: 9px; margin-top: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--muted); }
-  .status li.done::before { background: var(--ok); box-shadow: none; }
-  .status a { color: var(--accent); text-underline-offset: 3px; }
-  /* The heading stands on the line of the first entry of the list. */
-  .get { padding: 21px 26px 30px; }
-  .get p { margin-top: 8px; color: var(--muted); font-size: 0.96rem; }
-  .get .cta { margin-top: 24px; }
-
-  footer { margin-top: 128px; border-top: 1px solid var(--line); }
-  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; padding-top: 22px; padding-bottom: 40px; font-size: 0.86rem; color: var(--muted); }
-  footer b { color: var(--ink); font-weight: var(--hw); letter-spacing: -0.02em; }
-  footer a { text-underline-offset: 3px; }
-  footer a:hover { color: var(--ink); }
-
-  @media (max-width: 1000px) {
-    .points, .agents, .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .feats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .stand { grid-template-columns: 1fr; }
-    /* Two steps stand in a line here, so the arrow at the start of a line has no step before it. */
-    .flow > li:nth-child(odd)::after { display: none; }
-  }
-  @media (max-width: 760px) {
-    .wrap { padding: 0 24px; }
-    .hero { padding-top: 40px; }
-    .window { margin-top: 44px; }
-    .sec { margin-top: 88px; }
-    .head { display: block; margin-bottom: 30px; }
-    .head .note { margin-top: 16px; }
-    .cols { grid-template-columns: 1fr; margin-left: 0; }
-    /* What Helm and Radar did stands under their names, at the full width. */
-    .shot .line p { flex-basis: 100%; }
-    .band { margin-top: 88px; padding: 72px 0 80px; }
-    footer { margin-top: 88px; }
-  }
-  @media (max-width: 620px) {
-    .top nav a:not(.invite) { display: none; }
-    .points, .feats, .agents, .flow { grid-template-columns: 1fr; }
-    .agents .wide { grid-column: auto; }
-    .flow > li + li::after { display: none; }
-    .pad { padding: 22px 22px 26px; }
-    .agents .state { right: 22px; top: 22px; }
-  }
-</style>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#08121b">
+<link rel="icon" href="/ship.svg">
+<link rel="stylesheet" href="/harbor.css">
+<link rel="stylesheet" href="/home.css">
 </head>
 <body>
-<!-- The metal that every small sign of the page is filled with. -->
-<svg class="defs" aria-hidden="true" focusable="false"><defs><linearGradient id="metal" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="22"><stop offset="0"/><stop offset="1"/></linearGradient></defs></svg>
 <a class="skip" href="#main">Skip to content</a>
-
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="/" aria-label="GritShip, home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
-        <defs>
-          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#ffffff"/>
-            <stop offset=".55" stop-color="#dde0e5"/>
-            <stop offset="1" stop-color="#b4b8c0"/>
-          </linearGradient>
-        </defs>
-        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
-        <path d="M17 6v14H8z" fill="#16181c"/>
-        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
-        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
-      </svg>
-      <span>GritShip</span>
-    </a>
+    <a class="brand" href="/" aria-label="GritShip, home"><img src="/ship.svg" alt="" width="28" height="28">GritShip</a>
     <nav aria-label="Main">
-      <a href="#today">What it does</a>
-      <a href="#agents">The agents</a>
+      <a class="section-link" href="/#today">How it works</a>
+      <a class="section-link" href="/#team">The team</a>
+      <a class="section-link" href="/#release">Autopilot</a>
       <a href="/docs">Docs</a>
-      <a class="invite" href="https://github.com/imtiazrayhan/gritship/releases/latest">Download for Mac</a>
+      <a class="button secondary" href="https://github.com/imtiazrayhan/gritship/releases/latest">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <span>Download<span class="platform"> for Mac</span></span>
+      </a>
     </nav>
   </div>
 </header>
 
 <main id="main">
-  <section class="hero">
-    <div class="wrap">
-      <p class="now">Free and open source.</p>
-      <h1>AI agents that keep shipping your project.</h1>
-      <p class="lede">GritShip is a Mac app that gives a project a small team of AI agents. They find their own work, do it, and report on a board. You steer them with comments.</p>
-      <p class="cta">
-        <a class="btn" href="https://github.com/imtiazrayhan/gritship/releases/latest">Download for Mac</a>
-        <a class="link" href="https://github.com/imtiazrayhan/gritship">View on GitHub</a>
-      </p>
-      <ul class="facts">
-        <li>Runs on your own Mac</li>
-        <li>Uses the AI plan you already have</li>
-        <li>For Macs with Apple silicon</li>
-      </ul>
+  <section class="hero wrap" aria-labelledby="headline">
+    <div class="intro">
+      <p class="open">Free and open source</p>
+      <h1 id="headline">Grow Your Product<br> <span>on autopilot.</span></h1>
+      <p class="lede">GritShip’s AI agents build features, improve pages for search, and draft outreach emails on your Mac. You decide what ships.</p>
+      <div class="actions">
+        <a class="button" href="https://github.com/imtiazrayhan/gritship/releases/latest">
+          <svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M17.3 1c.15 2.32-1.96 5.28-4.68 5.08C12.48 3.68 14.87 1.2 17.3 1ZM20.9 8.3a5.07 5.07 0 0 0 .91 9.25C20.86 20.07 19.05 23 17 23c-1.57 0-2.33-1-4.16-1-1.9 0-2.58 1-4.04 1C6.04 23 2.2 16.68 2.2 11.96c0-3.67 2.37-6.16 5.49-6.16 1.62 0 3.05 1.11 4.18 1.11 1.11 0 3.05-1.32 4.89-1.17 1.98.14 3.29 1.03 4.14 2.56Z"/></svg>
+          Download for Mac
+        </a>
+        <a class="button secondary" href="https://github.com/imtiazrayhan/gritship">
+          <svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .8a11.5 11.5 0 0 0-3.62 22.42c.58.1.79-.25.79-.56v-2.15c-3.23.7-3.91-1.36-3.91-1.36-.53-1.33-1.29-1.68-1.29-1.68-1.06-.71.08-.7.08-.7 1.16.08 1.78 1.18 1.78 1.18 1.03 1.77 2.73 1.26 3.39.97.11-.75.41-1.26.75-1.56-2.56-.29-5.25-1.28-5.25-5.7 0-1.25.45-2.28 1.19-3.08-.12-.29-.51-1.46.12-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.24 2.75.12 3.04.74.8 1.19 1.83 1.19 3.08 0 4.43-2.7 5.4-5.27 5.69.42.36.78 1.06.78 2.15v3.16c0 .31.22.67.8.56A11.5 11.5 0 0 0 12 .8Z"/></svg>
+          View on GitHub
+        </a>
+      </div>
+      <p class="requires">Apple silicon <span>·</span> macOS 13 or later</p>
+    </div>
 
-      <div class="window" role="img" aria-label="Illustration of the work in a project. Helm is switched on. It answered under two tasks and had Radar run, and Radar added three tasks. Four tasks are open. The first one is opened: Forge changed two files for it, and all four checks of the project passed.">
-        <div class="bar"><i></i><i></i><i></i><span>GritShip</span></div>
-        <div class="shot">
-          <div class="card">
-            <div class="line"><span class="tag">Helm</span><i class="sw"></i><p>Helm answered under 2 tasks, with Claude Code. It had Radar run.</p></div>
-            <div class="line"><span class="tag t-board">Radar</span><p>Claude Code did the last run, and added 3 tasks.</p></div>
-          </div>
-          <div class="card task open">
-            <div class="line"><b>Refuse a booking for a time that has passed</b><span class="lbl new">New</span><span class="lbl bad">Broken or unsafe</span></div>
-            <div class="cols">
-              <div>
-                <span class="tag t-coder">Forge</span>
-                <small>Forge changed 2 files, with Claude Code. The change is not committed and not pushed.</small>
-                <ul class="mono">
-                  <li><span>app/bookings/route.ts</span><span>+6 −1</span></li>
-                  <li><span>app/bookings/route.test.ts</span><span>+14 −0</span></li>
-                </ul>
-              </div>
-              <div>
-                <span class="tag">Checks of the project</span>
-                <small>All 4 checks of the project passed.</small>
-                <ul class="mono">
-                  <li><span>lint</span><span class="ok">passed in 4 s</span></li>
-                  <li><span>typecheck</span><span class="ok">passed in 9 s</span></li>
-                  <li><span>test</span><span class="ok">passed in 41 s</span></li>
-                  <li><span>build</span><span class="ok">passed in 38 s</span></li>
-                </ul>
-              </div>
+    <!-- The globe and routes are rendered from network.ts. Keeping the moving lights separate
+         lets visitors stop them without losing the map or loading the app's canvas code. -->
+    <nav class="map" id="agents" aria-label="Harbor team guides">
+      <img src="/harbor.webp" alt="" width="2160" height="1740" fetchpriority="high">
+      <svg class="routes" viewBox="0 0 720 580" aria-hidden="true">
+        <path class="radar" pathLength="100" d="M326.6 173.8C298.4 119 264.7 93.3 225.4 85.8"/>
+        <path class="forge" pathLength="100" d="M393.4 173.8C421.6 119 455.3 93.3 494.6 85.8"/>
+        <path class="pulse" pathLength="100" d="M265 261H151"/>
+        <path class="sentinel" pathLength="100" d="M455 261H569"/>
+        <path class="signal" pathLength="100" d="M326.6 348.2C298.4 403 264.7 428.7 225.4 436.2"/>
+        <path class="beacon" pathLength="100" d="M393.4 348.2C421.6 403 455.3 428.7 494.6 436.2"/>
+      </svg>
+      <label class="motion">
+        <input type="checkbox" role="switch" aria-label="Animate Harbor map" checked>
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><title>Pause animation</title><path d="M8 5v14M16 5v14"/></svg>
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><title>Play animation</title><path d="M6 4l13 8-13 8z"/></svg>
+      </label>
+      <a class="helm" href="/docs/tasks#helm"><i aria-hidden="true"></i><strong>Helm</strong><small>Team lead</small></a>
+      <a class="radar" href="/docs/tasks#looks-for"><i aria-hidden="true"></i><strong>Radar</strong><small>QA &amp; security</small></a>
+      <a class="forge" href="/docs/tasks#forge"><i aria-hidden="true"></i><strong>Forge</strong><small>Code &amp; PRs</small></a>
+      <a class="pulse" href="/docs/services#pulse"><i aria-hidden="true"></i><strong>Pulse</strong><small>Organic search</small></a>
+      <a class="sentinel" href="/docs/tasks#sentinel"><i aria-hidden="true"></i><strong>Sentinel</strong><small>PR review</small></a>
+      <a class="signal" href="/docs/signal"><i aria-hidden="true"></i><strong>Signal</strong><small>Outreach</small></a>
+      <a class="beacon" href="/docs/tasks#beacon"><i aria-hidden="true"></i><strong>Beacon</strong><small>SEO &amp; content</small></a>
+    </nav>
+  </section>
+
+  <div class="tools" id="what">
+    <div class="wrap">
+      <p>Works with your existing AI plan</p>
+      <a href="/docs/connect-an-ai#tools">
+        <svg viewBox="0 0 32 32" aria-hidden="true" fill="#ef936e"><path d="m14 1 3 .1.4 10.4 4-9.5 2.6 1.3-4 9 7.5-6.4 2 2.2-8 6.1 9.4-1.9.5 2.9-10 1.4 9.5 3.8-1 2.7-9.8-4 6.9 8-2.5 1.9-6-8 1.9 9.7-3 .5-1.8-10.5-3.8 10.1-3-1.1 4.2-9.2-7.9 6.8-1.9-2.5 8.4-6.7L1.3 21 .5 18l10.7-2.1-10-3.6 1.1-2.8 9.5 4L5 5.8l2.3-2 6.4 8.2z"/></svg>
+        Claude Code
+      </a>
+      <a href="/docs/connect-an-ai#codex">
+        <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M16 1.8 28.3 9v14L16 30.2 3.7 23V9Z"/><path d="m10 12 4 4-4 4m7 0h5"/></svg>
+        Codex CLI
+      </a>
+      <a href="/docs/connect-an-ai#tools">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="sky" x2="1" y2=".4"><stop stop-color="#76e6db"/><stop offset=".5" stop-color="#659bff"/><stop offset="1" stop-color="#cb9bff"/></linearGradient></defs><path fill="url(#sky)" d="M.6 26.6C9 20 7.4 5.4 16 5.4S23 20 31.4 26.6c-9.3-.5-12.1-14-15.4-14s-6.1 13.5-15.4 14Z"/></svg>
+        Antigravity CLI
+      </a>
+    </div>
+  </div>
+
+  <section class="wrap section" id="today" aria-labelledby="studio-heading">
+    <div class="section-head">
+      <div>
+        <p class="kicker"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16M10 10h11"/></svg>Studio</p>
+        <h2 id="studio-heading">See what’s ready for review.</h2>
+      </div>
+      <p>Radar spots a bug. Forge writes a fix and runs your checks. In Studio, compare the screenshots, read the diff, or pick another item from the queue.</p>
+    </div>
+
+    <!-- Native controls keep the example usable with a keyboard and without a script. -->
+    <div class="studio" role="group" aria-label="Interactive example of Studio for Tempo, a booking app">
+      <div class="titlebar">
+        <span class="lights" aria-hidden="true"></span>
+        <strong>Tempo <span> / </span> Studio</strong>
+        <span>Sample project</span>
+      </div>
+      <div class="queue" role="radiogroup" aria-label="Review queue">
+        <h3>Review queue <span>3 pending</span></h3>
+        <label>
+          <input type="radio" name="queue" aria-controls="fix" checked>
+          <i class="mark forge" aria-hidden="true"></i>
+          <span><strong>Hide past booking times</strong>Forge · PR #142</span>
+        </label>
+        <label>
+          <input type="radio" name="queue" aria-controls="guide">
+          <i class="mark beacon" aria-hidden="true"></i>
+          <span><strong>Explain team scheduling</strong>Beacon · Task #214</span>
+        </label>
+        <label>
+          <input type="radio" name="queue" aria-controls="letter">
+          <i class="mark signal" aria-hidden="true"></i>
+          <span><strong>A resource for your readers</strong>Signal · Email draft</span>
+        </label>
+      </div>
+      <div class="pane" id="fix">
+        <h3>Hide past booking times</h3>
+        <p>At 11 AM, Tempo was still offering appointments at 9 and 10 AM.</p>
+        <div class="tabs" role="radiogroup" aria-label="Review change">
+          <label>
+            <input type="radio" name="view" aria-controls="preview" checked>
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12Q12-5 22 12 12 29 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>Preview
+          </label>
+          <label>
+            <input type="radio" name="view" aria-controls="files">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5M17 7l5 5-5 5M14 4l-4 16"/></svg>Files
+          </label>
+          <label>
+            <input type="radio" name="view" aria-controls="checks">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Checks
+          </label>
+        </div>
+
+        <div id="preview">
+          <div class="booking" role="img" aria-label="Tempo’s booking page before the fix, showing past and future times" id="before">
+            <div class="date"><small>June</small>16<small>Tuesday</small></div>
+            <div><b>Tempo</b><strong>Book a product tour</strong>
+              <div class="slots"><span>9:00 AM</span><span>10:00 AM</span><span>1:00 PM</span><span>3:00 PM</span></div>
             </div>
           </div>
-          <div class="card task"><div class="line"><b>The pricing page has no description for search engines</b><span class="lbl new">New</span><span class="lbl">Improvement</span></div></div>
-          <div class="card task"><div class="line"><b>Say on the home page who the product is for</b><span class="lbl">Waits for Helm</span><span class="lbl">Improvement</span></div></div>
-          <div class="card task"><div class="line"><b>Add a booking page for each city</b><span class="lbl">From you</span><span class="lbl">Nice to have</span></div></div>
+          <div class="booking" role="img" aria-label="Tempo’s booking page after the fix, showing only 1 PM and 3 PM" id="after">
+            <div class="date"><small>June</small>16<small>Tuesday</small></div>
+            <div><b>Tempo</b><strong>Book a product tour</strong>
+              <div class="slots"><span>1:00 PM</span><span>3:00 PM</span></div>
+            </div>
+          </div>
+          <div class="preview-tools">
+            <div class="compare" role="radiogroup" aria-label="Compare screenshots">
+              <label><input type="radio" name="compare" aria-controls="before">Before</label>
+              <label><input type="radio" name="compare" aria-controls="after" checked>After</label>
+            </div>
+            <code>/book</code>
+          </div>
+        </div>
+        <div id="files" class="example">
+          <code>src/booking/slots.ts</code>
+          <pre><del>- return slots.filter(slot =&gt; slot.open)</del>
+<ins>+ return slots.filter(slot =&gt; slot.open &amp;&amp; slot.start &gt; now)</ins></pre>
+          <p>Forge also added a regression test that fails on the old code and passes with this change.</p>
+          <a href="/docs/tasks#forge">How Forge makes a change</a>
+        </div>
+        <div id="checks" class="example">
+          <ul>
+            <li>Lint <span>Passed · 4s</span></li>
+            <li>Type check <span>Passed · 9s</span></li>
+            <li>Tests <span>Passed · 41s</span></li>
+            <li>Build <span>Passed · 38s</span></li>
+          </ul>
+          <p>GritShip runs the <a href="/docs/tasks#checks">project’s checks</a> in a sandbox on your Mac. A <a href="/docs/tasks#second">second AI review</a> looks for problems the tests missed.</p>
         </div>
       </div>
-      <p class="caption">An illustration of the work in a project, with example tasks.</p>
+      <div class="pane" id="guide">
+        <h3>Explain team scheduling</h3>
+        <p>Beacon · Content task · Needs your approval</p>
+        <div class="example">
+          <h4>What readers need</h4>
+          <p>The help page explains personal booking links. A customer asked if three people could share a single calendar.</p>
+          <h4>Proposed change</h4>
+          <p>Add a walkthrough for creating a team calendar, inviting teammates, and sharing one booking link. Include a screenshot of the availability settings.</p>
+          <p>You decide whether Beacon should start. <a href="/docs/mail#tasks">Tasks from customer emails</a> always wait for approval.</p>
+        </div>
+      </div>
+      <div class="pane" id="letter">
+        <h3>A resource for your readers</h3>
+        <p>Signal · Outreach draft · Unsent</p>
+        <div class="example">
+          <p>Hi Maya,</p>
+          <p>I liked your tip about keeping one shared booking link for the whole studio. How do you handle meetings when people work in different time zones?</p>
+          <p>We put together a short guide with examples for teams in London and New York. Would it be useful for the scheduling section of your article?</p>
+        </div>
+        <p>Review the <a href="/docs/signal#draft">draft and its sources</a> before sending with Gmail or Resend.</p>
+      </div>
     </div>
   </section>
 
-  <section class="sec" id="what" aria-labelledby="what-h">
+  <section class="wrap section team" id="team" aria-labelledby="team-heading">
+    <div>
+      <p class="kicker"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><ellipse cx="12" cy="12" rx="11" ry="3.4" transform="rotate(-32 12 12)"/></svg>Harbor</p>
+      <h2 id="team-heading">Meet the team.</h2>
+      <p>See who’s working and what needs your attention in Harbor. Ask Helm to <a href="/docs/chat#features">plan a feature</a>, then follow the tasks on your board.</p>
+      <p>Open Progress to see which changes passed tests and live checks. Connect <a href="/docs/services#outcomes">PostHog, Stripe, or Sentry</a> to follow signups, revenue, or errors after a release.</p>
+      <p>Give a <a href="/docs/your-agents">custom agent</a> an assignment like “Read new GitHub issues and flag requests for integrations.” Switch to List to see it alongside the team.</p>
+      <a class="more" href="/docs#screens">Explore the workspace <span aria-hidden="true">→</span></a>
+    </div>
+    <ul class="roster">
+      <li><a href="/docs/tasks#helm"><i class="mark helm" aria-hidden="true"></i><strong>Helm</strong><span>Plans the next 30 days and assigns work based on your priorities.</span></a></li>
+      <li><a href="/docs/tasks#looks-for"><i class="mark radar" aria-hidden="true"></i><strong>Radar</strong><span>Turns bugs, failed builds, and security alerts into tasks with evidence.</span></a></li>
+      <li><a href="/docs/tasks#forge"><i class="mark forge" aria-hidden="true"></i><strong>Forge</strong><span>Writes code on a branch, runs your checks, and opens pull requests.</span></a></li>
+      <li><a href="/docs/tasks#sentinel"><i class="mark sentinel" aria-hidden="true"></i><strong>Sentinel</strong><span>Reviews GitHub pull requests and can merge eligible changes with your permission.</span></a></li>
+      <li><a href="/docs/services#pulse"><i class="mark pulse" aria-hidden="true"></i><strong>Pulse</strong><span>Uses Google Search Console to spot pages gaining or losing clicks.</span></a></li>
+      <li><a href="/docs/tasks#beacon"><i class="mark beacon" aria-hidden="true"></i><strong>Beacon</strong><span>Finds gaps in your site and writes or improves pages in your repo.</span></a></li>
+      <li><a href="/docs/signal"><i class="mark signal" aria-hidden="true"></i><strong>Signal</strong><span>Finds relevant publishers, drafts personal emails, and tracks replies and backlinks.</span></a></li>
+    </ul>
+  </section>
+
+  <section class="section automation" id="release" aria-labelledby="release-heading">
     <div class="wrap">
-      <div class="head">
+      <div class="section-head">
         <div>
-          <p class="eyebrow">What it is</p>
-          <h2 id="what-h">A small team, on your own Mac.</h2>
+          <p class="kicker"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="6"/><circle cx="16" cy="12" r="3" fill="currentColor" stroke="none"/></svg>Autopilot</p>
+          <h2 id="release-heading">Choose what runs on its own.</h2>
+        </div>
+        <p>Set the rules before the first scan. Agents can push branches and open pull requests in the first round. Adjust permissions or pause Autopilot for each project.</p>
+      </div>
+      <div class="modes">
+        <div>
+          <h3>Standard autopilot <small>Default</small></h3>
+          <p>By default, agents open pull requests. A live URL verified at setup enables automatic releases for eligible changes that pass every check. You send emails yourself.</p>
+        </div>
+        <div>
+          <h3>Choose by area</h3>
+          <p>Let agents fix bugs and update docs while new features wait for approval. Choose separately whether to release changes, write social posts, or send outreach.</p>
+        </div>
+        <div>
+          <h3>Fully autonomous</h3>
+          <p>Enable all work areas, automatic retries, and eligible releases. With a sender you select, Signal can send up to five new outreach emails per day.</p>
         </div>
       </div>
-      <dl class="cells points">
-        <div class="pad">
-          <dt><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path fill-rule="evenodd" d="M10.5 2.5a8 8 0 1 0 0 16a8 8 0 0 0 0-16zm0 1.8a6.2 6.2 0 1 1 0 12.4a6.2 6.2 0 0 1 0-12.4z"/><path d="M15.3 17.1l1.8-1.8 5.4 5.4-1.8 1.8z"/><circle class="k" cx="10.5" cy="10.5" r="2.6"/></svg></i>The agents find their own work</dt>
-          <dd>Radar reads your repo or your website and writes down what is worth doing next, as tasks. Helm has Radar run again when its last run is old.</dd>
-        </div>
-        <div class="pad">
-          <dt><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path class="k" d="M10 9h12v9.5h-2V22l-3.5-3.5H10z"/><path d="M2 2.5h14.5V13H8l-3.5 3.5V13H2z"/></svg></i>You steer with comments</dt>
-          <dd>Write under a task what you want. Helm reads it, does on the board what you asked for, and answers there. When it cannot tell what you mean, it asks on that task.</dd>
-        </div>
-        <div class="pad">
-          <dt><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path class="k" d="M5.3 5.8h13.4v7.9H5.3z"/><path fill-rule="evenodd" d="M3.5 4h17v11.5h-17zM5.3 5.8v7.9h13.4V5.8z"/><path d="M1 17.5h22L21 20H3z"/></svg></i>The agents run on your Mac</dt>
-          <dd>GritShip has no server of its own, and there is no account to sign up for. What an agent reads goes to the vendor of your AI tool, as it does when you use that tool yourself.</dd>
-        </div>
-        <div class="pad">
-          <dt><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path d="M10.5 4.5l2.2 6.8 6.8 2.2-6.8 2.2-2.2 6.8-2.2-6.8L1.5 13.5l6.8-2.2z"/><path class="k" d="M19 1.4l1 2.6 2.6 1-2.6 1-1 2.6-1-2.6-2.6-1 2.6-1z"/></svg></i>You bring your own AI</dt>
-          <dd>GritShip works with Claude Code, OpenAI’s Codex CLI and Google’s Antigravity tool. You sign in with the tool you choose. GritShip never asks for your AI sign-in or an AI API key.</dd>
-        </div>
-      </dl>
+      <p class="safety">With a live URL, GritShip can <a href="/docs/tasks#release">check a direct release and undo it</a> if the site stops responding. Explicit release permission also allows changes to reach the default branch without a live URL. In that case, there’s no live check or rollback. <a href="/docs/add-a-project#automation">Read the automation guide</a></p>
     </div>
   </section>
 
-  <section class="sec" id="today" aria-labelledby="today-h">
-    <div class="wrap">
-      <div class="head">
-        <div>
-          <p class="eyebrow">What it does today</p>
-          <h2 id="today-h">From a link to a checked change.</h2>
-        </div>
-        <p class="note">Six steps work in the app today. Each one leads to its page in the docs.</p>
-      </div>
-      <ol class="cells feats">
-        <li>
-          <div class="demo" aria-hidden="true">
-            <div class="mc"><div class="line"><b>Claude Code</b><span class="lbl new">Ready</span></div><div class="kv"><span>Signed in</span><span>Yes</span></div></div>
-            <div class="mc"><div class="line"><b>Antigravity (agy)</b><span class="lbl new">Ready</span></div><div class="kv"><span>Limits test</span><span>Passed</span></div></div>
-          </div>
-          <div class="txt"><h3><a href="/docs/connect-an-ai">Connect an AI</a></h3><p>GritShip shows which tools are ready on your Mac. Turn on Codex in “AI tools” if you want to use it. One tool is enough for a repo. Reading a website or searching the web requires Claude Code.</p></div>
-        </li>
-        <li>
-          <div class="demo" aria-hidden="true">
-            <span class="cap">Link to the repo or the website</span>
-            <div class="field"><span>github.com/you/your-repo</span><span>Add</span></div>
-            <div class="mc"><div class="line"><b>your-repo</b></div></div>
-          </div>
-          <div class="txt"><h3><a href="/docs/add-a-project">Add your project</a></h3><p>Paste a link to a GitHub repo or to a website. A private repo works with the git sign-in that your Mac already has. All available agents <a href="/docs/add-a-project#starts">start automatically</a> on your AI plan. In a repository, Forge and Beacon can <a href="/docs/add-a-project#ask">make changes in the first round</a>.</p></div>
-        </li>
-        <li>
-          <div class="demo" aria-hidden="true">
-            <span class="cap">What the product is</span>
-            <p class="say">A booking page for small hair salons. A customer picks a time, and the salon gets a message.</p>
-            <div class="fits"><span>Radar</span><span>Forge</span><span>Beacon</span><span>Signal<i class="lbl">Not suggested</i></span></div>
-          </div>
-          <div class="txt"><h3><a href="/docs/read-a-project">Have it read</a></h3><p>Right after you add it, an AI reads the project and says what it is, who it is for, and which agents fit. You can correct its words.</p></div>
-        </li>
-        <li>
-          <div class="demo" aria-hidden="true">
-            <div class="mc task"><div class="line"><b>Refuse a booking for a time that has passed</b><span class="lbl bad">Broken or unsafe</span></div></div>
-            <div class="mc task"><div class="line"><b>The pricing page has no description for search engines</b><span class="lbl">Improvement</span></div></div>
-            <div class="mc task"><div class="line"><b>Say on the home page who the product is for</b><span class="lbl">Improvement</span></div></div>
-          </div>
-          <div class="txt"><h3><a href="/docs/tasks">Let Radar find the work</a></h3><p>Radar looks at the product as it is now and adds up to 5 tasks a run. A task says why it matters, what was seen, what to do, and when it is done.</p></div>
-        </li>
-        <li>
-          <div class="demo" aria-hidden="true">
-            <div class="mc"><span class="by">You</span>Do this one first, and name salons in its title.</div>
-            <div class="mc helm"><span class="by">Helm</span>Done. It is the first priority now, and its title names salons.</div>
-          </div>
-          <div class="txt"><h3><a href="/docs/tasks#helm">Steer with comments</a></h3><p>Close a task, write under it, or add one of your own. Helm reads your words, changes the board as you asked, and answers under the task.</p></div>
-        </li>
-        <li>
-          <div class="demo" aria-hidden="true">
-            <div class="mc"><span class="tag t-coder">Forge</span><ul class="mono"><li><span>app/bookings/route.ts</span><span>+6 −1</span></li><li><span>app/bookings/route.test.ts</span><span>+14 −0</span></li></ul></div>
-            <div class="mc"><div class="line"><b>Checks of the project</b><span class="passed">All 4 passed</span></div></div>
-          </div>
-          <div class="txt"><h3><a href="/docs/tasks#forge">Get a checked change</a></h3><p>Helm gives Forge eligible code tasks automatically. An AI then changes the code on a branch of its own, and the project’s lint, type check, tests and build run on the change, in a sandbox. GritShip can open a pull request for it before you read it. With <a href="#release">auto-deploy</a> on, eligible changes can reach the main branch.</p></div>
-        </li>
-      </ol>
+  <section class="wrap section start" id="status" aria-labelledby="start-heading">
+    <div>
+      <h2 id="start-heading">Start with one project.</h2>
+      <p>Install GritShip and Git on an Apple silicon Mac running macOS 13 or later. Sign in to <a href="/docs/connect-an-ai">your AI tool</a> and <a href="/docs/add-a-project">add a repo or site</a>. Website-only projects and web searches need Claude Code. Code changes need a repository.</p>
+      <p>GritShip runs on your Mac without a GritShip account. Your AI provider receives the requests and files its tool reads.</p>
     </div>
-  </section>
-
-  <section class="sec" id="agents" aria-labelledby="agents-h">
-    <div class="wrap">
-      <div class="head">
-        <div>
-          <p class="eyebrow">The agents</p>
-          <h2 id="agents-h">Five agents. All five work today.</h2>
-        </div>
-        <p class="note">Helm leads the other four. The label on each one says how far it is.</p>
-      </div>
-      <ul class="cells agents">
-        <li class="pad wide c-helm"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path d="M10.85 1L13.15 1L13.15 5L12.75 5L12.75 19L13.15 19L13.15 23L10.85 23L10.85 19L11.25 19L11.25 5L10.85 5zM18.97 3.41L20.59 5.03L17.76 7.86L17.48 7.58L7.58 17.48L7.86 17.76L5.03 20.59L3.41 18.97L6.24 16.14L6.52 16.42L16.42 6.52L16.14 6.24zM23 10.85L23 13.15L19 13.15L19 12.75L5 12.75L5 13.15L1 13.15L1 10.85L5 10.85L5 11.25L19 11.25L19 10.85zM20.59 18.97L18.97 20.59L16.14 17.76L16.42 17.48L6.52 7.58L6.24 7.86L3.41 5.03L5.03 3.41L7.86 6.24L7.58 6.52L17.48 16.42L17.76 16.14z"/><path fill-rule="evenodd" d="M12 3.6999999999999993a8.3 8.3 0 1 0 0 16.6a8.3 8.3 0 0 0 0-16.6zm0 1.8a6.5 6.5 0 1 1 0 13.0a6.5 6.5 0 0 1 0-13.0z"/><circle cx="12" cy="12" r="3"/><circle class="k" cx="12" cy="12" r="1.3"/></svg></i><h3>Helm</h3><p>Helm leads the other four. It reads what you write under a task, does on the board what you asked for, and answers there. It starts Radar, Beacon and Signal by default. In a repository, it gives Forge code tasks and Beacon content tasks from the first round. One switch stops Helm and with it all the agents, and Radar, Beacon, Signal and Forge have a switch each. Helm looks at a project every 5 minutes while the app runs, also with its window closed.</p><span class="state">First version</span></li>
-        <li class="pad c-board"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20a10 10 0 0 0 0-20zm0 1.6a8.4 8.4 0 1 1 0 16.8a8.4 8.4 0 0 1 0-16.8z"/><path fill-rule="evenodd" d="M12 6.7a5.3 5.3 0 1 0 0 10.6a5.3 5.3 0 0 0 0-10.6zm0 1.3a4 4 0 1 1 0 8a4 4 0 0 1 0-8z"/><path class="k" d="M12 12V3.6A8.4 8.4 0 0 1 18.43 6.6z"/><circle cx="12" cy="12" r="1.7"/></svg></i><h3>Radar</h3><p>Looks at your repo or your website, and files what is worth doing next as tasks. For a repo it also gets the known security faults in the packages and, with GitHub on, the failed runs and the Dependabot alerts. With page speed on, it gets how fast your live page loads. It only reads.</p><span class="state">Built</span></li>
-        <li class="pad c-coder"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path d="M1.5 9.5h21V12h-5l-2 3v2l3 3v2h-13v-2l3-3v-2.5z"/><path class="k" d="M17.5 1l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z"/></svg></i><h3>Forge</h3><p>Changes the code for one code task, when Helm gives it one or when you press its button. Your checks run on the change, a second AI model reads it, and GritShip can open a pull request or release an eligible change.</p><span class="state">First version</span></li>
-        <li class="pad c-growth"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path class="k2" d="M10 7.75L2 4.5V11zM14 7.75l8-3.25V11z"/><path class="k" d="M10 5.5h4V10h-4z"/><path d="M12 1.5l3.5 4h-7zM8.5 10h7v1.5h-7zM10 11.5h4L16.5 22h-9z"/></svg></i><h3>Beacon</h3><p>Reads the pages of your repo or of your website, files search improvements, proposes missing pages, and writes or edits content for content tasks independently of Forge.</p><span class="state">First version</span></li>
-        <li class="pad c-outreach"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path d="M4.5 2h2v20h-2z"/><path class="k" d="M6.5 3l15 5.75-15 5.75z"/></svg></i><h3>Signal</h3><p>Searches the web for people who are worth one email about the product, and writes a draft for each, 5 a day at most. You send it from your own mail program, or from the app through Gmail or Resend.</p><span class="state">First version</span></li>
-        <li class="pad wide"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/></svg></i><h3>Your own agents</h3><p>Give an agent a name and an assignment, in your own words. It reads the product and files tasks under its name. It only reads. Where you <a href="/docs/services">switch a service on</a>, it can also get the open issues of your repo on GitHub, or the newest mails in your Gmail that name the product. Other services are not built yet.</p><span class="state">First version</span></li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="band" id="release" aria-labelledby="release-h">
-    <div class="wrap">
-      <div class="head">
-        <div>
-          <p class="eyebrow">Safe releases</p>
-          <h2 id="release-h">How a change reaches your live site.</h2>
-        </div>
-        <p class="note">Add a repository with a live URL that passes verification and GritShip turns on auto-deploy to the main branch. Only changes that pass every release check and need no owner review can go live automatically. Leave the URL blank or turn auto-deploy off to stop at pull requests.</p>
-      </div>
-      <ol class="cells flow">
-        <li class="pad"><h3><a href="/docs/what-a-job-can-touch#checks">Checks in a sandbox</a></h3><p>The project’s own checks run on a copy of the change, in the sandbox of the Mac. A check reaches no other computer and cannot read your home folder.</p><span class="state">Built</span></li>
-        <li class="pad"><h3><a href="/docs/tasks#second">A second reader</a></h3><p>A second AI model reads the change. With both AI tools ready, it is a model that did not write it.</p><span class="state">Built</span></li>
-        <li class="pad"><h3><a href="/docs/tasks#release">A live test</a></h3><p>GritShip looks at your live page before the release, and for 10 minutes after it. It notes only whether the page answers. Then it can run <a href="/docs/tasks#live-test">a script of your own</a> against the live site.</p><span class="state">First version</span></li>
-        <li class="pad"><h3><a href="/docs/tasks#release">An automatic undo</a></h3><p>When the page stops answering, or your script fails, GritShip undoes the release with one more commit. Nothing is forced.</p><span class="state">Built</span></li>
-      </ol>
-    </div>
-  </section>
-
-  <section class="sec" id="status" aria-labelledby="status-h">
-    <div class="wrap">
-      <div class="head">
-        <div>
-          <p class="eyebrow">Where it stands</p>
-          <h2 id="status-h">What is built, and what is not.</h2>
-        </div>
-      </div>
-      <div class="cells stand">
-        <ul class="status">
-          <li class="done"><span>The engine behind GritShip already runs several live sites from one Mac.</span></li>
-          <li class="done"><span>The app does the six steps above: it connects an AI, adds and reads a project, and Radar, Helm, Forge and Beacon work in it. Signal and the agents that you set up yourself work in it too. <a href="/docs">The docs</a> go through it screen by screen.</span></li>
-          <li class="done"><span>GritShip stays at work in the menu bar when you close its window, and it can start when you log in. After you quit it, and while the Mac sleeps, nothing runs.</span></li>
-          <li><span>You can pause autopilot and turn off automatic releases for each project.</span></li>
-          <li class="done"><span>The app is one file for Macs with Apple silicon. <a href="/docs/download">The docs</a> say how to open it.</span></li>
-          <li><span>The first version is for the Mac only. There is no app for an Intel Mac.</span></li>
-        </ul>
-        <div class="get">
-          <h3>Get the app</h3>
-          <p>Choose the <code>.dmg</code> under Assets on GitHub or <a href="/docs/download#source">build from source</a>. The app uses your own AI plan.</p>
-          <p class="cta">
-            <a class="btn" href="https://github.com/imtiazrayhan/gritship/releases/latest">Download for Mac</a>
-            <a class="link" href="/docs/download">Installation guide</a>
-          </p>
-        </div>
-      </div>
+    <div>
+      <a class="button" href="https://github.com/imtiazrayhan/gritship/releases/latest">Download for Mac <span aria-hidden="true">↓</span></a>
+      <p><a href="/docs/download">Installation guide</a> · <a href="/docs/download#source">Build from source</a></p>
     </div>
   </section>
 </main>
 
 <footer>
   <div class="wrap">
-    <span><b>GritShip.</b> Grit is staying power, and to ship is to release.</span>
-    <span><a href="/docs">Docs</a> · <a href="https://github.com/imtiazrayhan/gritship/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="mailto:hello@gritship.com">hello@gritship.com</a></span>
+    <a class="brand" href="/" aria-label="GritShip, home"><img src="/ship.svg" alt="" width="22" height="22">GritShip</a>
+    <nav aria-label="Footer">
+      <a href="/docs">Docs</a>
+      <a href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+      <a href="https://github.com/imtiazrayhan/gritship/blob/main/CONTRIBUTING.md">Contribute</a>
+      <a href="mailto:hello@gritship.com">hello@gritship.com</a>
+    </nav>
   </div>
 </footer>
 </body>

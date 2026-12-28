@@ -3,45 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GritShip docs: what the app does today</title>
-<meta name="description" content="The docs of GritShip, a Mac app that gives a project a small team of AI agents. What the app does today, screen by screen.">
+<title>GritShip docs — Getting started on Mac</title>
+<meta name="description" content="Set up GritShip on your Mac, connect an AI tool, and use Harbor and Studio to follow your project and review changes.">
 <link rel="canonical" href="https://www.gritship.com/docs">
 <meta property="og:url" content="https://www.gritship.com/docs">
-<meta property="og:title" content="GritShip docs: what the app does today">
-<meta property="og:description" content="The docs of GritShip, a Mac app that gives a project a small team of AI agents. What the app does today, screen by screen.">
+<meta property="og:title" content="GritShip docs — Getting started on Mac">
+<meta property="og:description" content="Set up GritShip on your Mac, connect an AI tool, and use Harbor and Studio to follow your project and review changes.">
 <meta property="og:type" content="article">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#08121b">
+<link rel="icon" href="/ship.svg">
+<link rel="stylesheet" href="/harbor.css">
 <link rel="stylesheet" href="/docs/docs.css">
 </head>
 <body>
-<!-- The metal that every small sign of the page is filled with. -->
-<svg class="defs" aria-hidden="true" focusable="false"><defs><linearGradient id="metal" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="22"><stop offset="0"/><stop offset="1"/></linearGradient></defs></svg>
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="/" aria-label="GritShip, home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
-        <defs>
-          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#ffffff"/>
-            <stop offset=".55" stop-color="#dde0e5"/>
-            <stop offset="1" stop-color="#b4b8c0"/>
-          </linearGradient>
-        </defs>
-        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
-        <path d="M17 6v14H8z" fill="#16181c"/>
-        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
-        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
-      </svg>
-      <span>GritShip</span>
-    </a>
+    <a class="brand" href="/" aria-label="GritShip, home"><img src="/ship.svg" alt="" width="28" height="28">GritShip</a>
     <nav aria-label="Main">
-      <a class="on" href="/docs">Docs</a>
-      <a class="invite" href="https://github.com/imtiazrayhan/gritship/releases/latest">Download for Mac</a>
+      <a class="section-link" href="/#today">How it works</a>
+      <a class="section-link" href="/#team">The team</a>
+      <a class="section-link" href="/#release">Autopilot</a>
+      <a href="/docs" aria-current="page">Docs</a>
+      <a class="button secondary" href="https://github.com/imtiazrayhan/gritship/releases/latest">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <span>Download<span class="platform"> for Mac</span></span>
+      </a>
     </nav>
   </div>
 </header>
@@ -76,51 +65,54 @@
   <main id="main">
     <article class="doc">
       <p class="eyebrow">Docs</p>
-      <h1>What GritShip does today.</h1>
-      <p class="lede">GritShip is a Mac app that gives a project a small team of AI agents. These pages go through the app screen by screen. They also say what the app keeps on your Mac, and what an AI can touch there.</p>
+      <h1>Getting started with GritShip</h1>
+      <p class="lede">Connect your AI tool, add a project, and choose how much work to automate. Follow your team in <a href="#screens">Harbor</a> and review changes and drafts in <a href="#studio">Studio</a>.</p>
 
       <div class="note">
         <p class="label">Free and open source</p>
         <p><a href="/docs/download">Download GritShip for Apple silicon</a> or <a href="/docs/download#source">run it from source</a>. You can <a href="https://github.com/imtiazrayhan/gritship">read the code</a> and <a href="https://github.com/imtiazrayhan/gritship/blob/main/CONTRIBUTING.md">contribute on GitHub</a>.</p>
       </div>
 
-      <h2 id="pages">The pages</h2>
+      <h2 id="pages">Guides</h2>
       <div class="tiles">
-        <a href="/docs/download"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path class="k" d="M10.9 3h2.2v8.2h4.4L12 17l-5.5-5.8h4.4z"/><path d="M3 15h2.2v4.8h13.6V15H21v7H3z"/></svg></i><strong>Download the app</strong><span>How to install, open, update and remove GritShip on a Mac with Apple silicon.</span></a>
-        <a href="/docs/connect-an-ai"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path class="k" d="M10.9 17h2.2v5h-2.2z"/><path d="M8 2h2.2v5.5H8zM13.8 2H16v5.5h-2.2zM5 7.5h14V12l-4 5H9l-4-5z"/></svg></i><strong>Connect an AI</strong><span>The screen “AI tools”. Which AI tools work, what “ready” means, and the limits test.</span></a>
-        <a href="/docs/add-a-project"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path fill-rule="evenodd" d="M3 3h18v18H3zM4.8 4.8v14.4h14.4V4.8z"/><path class="k" d="M11 7.5h2V11h3.5v2H13v3.5h-2V13H7.5v-2H11z"/></svg></i><strong>Add a project</strong><span>From a link to a GitHub repo or to a website. Private repos, what starts by itself, and what each message means.</span></a>
-        <a href="/docs/read-a-project"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path fill-rule="evenodd" d="M5 2h9.5l5 5v15H5zM8 11.5v1.8h8.5v-1.8zM8 15.5v1.8h8.5v-1.8z"/><path class="k" d="M14.5 2l5 5h-5z"/></svg></i><strong>Read a project</strong><span>An AI reads the project, says what it understood, and suggests agents.</span></a>
-        <a href="/docs/tasks"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path class="k" d="M3 4.2h3.6v3.6H3zM3 10.2h3.6v3.6H3zM3 16.2h3.6v3.6H3z"/><path d="M9.5 5H21v2H9.5zM9.5 11H21v2H9.5zM9.5 17H17v2H9.5z"/></svg></i><strong>Tasks</strong><span>Radar looks at the product and writes down what is worth doing next. Helm reads what you write under a task. Forge changes the code for one. Beacon adds search improvements, and writes the content for a task.</span></a>
-        <a href="/docs/signal"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path d="M4.5 2h2v20h-2z"/><path class="k" d="M6.5 3l15 5.75-15 5.75z"/></svg></i><strong>Signal</strong><span>Signal finds people who are worth one email about the product, and writes a draft for each. You send it.</span></a>
-        <a href="/docs/mail"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path d="M2 7.2l10 6.4 10-6.4V20H2z"/><path class="k" d="M2 4h20v1.2l-10 6.4L2 5.2z"/></svg></i><strong>Mail</strong><span>Connect Gmail or Resend, and send a draft of Signal from the app with two presses.</span></a>
-        <a href="/docs/your-agents"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path fill-rule="evenodd" d="M3 3h18v18H3zM4.8 4.8v14.4h14.4V4.8z"/><path class="k" d="M7.5 8h9v2h-9z"/><path d="M7.5 11.5h9v1.6h-9zM7.5 14.6h6v1.6h-6z"/></svg></i><strong>Your agents</strong><span>Agents that you set up yourself, with a name and an assignment. They read the product and add tasks.</span></a>
-        <a href="/docs/chat"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path fill-rule="evenodd" d="M2 3h20v14H11.5L6 22v-5H2zM3.8 4.8v10.4h16.4V4.8z"/><path class="k" d="M6.5 7.2h11v2h-11zM6.5 10.8h7v2h-7z"/></svg></i><strong>Chat</strong><span>Write to an agent of a project. It answers from your code or your site, and a message can also start work.</span></a>
-        <a href="/docs/services"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path fill-rule="evenodd" d="M2 7h11.5v10H2zM4 9v6h7.5V9z"/><path class="k" fill-rule="evenodd" d="M10.5 7H22v10H10.5zM12.5 9v6H20V9z"/></svg></i><strong>Services</strong><span>Let GritShip read failed runs, alerts and issues on GitHub for your agents, and mails that name the product in Gmail. Have it measure the speed of your live page.</span></a>
-        <a href="/docs/files-on-your-mac"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path class="k" d="M2 4.5h7.5l2 3H22V10H2z"/><path d="M2 9.5h20V20H2z"/></svg></i><strong>Files on your Mac</strong><span>Every folder and file that GritShip writes, and how to remove them.</span></a>
-        <a href="/docs/what-a-job-can-touch"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="url(#metal)"><path d="M4 3h8v19l-8-8z"/><path class="k" d="M12 3h8v11l-8 8z"/></svg></i><strong>What a job can touch</strong><span>The limits that every job of an AI runs under.</span></a>
+        <a href="/docs/download"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="k" d="M10.9 3h2.2v8.2h4.4L12 17l-5.5-5.8h4.4z"/><path d="M3 15h2.2v4.8h13.6V15H21v7H3z"/></svg></i><strong>Download the app</strong><span>How to install, open, update and remove GritShip on a Mac with Apple silicon.</span></a>
+        <a href="/docs/connect-an-ai"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="k" d="M10.9 17h2.2v5h-2.2z"/><path d="M8 2h2.2v5.5H8zM13.8 2H16v5.5h-2.2zM5 7.5h14V12l-4 5H9l-4-5z"/></svg></i><strong>Connect an AI</strong><span>Check your tools, enable Codex, and see which model handles each job.</span></a>
+        <a href="/docs/add-a-project"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3 3h18v18H3zM4.8 4.8v14.4h14.4V4.8z"/><path class="k" d="M11 7.5h2V11h3.5v2H13v3.5h-2V13H7.5v-2H11z"/></svg></i><strong>Add a project</strong><span>Connect a GitHub repository or website and choose your automation settings.</span></a>
+        <a href="/docs/read-a-project"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M5 2h9.5l5 5v15H5zM8 11.5v1.8h8.5v-1.8zM8 15.5v1.8h8.5v-1.8z"/><path class="k" d="M14.5 2l5 5h-5z"/></svg></i><strong>Read a project</strong><span>Review what the first scan found and save your product brief.</span></a>
+        <a href="/docs/tasks"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="k" d="M3 4.2h3.6v3.6H3zM3 10.2h3.6v3.6H3zM3 16.2h3.6v3.6H3z"/><path d="M9.5 5H21v2H9.5zM9.5 11H21v2H9.5zM9.5 17H17v2H9.5z"/></svg></i><strong>Tasks</strong><span>Follow a task from the first report through checks, review, and release.</span></a>
+        <a href="/docs/signal"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 2h2v20h-2z"/><path class="k" d="M6.5 3l15 5.75-15 5.75z"/></svg></i><strong>Signal</strong><span>Review outreach drafts, choose a sender, and follow replies and backlinks.</span></a>
+        <a href="/docs/mail"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 7.2l10 6.4 10-6.4V20H2z"/><path class="k" d="M2 4h20v1.2l-10 6.4L2 5.2z"/></svg></i><strong>Mail</strong><span>Connect Gmail or Resend, draft answers, and turn customer reports into tasks.</span></a>
+        <a href="/docs/your-agents"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3 3h18v18H3zM4.8 4.8v14.4h14.4V4.8z"/><path class="k" d="M7.5 8h9v2h-9z"/><path d="M7.5 11.5h9v1.6h-9zM7.5 14.6h6v1.6h-6z"/></svg></i><strong>Your agents</strong><span>Give a custom agent an assignment and a schedule for finding work.</span></a>
+        <a href="/docs/chat"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 3h20v14H11.5L6 22v-5H2zM3.8 4.8v10.4h16.4V4.8z"/><path class="k" d="M6.5 7.2h11v2h-11zM6.5 10.8h7v2h-7z"/></svg></i><strong>Chat</strong><span>Ask about your project, plan a feature, or give an agent lasting directions.</span></a>
+        <a href="/docs/services"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 7h11.5v10H2zM4 9v6h7.5V9z"/><path class="k" fill-rule="evenodd" d="M10.5 7H22v10H10.5zM12.5 9v6H20V9z"/></svg></i><strong>Services</strong><span>Connect GitHub, check public pages, and measure search traffic and product outcomes.</span></a>
+        <a href="/docs/files-on-your-mac"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="k" d="M2 4.5h7.5l2 3H22V10H2z"/><path d="M2 9.5h20V20H2z"/></svg></i><strong>Files on your Mac</strong><span>Every folder and file that GritShip writes, and how to remove them.</span></a>
+        <a href="/docs/what-a-job-can-touch"><i class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 3h8v19l-8-8z"/><path class="k" d="M12 3h8v11l-8 8z"/></svg></i><strong>What a job can touch</strong><span>Find out which files each agent can read or change and what leaves your Mac.</span></a>
       </div>
 
-      <h2 id="screens">Where things are in the app</h2>
-      <p>Click the project name at the top of the sidebar and choose another project to open its overview. Choose <a href="/docs/add-a-project#projects">“All projects”</a> to compare projects or add one. Outside a project, the sidebar shows “All projects” and “AI tools”.</p>
-      <p>Press <code>⌘K</code> to search for a project, screen, agent or task. Inside a project, the sidebar leads to the following screens.</p>
+      <h2 id="screens">Find your way around</h2>
+      <p>Click the project initial in the sidebar to switch projects or choose <a href="/docs/add-a-project#projects">All projects</a>. Press <code>⌘K</code> to find a project, screen, agent, or task.</p>
       <ul>
-        <li><strong>Overview.</strong> <a href="/docs/chat">The chat with the agents</a>, what waits for you, how many tasks are open, how each agent stands, and what was done last. For a new project it shows <a href="/docs/read-a-project#first-run">the first run</a>.</li>
-        <li><strong>Tasks.</strong> <a href="/docs/tasks#task">The list of tasks</a>. Each task opens on a screen of its own, with your comments and with what Forge did for it.</li>
+        <li><strong>Harbor.</strong> Follow the <a href="/docs/read-a-project#first-run">first run</a>, then open a teammate on the map or choose List to include your custom agents. Pausing the animation leaves work running. Turn off Autopilot to stop new automatic work.</li>
+        <li id="studio"><strong>Studio.</strong> Choose a pending task or outreach draft in the review queue. Inspect the changed files and checks, compare <a href="/docs/tasks#pictures">before and after screenshots</a> when available, or open the full task. You can also edit a <a href="/docs/signal#draft">Signal draft</a> before sending it.</li>
+        <li><strong>Progress.</strong> Below the Harbor map, see tested changes, live checks, and Helm’s <a href="/docs/tasks#strategy">30-day plan</a>.</li>
+        <li><strong>Screens.</strong> Browse project pages, teammates, and settings. The sidebar gives you shortcuts to the screens below.</li>
+        <li><strong>Tasks.</strong> Search and filter the <a href="/docs/tasks#task">task list</a>. Switch to Board to see the same results grouped by status.</li>
         <li><strong>Changes.</strong> The changes that <a href="/docs/tasks#forge">Forge</a> and <a href="/docs/tasks#beacon">Beacon</a> made, with how the checks ended and the number of the pull request. A project without a repo does not have this row.</li>
+        <li><strong>Pull requests.</strong> In a repository, use <a href="/docs/tasks#sentinel">Sentinel</a> to review pull requests and see what blocks a merge.</li>
         <li><strong>Drafts.</strong> <a href="/docs/signal#draft">The emails that Signal wrote</a>, for you to read and to send.</li>
         <li><strong>Mailbox.</strong> <a href="/docs/mail#mailbox">The mails that name the product</a>, once Gmail or Resend is connected. You can answer them there.</li>
         <li><strong>Activity.</strong> What the agents did, including <a href="/docs/tasks#agent-notes">notes between agents</a>, newest first. Choose one agent or search by a word, an agent or a task. GritShip keeps the <a href="/docs/files-on-your-mac#activity">activity log</a> on your Mac.</li>
         <li><strong>Chats.</strong> <a href="/docs/chat#chats">Every chat</a> that you had with an agent of the project. Each one opens on a screen of its own.</li>
-        <li><strong>Agents.</strong> A screen for Helm, Radar, Forge, Beacon and Signal, and for each <a href="/docs/your-agents">agent of your own</a>. It shows what the agent did lately. The switches for what an agent does by itself are there too.</li>
+        <li><strong>Agents.</strong> Check recent work, set directions, or add <a href="/docs/your-agents">your own agent</a>. Open <a href="/docs/services#pulse">Pulse</a> to compare weekly search performance.</li>
         <li><strong>Settings.</strong> What GritShip understood of the product, <a href="/docs/mail">your mail connections</a>, and the switches of <a href="/docs/services">the services</a>.</li>
       </ul>
 
-      <h2 id="built">What is built, and what is not</h2>
-      <p>New projects <a href="/docs/add-a-project#starts">start all available built-in agents</a> on your AI plan. With a repository, Forge and Beacon can <a href="/docs/add-a-project#ask">push changes in the first round</a>. A verified live URL supplied during setup enables automatic releases after all release checks pass.</p>
+      <h2 id="built">Automation and availability</h2>
+      <p>Adding a project starts a scan on your AI plan. With a repository, Forge and Beacon can <a href="/docs/add-a-project#ask">push changes in the first round</a>. Choose <a href="/docs/add-a-project#automation">how much to automate</a> before the scan.</p>
       <ul class="built">
-        <li><span><strong>Not built: the rest of the work of Forge.</strong> It merges no pull request: you do that on GitHub. It does not read what people write on a pull request. It tests a release with a look at one page, and with a script of yours when you named one. That script cannot start a browser. With pnpm, yarn and bun, the checks were tried on small projects only.</span></li>
-        <li class="done"><span><strong>Project progress.</strong> Start with a repository and a supported AI tool. Overview shows tested changes, live checks and prioritized opportunities. <a href="/docs/services#outcomes">Optional measurement services</a> add observed results. When connected, selected aggregate signals can reach Radar and search opportunities can reach Beacon.</span></li>
-        <li><span><strong>Not built: an app for an Intel Mac.</strong> GritShip does not run on an Intel Mac.</span></li>
+        <li class="done"><span><strong>Release controls.</strong> Require pull requests, review merges yourself, or allow automatic releases for eligible changes. See <a href="/docs/tasks#release">how releases work</a>.</span></li>
+        <li class="done"><span><strong>Project progress.</strong> Start with a repository and a supported AI tool. Progress shows tested changes, live checks and prioritized opportunities. <a href="/docs/services#outcomes">Optional measurement services</a> add observed results. When connected, selected aggregate signals can reach Radar and search opportunities can reach Beacon.</span></li>
+        <li><span><strong>Apple silicon required.</strong> GritShip does not run on an Intel Mac.</span></li>
         <li class="done"><span><strong>Updates.</strong> Starting with 0.7.0, GritShip checks for updates in the background. Choose “Check for Updates…” in the GritShip menu or under the ship in the menu bar. You choose when to install, and can wait for running work to finish. Versions before 0.7.0 need a <a href="/docs/download#update">one-time manual update</a>.</span></li>
       </ul>
 
@@ -143,8 +135,13 @@
 
 <footer>
   <div class="wrap">
-    <span>GritShip. Grit is staying power, and to ship is to release.</span>
-    <span><a href="/docs">Docs</a> · <a href="mailto:hello@gritship.com">hello@gritship.com</a></span>
+    <a class="brand" href="/" aria-label="GritShip, home"><img src="/ship.svg" alt="" width="22" height="22">GritShip</a>
+    <nav aria-label="Footer">
+      <a href="/docs">Docs</a>
+      <a href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+      <a href="https://github.com/imtiazrayhan/gritship/blob/main/CONTRIBUTING.md">Contribute</a>
+      <a href="mailto:hello@gritship.com">hello@gritship.com</a>
+    </nav>
   </div>
 </footer>
 </body>

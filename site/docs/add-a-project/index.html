@@ -10,10 +10,10 @@
 <meta property="og:title" content="Add a project · GritShip docs">
 <meta property="og:description" content="Add a project to GritShip with a link to a GitHub repo or to a website. Which links work, how private repos work, what starts by itself after that, and what each message means.">
 <meta property="og:type" content="article">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#08121b">
+<link rel="icon" href="/ship.svg">
+<link rel="stylesheet" href="/harbor.css">
 <link rel="stylesheet" href="/docs/docs.css">
 </head>
 <body>
@@ -21,25 +21,16 @@
 
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="/" aria-label="GritShip, home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
-        <defs>
-          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#ffffff"/>
-            <stop offset=".55" stop-color="#dde0e5"/>
-            <stop offset="1" stop-color="#b4b8c0"/>
-          </linearGradient>
-        </defs>
-        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
-        <path d="M17 6v14H8z" fill="#16181c"/>
-        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
-        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
-      </svg>
-      <span>GritShip</span>
-    </a>
+    <a class="brand" href="/" aria-label="GritShip, home"><img src="/ship.svg" alt="" width="28" height="28">GritShip</a>
     <nav aria-label="Main">
-      <a class="on" href="/docs">Docs</a>
-      <a class="invite" href="https://github.com/imtiazrayhan/gritship/releases/latest">Download for Mac</a>
+      <a class="section-link" href="/#today">How it works</a>
+      <a class="section-link" href="/#team">The team</a>
+      <a class="section-link" href="/#release">Autopilot</a>
+      <a href="/docs" aria-current="page">Docs</a>
+      <a class="button secondary" href="https://github.com/imtiazrayhan/gritship/releases/latest">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <span>Download<span class="platform"> for Mac</span></span>
+      </a>
     </nav>
   </div>
 </header>
@@ -75,13 +66,14 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Add a project</h1>
-      <p class="lede">Add a GitHub repository or website and GritShip starts <a href="#starts">all available built-in agents</a> on your AI plan. With a repository, the first run can <a href="#ask">change files and open pull requests</a>. If you also give a live URL that passes verification, eligible changes can reach the main branch automatically.</p>
+      <p class="lede">Add a GitHub repository or website to start a scan on your AI plan. In a repository, agents can <a href="#ask">change files and open pull requests</a> in the first round. Choose your <a href="#automation">automation settings</a> before you start.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#links">Links that work</a>
         <a href="#repo">What happens to a repo</a>
         <a href="#private">Private repos</a>
         <a href="#website">What happens to a website</a>
+        <a href="#automation">Project automation</a>
         <a href="#starts">What starts by itself</a>
         <a href="#projects">Your projects</a>
         <a href="#messages">What the screen can say</a>
@@ -135,13 +127,32 @@
         <p class="label">Good to know</p>
         <p>Only Claude Code can read a website. agy cannot read the web when it runs by itself. A website also has no code to change, so Forge is never suggested for it and does not start.</p>
       </div>
-      <p>For a repository, “Live website URL” is optional. Supplying a valid address starts <a href="/docs/services#speed">page speed checks</a>. If the public page also answers successfully, GritShip enables <a href="/docs/tasks#release">Auto-deploy to main</a> before the first round. Leave this field blank to stop at pull requests. If verification fails, the project is still added and auto-deploy stays off. You can try again on the Forge screen.</p>
+      <p>For a repository, “Live website URL” is optional. Supplying a valid address starts <a href="/docs/services#speed">page speed checks</a>. On Standard autopilot, if the public page answers successfully, GritShip enables <a href="/docs/tasks#release">Auto-deploy to main</a> before the first round. Leave this field blank to stop at pull requests. If verification fails, the project is still added and auto-deploy stays off. You can try again on the Forge screen.</p>
+
+      <h2 id="automation">Project automation</h2>
+      <p>Choose a mode in Add a project. You can change it later in Settings → Project automation. Website-only projects can find work and draft messages. Editing files and releasing changes require a repository.</p>
+      <dl class="says">
+        <div>
+          <dt>Standard autopilot</dt>
+          <dd>The default. Agents can work on eligible tasks. During setup a verified live URL enables automatic releases. Without one, work stops at pull requests. You send outreach yourself.</dd>
+        </div>
+        <div>
+          <dt>Choose by area</dt>
+          <dd>Start with all areas unchecked. Select the work you want agents to handle, such as bug fixes or documentation. Other tasks wait for “Approve and run”. Choose “Release updates to main”, “Social media posts”, and “Send outreach emails” separately.</dd>
+        </div>
+        <div>
+          <dt>Fully autonomous</dt>
+          <dd>All areas and releases are enabled. Helm can retry failed scans and checks while other work continues. Changes still need to pass the release checks, and tasks from incoming email or issues still need your approval.</dd>
+        </div>
+      </dl>
+      <p><strong>Explicit release permission</strong> allows eligible changes to reach the default branch even without a live URL. Without a URL there is no live check or automatic rollback. To review every merge, use Choose by area and leave “Release updates to main” unchecked.</p>
+      <p><strong>Automatic outreach</strong> needs a connected sender you select for this project. Signal can then send <a href="/docs/signal#limits">up to five new emails a day</a> from scheduled runs, including the first round. Existing drafts and manual runs still wait for review. Social posts stay in Drafts for you to copy.</p>
 
       <h2 id="starts">What starts by itself</h2>
       <p>After you choose “Add project” in the form, GritShip goes on without another press. It does so too when you leave the screen or close the window.</p>
       <ol class="steps">
         <li><p>It <a href="/docs/read-a-project">reads the project</a>. When that fails, nothing else starts, and <a href="/docs/read-a-project#fails">the overview says why</a>.</p></li>
-        <li><p>After the first successful reading, Helm starts Radar, Beacon and Signal. Overview shows <a href="/docs/read-a-project#first-run">their progress</a>.</p></li>
+        <li><p>After the first successful reading, Helm starts Radar, Beacon and Signal. Harbor shows <a href="/docs/read-a-project#first-run">their progress</a>.</p></li>
         <li><p>With a repository, Helm can immediately give <a href="#ask">code tasks to Forge and content tasks to Beacon</a>.</p></li>
       </ol>
       <p>After that the agents go on working by themselves for as long as GritShip runs. This uses your AI plan every day. When <a href="/docs/tasks#weekly-limit">85% of its weekly limit</a> is used, they start nothing more by themselves on that plan until the limit starts again. When a run that Helm started fails, Helm starts it again after 30 minutes. It makes <a href="/docs/tasks#failed">3 tries in all</a>.</p>
@@ -162,19 +173,19 @@
       </div>
 
       <h3 id="ask">Automatic code and content changes</h3>
-      <p>In a new repository, “Take tasks from Helm” and “Take content tasks from Helm” start on. Forge and Beacon can work at the same time, each on its own branch. Helm picks <a href="/docs/tasks#give">tasks the agents can finish alone</a>. Tasks that need your decision or come from incoming issues or mail still wait for you.</p>
+      <p>In a new repository, “Take tasks from Helm” and “Take content tasks from Helm” start on. Forge and Beacon can work at the same time, each on its own branch. Helm picks <a href="/docs/tasks#give">tasks the agents can finish alone</a> within the areas you allow. Tasks that need your decision or come from incoming issues or mail still wait for you.</p>
       <p>Existing projects keep their switches. If an earlier version left a “Start the work?” question open, it still waits for your answer.</p>
 
       <h3>What reaches GitHub, and what does not start</h3>
       <ul>
         <li><strong>Forge or Beacon can open a pull request before you read the change.</strong> When no check of the project failed because of the change, the second reading left nothing to correct and <a href="/docs/tasks#first">nothing in the change waits for your look</a>, GritShip commits the change in your name, <a href="/docs/tasks#push">pushes its branch to GitHub</a> and makes <a href="/docs/tasks#pull">the pull request</a>. The push can start what your repo runs for a branch, such as GitHub Actions. Any other change waits for you.</li>
-        <li><strong>Auto-deploy can push to the main branch.</strong> Only eligible changes that pass <a href="/docs/tasks#release">every release check</a> can go live. GritShip checks the live page again before release, watches it afterward and can undo a failed release.</li>
-        <li><strong>No email is sent.</strong> Signal writes drafts, and you send each one yourself.</li>
+        <li><strong>Auto-deploy can push to the main branch.</strong> Only eligible changes that pass <a href="/docs/tasks#release">every release check</a> can go live. For direct releases with a live URL, GritShip checks the page before and after the release and can undo a failed release.</li>
+        <li><strong>Outreach starts as drafts.</strong> You send them yourself unless you <a href="#automation">authorize a sender for automatic outreach</a>.</li>
         <li><strong>Radar reads GitHub and measures the live page.</strong> GitHub checks start on for repositories. Page speed starts on for websites and repositories with a live URL. You can change <a href="/docs/services">these switches</a> in Settings. Gmail needs a separate connection and permission.</li>
       </ul>
 
       <h3 id="stop">When you do not want this</h3>
-      <p>Once the project reading finishes, you can pause autopilot on Overview even during the first round.</p>
+      <p>Once the project reading finishes, you can pause Autopilot in the title bar even during the first round.</p>
       <ul>
         <li><strong>To stop all of it,</strong> turn “Run on autopilot” off on the screen of Helm. The job that is at work goes on to its end, and no other one begins. A change already in progress can still result in a pull request or release. To cut the job off, press “Stop all running jobs” on the overview or on the screen of an agent that is at work. That ends all work that goes on for the project, also that of the other agents.</li>
         <li><strong>To stop one agent,</strong> turn its switch off. For Beacon, that is “Run every week”. You can still start its work with the button on its screen, and the work of Forge or Beacon on a task with the button there.</li>
@@ -183,7 +194,7 @@
       </ul>
 
       <h2 id="projects">Your projects</h2>
-      <p>To switch projects, click the project name at the top of the sidebar. A check mark shows which project is open. Choose another name to open its overview. For a new project, the overview shows <a href="/docs/read-a-project#first-run">the first run</a>.</p>
+      <p>To switch projects, click the project initial at the top of the sidebar. A check mark shows which project is open. Choose another name to open Harbor. For a new project, the overview shows <a href="/docs/read-a-project#first-run">the first run</a>.</p>
       <p>Choose “All projects” in the same menu to see totals for this Mac. Each row shows how many items wait for you (tasks, Signal drafts and any older question about Forge), how many tasks are open and which agents are working. Click a row to open that project. The project’s settings show its folder.</p>
       <p>Choose “Add project” to open the form below the list. The form opens automatically for your first project.</p>
       <p>One project is added at a time. To remove one, open its “Settings” and press “Remove project”, and then “Yes, remove project”. GritShip deletes <a href="/docs/files-on-your-mac#remove">its folder</a> with the clone, the tasks and the logs. Your repo on GitHub and your own working folder stay as they are. While Forge or Beacon pushes or releases a change of the project, GritShip does not remove it and says so. When you add the project again, it is a new one, and all of this begins again.</p>
@@ -251,8 +262,13 @@
 
 <footer>
   <div class="wrap">
-    <span>GritShip. Grit is staying power, and to ship is to release.</span>
-    <span><a href="/docs">Docs</a> · <a href="mailto:hello@gritship.com">hello@gritship.com</a></span>
+    <a class="brand" href="/" aria-label="GritShip, home"><img src="/ship.svg" alt="" width="22" height="22">GritShip</a>
+    <nav aria-label="Footer">
+      <a href="/docs">Docs</a>
+      <a href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+      <a href="https://github.com/imtiazrayhan/gritship/blob/main/CONTRIBUTING.md">Contribute</a>
+      <a href="mailto:hello@gritship.com">hello@gritship.com</a>
+    </nav>
   </div>
 </footer>
 </body>

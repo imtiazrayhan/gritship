@@ -62,6 +62,9 @@ const moved = (
 const pages = pagesIn();
 const docs = pages.filter((page) => page.startsWith('docs/'));
 
+// Read the map data as text so this Node test doesn't import the browser's canvas renderer.
+const crew = all(read('../src/renderer/src/network.ts'), /\['(\w+)',\s*[\d.]+,\s*[\d.]+\]/g);
+
 /** The styles of the site: the stylesheets that its pages load, and the styles inside a page. */
 const styles = new Map<string, string>();
 for (const page of pages) {
@@ -97,6 +100,65 @@ describe('the website', () => {
     expect(pages).toContain('index.html');
     expect(docs).toContain('docs/index.html');
     expect(docs.length).toBeGreaterThan(1);
+  });
+
+  it('uses the Harbor palette and browser theme on every page', () => {
+    const app = read('../src/renderer/src/app.css');
+    const palette = styles.get('harbor.css') ?? '';
+    for (const color of ['bg', 'ink', 'accent', ...crew]) {
+      const property = new RegExp(`--${color}: (#[a-f0-9]+);`);
+      expect(one(palette, property), color).toBe(one(app, property));
+    }
+    for (const page of pages) {
+      const html = read(page);
+      expect(linksOf(html), page).toContain('/harbor.css');
+      expect(all(html, /<meta name="theme-color" content="([^"]+)"/g), page).toEqual([
+        one(palette, /--bg: (#[a-f0-9]+);/),
+      ]);
+    }
+  });
+
+  it('gives every member of the Harbor map a named link to its guide', () => {
+    const home = read('index.html');
+    const map = one(home, /<nav[^>]*id="agents"[^>]*>([\s\S]*?)<\/nav>/) ?? '';
+    const guides = all(map, /<a [^>]*href="\/docs[^"]*"[^>]*>([\s\S]*?)<\/a>/g);
+    expect(crew).toContain('helm');
+    expect(guides).toHaveLength(crew.length);
+    for (const name of crew) {
+      expect(
+        guides.filter((guide) => guide.toLowerCase().includes(`>${name}<`)),
+        name,
+      ).toHaveLength(1);
+    }
+  });
+
+  it('offers a pause control and only starts the map for visitors who allow motion', () => {
+    const home = read('index.html');
+    const css = styles.get('home.css') ?? '';
+    expect(home).toContain('type="checkbox" role="switch" aria-label="Animate Harbor map"');
+    expect(css).toContain('animation-play-state: paused');
+    expect(css).toMatch(
+      /@media \(prefers-reduced-motion: no-preference\)\s*\{[^@]*:checked[^@]*animation-play-state: running/,
+    );
+  });
+
+  it('lets visitors explore the Studio example without submitting anything', () => {
+    const home = read('index.html');
+    const studio = one(home, /<div class="studio"([\s\S]*?)<\/section>/) ?? '';
+    for (const name of ['queue', 'view', 'compare']) {
+      const choices = all(studio, new RegExp(`<input type="radio" name="${name}" ([^>]+)>`, 'g'));
+      expect(choices.length, name).toBeGreaterThan(1);
+      expect(
+        choices.filter((choice) => choice.includes('checked')),
+        name,
+      ).toHaveLength(1);
+      for (const choice of choices) {
+        const panel = one(choice, /aria-controls="([^"]+)"/);
+        expect(panel, choice).toBeTruthy();
+        expect(studio).toContain(` id="${panel}"`);
+      }
+    }
+    expect(studio).not.toContain('<form');
   });
 
   it('has no link that leads nowhere', () => {
@@ -216,6 +278,16 @@ describe('the website', () => {
 });
 
 describe('the docs', () => {
+  it('keeps wide tables inside named scroll regions that accept keyboard focus', () => {
+    for (const page of docs) {
+      const html = read(page);
+      const regions = html.match(
+        /<div class="scroll" tabindex="0" role="region" aria-label="[^"]+">\s*<table\b/g,
+      );
+      expect(regions?.length ?? 0, page).toBe(html.match(/<table\b/g)?.length ?? 0);
+    }
+  });
+
   it('explains updates and the older-version exception on the overview', () => {
     const overview = read('docs/index.html');
     const built = one(overview, /<ul class="built">([\s\S]*?)<\/ul>/) ?? '';

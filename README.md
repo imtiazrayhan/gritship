@@ -383,7 +383,7 @@ Two things are run by hand, and one folder is kept as it is:
 - `node evals/run.mjs` previews five default cases. Add `--held` to preview [all 46 cases across ten job guides](evals/README.md) and `--json` for a comparison report without prompts or replies with outcomes, actions, retries, timing and token counts. With `--start` it plays them on your own AI plan and reports each case’s grade, elapsed time and tokens. To compare routing with the account default, repeat the same cases with `--tool codex` and then `--tool codex --codex-default`. Both runs use your plan when you add `--start`.
 - `test/saved` holds the files of a project as version 0.2.0 kept them, and `test/saved.test.ts` reads them with the code of today. Do not change these files. When the form of a file changes, the new version gets a folder of its own beside them.
 
-The app's code is in `src/`. The website is in `site/`: the landing page, and the docs in `site/docs`. Its pages are written by hand, with no build step. `test/site.test.ts` checks that their links lead somewhere.
+The app’s code is in `src/`. The website in `site/` shares the Harbor palette across the landing page, docs and download form. Serve `site/` as the web root to preview it locally. The pages need no build step. The homepage map links to each teammate’s guide, and the interactive Studio example uses sample data without running agents or sending mail. `test/site.test.ts` checks the links, map, controls and shared colors.
 
 The old invitation address at `/invite` links directly to the public download. Its optional form still posts to `api/invite.ts` for people who want a reply by email. The website uses the variables in [`.env.example`](.env.example) for that form. You can run and build GritShip without them.
 

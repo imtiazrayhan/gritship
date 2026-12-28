@@ -10,10 +10,10 @@
 <meta property="og:title" content="Services · GritShip docs">
 <meta property="og:description" content="How to let GritShip read GitHub and Gmail for your agents, what it reads there and what it never does, and which tasks then wait for you.">
 <meta property="og:type" content="article">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#08121b">
+<link rel="icon" href="/ship.svg">
+<link rel="stylesheet" href="/harbor.css">
 <link rel="stylesheet" href="/docs/docs.css">
 </head>
 <body>
@@ -21,25 +21,16 @@
 
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="/" aria-label="GritShip, home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
-        <defs>
-          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#ffffff"/>
-            <stop offset=".55" stop-color="#dde0e5"/>
-            <stop offset="1" stop-color="#b4b8c0"/>
-          </linearGradient>
-        </defs>
-        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
-        <path d="M17 6v14H8z" fill="#16181c"/>
-        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
-        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
-      </svg>
-      <span>GritShip</span>
-    </a>
+    <a class="brand" href="/" aria-label="GritShip, home"><img src="/ship.svg" alt="" width="28" height="28">GritShip</a>
     <nav aria-label="Main">
-      <a class="on" href="/docs">Docs</a>
-      <a class="invite" href="https://github.com/imtiazrayhan/gritship/releases/latest">Download for Mac</a>
+      <a class="section-link" href="/#today">How it works</a>
+      <a class="section-link" href="/#team">The team</a>
+      <a class="section-link" href="/#release">Autopilot</a>
+      <a href="/docs" aria-current="page">Docs</a>
+      <a class="button secondary" href="https://github.com/imtiazrayhan/gritship/releases/latest">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <span>Download<span class="platform"> for Mac</span></span>
+      </a>
     </nav>
   </div>
 </header>
@@ -99,10 +90,10 @@
       <p>For GitHub, GritShip has no sign-in of its own. It starts <code>gh</code>, a command-line tool that you installed and signed in to. For Gmail it uses the app password with which you <a href="/docs/mail#gmail">connected Gmail</a>. To measure your live page it needs no sign-in: it loads the page itself. The agent takes no part in any of this. It cannot start the tool, open your inbox, have a page measured or ask for more: it gets the answers with its request, as text to judge.</p>
 
       <h2 id="outcomes">Measure product outcomes</h2>
-      <p>You can start with your repository and an AI tool. Radar looks for obstacles in the code from discovery through first use and return visits. Overview shows up to three open findings with supporting evidence, highest priority first. Follow a task link to see the evidence and how to check the improvement. You decide whether Forge can change code.</p>
+      <p>You can start with your repository and an AI tool. Radar looks for obstacles in the code from discovery through first use and return visits. Progress shows up to three open findings with supporting evidence, highest priority first. Follow a task link to see the evidence and how to check the improvement. You decide whether Forge can change code.</p>
       <p>Project progress counts changes with a passing test step and releases that passed live checks. These counts come from tasks on the board. They cannot tell you whether more people signed up or paid. Estimates stay separate from observed service readings.</p>
-      <p>Within 14 days of a successful live check, Overview can suggest one relevant service based on the latest matching task. “Maybe later” hides that suggestion for the service and project on this Mac for 30 days. You can still connect from Settings at any time.</p>
-      <p>In Settings → Metrics, expand the optional measurement form under Product outcomes. Connect only the services you use. Each connection starts with a reading. While GritShip is running, Helm checks PostHog and Stripe daily and Sentry hourly. PostHog checks hourly while experiment automation is authorized. Pausing Helm and quiet hours delay checks. You can refresh from Settings. Overview shows the last results.</p>
+      <p>Within 14 days of a successful live check, Progress can suggest one relevant service based on the latest matching task. “Maybe later” hides that suggestion for the service and project on this Mac for 30 days. You can still connect from Settings at any time.</p>
+      <p>In Settings → Metrics, expand the optional measurement form under Product outcomes. Connect only the services you use. Each connection starts with a reading. While GritShip is running, Helm checks PostHog and Stripe daily and Sentry hourly. PostHog checks hourly while experiment automation is authorized. Pausing Helm and quiet hours delay checks. You can refresh from Settings. Progress shows the latest results.</p>
       <ul>
         <li><p><strong>PostHog.</strong> Choose the cloud region, enter the numeric project ID and use a personal API key with <code>query:read</code> for that project. Match the three event names to your product. The defaults are <code>$pageview</code>, <code>signed_up</code> and <code>activated</code>. Use an activation event that can recur and identify the same person across steps. Compare two completed seven-day cohorts in UTC. Signup and activation each have 24 hours from the first qualifying visit or signup in the cohort. Week two return counts people who repeat the core action or first take it 7 to 14 days after signup.</p></li>
         <li><p><strong>Stripe.</strong> Enter one currency and a restricted key with read access to subscriptions, charges and refunds. A test key measures test data. Monthly recurring revenue estimates active and past-due fixed subscriptions before discounts, excluding metered items. Net collections subtract successful refunds from charges before fees over 30 complete UTC days. Churn counts cancellations among subscriptions open at the start of that period. Incomplete reads, including more than 1,000 records per endpoint, can prevent a reading.</p></li>
@@ -129,7 +120,7 @@
         <li><p>In Google Cloud, enable the Search Console API. Create a dedicated service account without project roles. Use a separate account for each property.</p></li>
         <li><p>In Search Console, have the property owner add the service account email under Settings, Users and permissions. Give it restricted access. Download a JSON key for the account in Google Cloud. Keep the key outside your repo and never paste it into chat.</p></li>
         <li><p>In your project, go to Settings → Metrics and expand the optional search form under Pulse. Enter the exact property, such as <code>sc-domain:example.com</code> or <code>https://www.example.com/</code>. Press “Choose JSON key and connect” and select the file. GritShip checks the connection before saving it.</p></li>
-        <li><p>Choose a weekly click goal if you want one and press “Save goal”. Leave it blank to clear it. Open Overview to see your progress.</p></li>
+        <li><p>Choose a weekly click goal if you want one and press “Save goal”. Leave it blank to clear it. Open Pulse in Harbor to see your progress.</p></li>
       </ol>
       <p>Pulse requests finalized web totals by date for the previous 28 days in Pacific time. It compares the seven days ending on the latest returned date with the preceding seven. Missing days prevent comparisons. Click-through rate is total clicks divided by total impressions. Average position is weighted by impressions. A lower position number is better. A change in these numbers alone cannot tell you what caused it.</p>
       <p>Pulse checks on the next scheduled Helm round after 24 hours. Quiet hours and pausing Helm delay that check. Press “Refresh now” to check sooner. After a failure Pulse keeps the previous result and waits at least an hour before trying automatically. It flags data older than five days or a reading more than 48 hours old.</p>
@@ -439,8 +430,13 @@ gh api --method GET 'repos/you/your-repo/commits/COMMIT/statuses?per_page=30'</c
 
 <footer>
   <div class="wrap">
-    <span>GritShip. Grit is staying power, and to ship is to release.</span>
-    <span><a href="/docs">Docs</a> · <a href="mailto:hello@gritship.com">hello@gritship.com</a></span>
+    <a class="brand" href="/" aria-label="GritShip, home"><img src="/ship.svg" alt="" width="22" height="22">GritShip</a>
+    <nav aria-label="Footer">
+      <a href="/docs">Docs</a>
+      <a href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+      <a href="https://github.com/imtiazrayhan/gritship/blob/main/CONTRIBUTING.md">Contribute</a>
+      <a href="mailto:hello@gritship.com">hello@gritship.com</a>
+    </nav>
   </div>
 </footer>
 </body>
