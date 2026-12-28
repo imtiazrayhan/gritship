@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { automatic, type Autonomy } from '../../shared/autonomy';
 import type { Entry, Mode, Policy, Request, Sentinel } from '../../shared/sentinel';
 import { Criteria } from './Evidence';
 import { looking, type Screen } from './desk';
@@ -20,6 +21,9 @@ const help: Record<Mode, string> = {
   autonomous:
     'Helm can recheck proposed merges after a repair, request up to two branch updates or fixes, and merge eligible GritShip PRs. Sensitive changes and outside contributions wait for you.',
 };
+
+const routedMergeHint =
+  'With your permission to release updates to main, Sentinel can automatically merge eligible PRs routed by GritShip even when Require pull requests is off.';
 
 type Command = Policy | Request | 'refresh' | { page: number };
 type Controls = { name: string; send: (cmd: Command) => void; locked: boolean };
@@ -163,6 +167,8 @@ interface Props {
   report: Sentinel;
   helm: boolean;
   deploy: boolean;
+  autonomy?: Autonomy;
+  liveScript?: boolean;
   send: Controls['send'];
   pending?: string;
   stop: () => void;
@@ -190,8 +196,20 @@ function recovery(pulls: Entry[]) {
     .join(' · ');
 }
 
-export function PullsView({ name, report, helm, deploy, send, pending, stop }: Props) {
+export function PullsView({
+  name,
+  report,
+  helm,
+  deploy,
+  autonomy,
+  liveScript,
+  send,
+  pending,
+  stop,
+}: Props) {
   const { pulls, history, busy, mode, requirePull, github } = report;
+  const granted = autonomy && automatic(autonomy, 'releases');
+  const mergingPaused = !deploy || liveScript || (!requirePull && !granted);
   const [filter, choose] = useState<string>('All');
   const [historyOpen, showHistory] = useState(false);
   const working = busy || pending;
@@ -268,12 +286,14 @@ export function PullsView({ name, report, helm, deploy, send, pending, stop }: P
               Enabled agents can fix their own PRs even with auto-deploy off. Sentinel checks older
               PRs against the activity log and verifies the proposed merge before automatic release.
               A live test script requires your decision.{' '}
-              {(!deploy || !requirePull) && (
+              {mergingPaused && 'Automatic merging is paused. '}
+              {!deploy && (
                 <>
-                  Automatic merging is paused. Enable PR routing and{' '}
-                  <a href={to(name, { on: 'agent', who: 'forge' })}>auto-deploy</a> to use it.
+                  Enable <a href={to(name, { on: 'agent', who: 'forge' })}>auto-deploy</a>.{' '}
                 </>
               )}
+              {!requirePull && !granted && 'Turn on Require pull requests.'}
+              {!requirePull && !mergingPaused && routedMergeHint}
             </p>
           )}
         </div>
@@ -473,6 +493,8 @@ export function PullsScreen({ desk, state }: Screen) {
           stop={desk.acts.stop}
           helm={!!state.facts.helm?.on}
           deploy={!!state.facts.release?.on}
+          autonomy={state.facts.helm?.autonomy}
+          liveScript={!!state.facts.release?.script}
         />
       )}
     </>

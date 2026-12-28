@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
+import type { Autonomy } from '../../shared/autonomy';
 import type { Entry, Sentinel } from '../../shared/sentinel';
 import { PullsView } from './PullsScreen';
 
@@ -44,13 +45,18 @@ const report: Sentinel = {
   history: [],
 };
 
-function draw(change: Partial<Sentinel> = {}, row: Partial<Entry> = {}) {
+function draw(
+  change: Partial<Sentinel> = {},
+  row: Partial<Entry> = {},
+  settings: { autonomy?: Autonomy; deploy?: boolean; liveScript?: boolean } = {},
+) {
   return renderToStaticMarkup(
     <PullsView
       name="demo"
       report={{ ...report, pulls: [{ ...pr, ...row }], ...change }}
       helm
       deploy
+      {...settings}
       send={vi.fn()}
       stop={vi.fn()}
     />,
@@ -121,6 +127,32 @@ it('explains automatic ownership and correction separately from merge permission
   expect(html).toContain('Existing PR verified from Beacon’s activity');
   expect(html).toContain('can fix this branch even with automatic merging off');
   expect(draw({ mode: 'review' }, { managed: 'existing' })).not.toContain('Existing PR verified');
+});
+it('explains when release permission allows automatic merges of optional PRs', () => {
+  const choices: Autonomy[] = [{ mode: 'full' }, { mode: 'custom', automatic: ['releases'] }];
+  for (const autonomy of choices) {
+    const html = draw(
+      { mode: 'autonomous', requirePull: false },
+      { managed: 'routed', task: { worker: 'forge', id: 7 } },
+      { autonomy },
+    );
+    expect(html).toContain('Sentinel can automatically merge eligible PRs routed by GritShip');
+    expect(html).toContain('even when Require pull requests is off');
+    expect(html).not.toContain('Automatic merging is paused.');
+    expect(html).toContain('Auto-deploy can still release directly.');
+  }
+});
+it('shows a pause without routing or a grant, with auto-deploy off or with a live script', () => {
+  const policy = { mode: 'autonomous', requirePull: false } as const;
+  const autonomy = { mode: 'full' } as const;
+  for (const html of [
+    draw(policy),
+    draw(policy, {}, { autonomy, deploy: false }),
+    draw(policy, {}, { autonomy, liveScript: true }),
+  ]) {
+    expect(html).toContain('Automatic merging is paused.');
+    expect(html).not.toContain('Sentinel can automatically merge');
+  }
 });
 it('counts an existing PR pending verification once and distinguishes focused tests', () => {
   const html = draw(
