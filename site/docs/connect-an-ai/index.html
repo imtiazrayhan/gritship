@@ -213,7 +213,7 @@
             <tr><th scope="col">Work</th><th scope="col">Codex CLI</th><th scope="col">Claude Code</th><th scope="col">Antigravity</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">Search phrases and Mailbox replies</th><td>GPT-6 Luna</td><td>Haiku 5.5</td><td>Gemini Helium Low</td></tr>
+            <tr><th scope="row">Search phrases and Mailbox writing</th><td>GPT-6 Luna</td><td>Haiku 5.5</td><td>Gemini Helium Low</td></tr>
             <tr><th scope="row">Finding work and chat</th><td>Account default</td><td>Sonnet 5.6</td><td>Gemini Neon Medium</td></tr>
             <tr><th scope="row">Content drafts</th><td>GPT-6.1 Terra</td><td>Sonnet 5.6</td><td>Gemini Neon Medium</td></tr>
             <tr><th scope="row">Writing changes and code review</th><td>GPT-6.3 Astra</td><td>Opus 5.6</td><td>Gemini Neon High</td></tr>
@@ -222,7 +222,7 @@
       </div>
       <ul>
         <li>Beacon asks a light model for a few starting phrases. If the list fails validation, GritShip can try a stronger model on that plan once. The search itself needs Claude Code, as does any job that reads the web.</li>
-        <li>Each press of <a href="/docs/mail#answer">“Draft reply”</a> uses at most one of the light models listed above. GritShip skips the Codex account default and never retries the draft on a larger model or another provider.</li>
+        <li>Each <a href="/docs/mail#answer">Mailbox summary, draft or rewrite</a> uses at most one of the light models listed above. GritShip skips the Codex account default and never retries the request on a larger model or another provider.</li>
         <li>Codex can use a writing model for an ordinary first draft. High-priority drafts and all corrections use the models for writing changes.</li>
         <li>When all three tools are ready, the usual order for repository work is Codex, Gemini, then Claude Code. For <a href="/docs/tasks#second">review</a>, GritShip reverses that preference and tries a different tool from the writer first. With one tool, a fresh job reviews the change.</li>
         <li>At 70% of a reported weekly limit, GritShip gives other ready plans priority. If all are at 70% or more, it favors the lowest share used. At <a href="/docs/tasks#weekly-limit">85%</a>, autopilot leaves the rest of the week on that plan for you. You can still start work yourself.</li>

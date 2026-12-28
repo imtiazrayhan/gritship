@@ -7,6 +7,10 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 ### Added
 
 - Choose **Draft reply** in a Gmail or Resend conversation to ask one low-cost model for an editable answer based on recent mail and your project profile. Only **Send answer** sends the reply.
+- Search and organize Mailbox by reply status, outreach and support. Snooze conversations, mark them done and opt into background checks and Mac notifications.
+- Summarize a conversation, add approved project facts and reply instructions, preview rewrites and insert your signature.
+- Review an email as a task or link it to an existing task. Get an alert and draft an update after GritShip verifies the deployment.
+- Match replies to Signal pitches, record outcomes and review reply rates, positive replies, backlinks, partnerships and bounces. Set a follow-up delay, review one draft after a fresh check and block outreach to an address across projects.
 - **Helm → Agent performance** reports task outcomes, first checks, rollbacks, owner comments and AI usage per verified completion. Tasks show behavior evidence and follow-up measurements when available.
 - Reviewers record supporting evidence or uncertainty for individual requirements. Radar saves the assessment of a completed initiative and retries unfinished checks.
 - Contributors can preview 35 opt-in agent evaluations with `node evals/run.mjs --held` and compare sanitized `--json` reports.

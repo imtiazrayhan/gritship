@@ -129,12 +129,22 @@ export type Fetched = { ok: true; mails: Received[] } | { ok: false; why: Unfetc
  * the word of a stranger, cut to size.
  */
 export interface Conversation {
+  /** Whether the latest message was sent by the owner. Absent when the service cannot tell. */
+  own?: boolean;
+  unread?: boolean;
+  /** A matching sent Signal draft, with only the events visible at this service. */
+  pitch?: number;
+  replied?: boolean;
+  bounced?: boolean;
+  optedOut?: boolean;
+  followedUp?: boolean;
+  canFollowUp?: boolean;
   /**
    * What names the conversation at its service. The page gives it back to open the conversation or
    * to answer in it, and the app checks there that it belongs to the project.
    */
   id: string;
-  /** The name and the address of the person who wrote the newest mail. Each can be empty. */
+  /** The newest sender or, when the owner wrote last, the recipient. Each field can be empty. */
   name: string;
   address: string;
   subject: string;
@@ -191,6 +201,8 @@ export type Opened =
 
 /** The most letters of an answer that the owner writes in the Mailbox. */
 export const ANSWER = 10_000;
+export const INSTRUCTIONS = 500;
+export const KNOWLEDGE = 4_000;
 
 /** The unnamed Codex account default has no known cost. */
 export const replyModel = (models: Models | null) =>
@@ -200,7 +212,13 @@ export const replyModel = (models: Models | null) =>
 export type Undrafted = Unopened | 'nobody' | 'changed' | 'busy' | 'ai' | 'later';
 
 /** A suggestion for the answer box. Only the mail service determines the recipient. */
-export type Drafted = { ok: true; text: string } | { ok: false; why: Undrafted };
+export type Drafted = { ok: true; text: string; action?: string } | { ok: false; why: Undrafted };
+
+export type Writing =
+  | { kind: 'reply'; instructions?: string }
+  | { kind: 'shorter' | 'friendlier' | 'professional'; text: string; instructions?: string }
+  | { kind: 'summary' }
+  | { kind: 'shipped'; task: number; instructions?: string };
 
 /** Why an answer was not sent, or, for `unsure`, why nobody can tell. */
 export type Unanswered =

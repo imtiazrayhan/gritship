@@ -8,10 +8,10 @@
 // drafts. Through a connection it goes out as it stands. The owner can also correct it in the mail
 // program, where it opens. What goes out from there is the mail that counts, and GritShip never sees
 // it.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Service, Unposted } from '../../shared/mail';
+import { WAIT_DAYS } from '../../shared/outreach';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import type {
@@ -43,6 +43,7 @@ import { readPublisher, type Get } from './seo';
 import { dueLink, inspectLink, skippedResources } from './backlinks';
 import { checkEvidence, outreachFeedback, publisherPage } from './signalEvidence';
 import { write } from './atomic';
+import { addressOf, contactsOf, exclusions, HOST, nameOf } from './contacts';
 import { data, going, isDate, lines, object, text } from './board';
 import { told } from './direct';
 import { halted, withScope } from './exec';
@@ -50,6 +51,8 @@ import { note } from './log';
 import { find, hostsOf, line, live, load as profileOf, readers, short } from './profile';
 import { distributionPage } from './pulse';
 import { projectsRoot } from './project';
+
+export { addressOf, nameOf };
 
 /**
  * The drafts that Signal may add for one project on one day of the calendar. It is low on
@@ -79,12 +82,6 @@ export const TOLD = 400;
 
 const LIMITS: Limits = { day: PER_DAY, waiting: WAITING };
 
-/**
- * The name of a host on the internet: labels with dots between them, and letters at the end.
- * A number or a bare word is a machine on somebody's own network.
- */
-const HOST = /^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z]{2,24}$/;
-
 /** A site is known by the name of its host without `www.`: both names lead to the same people. */
 const siteOf = (host: string) => host.replace(/^www\./, '');
 
@@ -92,23 +89,6 @@ const siteOf = (host: string) => host.replace(/^www\./, '');
 function hostOf(value: unknown): string | null {
   const host = typeof value === 'string' ? siteOf(value.trim().toLowerCase()) : '';
   return host.length <= 253 && HOST.test(host) ? host : null;
-}
-
-/**
- * One address as it is kept, in lower case, or null. Capital letters say nothing in an
- * address, so two spellings of one address must not pass for two people. The address also
- * becomes part of a `mailto:` link later. So nothing passes that could add a second receiver or
- * a header there: no comma, question mark, ampersand, percent sign or space, and no letter
- * outside ASCII, which can look like another letter.
- */
-export function addressOf(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const address = value.trim().toLowerCase();
-  const at = address.lastIndexOf('@');
-  const name = address.slice(0, at);
-  if (at < 1 || address.length > 254 || name.length > 64) return null;
-  if (!/^[a-z\d](?:[a-z\d._+-]*[a-z\d])?$/.test(name) || name.includes('..')) return null;
-  return HOST.test(address.slice(at + 1)) ? address : null;
 }
 
 /**
@@ -711,6 +691,9 @@ async function work(
 ): Promise<Sought> {
   const before = load(folder);
   if (!before) return no(io.now(), 'unreadable');
+  const contacts = contactsOf(folder, before.drafts);
+  if (contacts.unreadable)
+    return no(io.now(), 'failed', 'Check the outreach record and do-not-contact list.');
   const start = io.now();
   const recent = skippedResources(before.drafts, start);
   const selected = distributionPage(project, folder, start, recent);
@@ -726,7 +709,7 @@ async function work(
         resource,
         io.sending,
       ),
-      outreachFeedback(before.drafts, start),
+      outreachFeedback(before.drafts, start, contacts),
       // After the rules, which these words of the owner cannot change. The job reads the open
       // web, and the owner wrote them for an agent that does.
       told(folder, 'signal'),
@@ -754,7 +737,7 @@ async function work(
       continue;
     const read = proposed(one, project, resource && body.includes(resource) ? resource : undefined);
     if (typeof read === 'string') io.log(`${project.name}: left a person out: ${read}`);
-    else if (isRecord(one)) {
+    else if (isRecord(one) && !contacts.blocked.includes(read.email)) {
       wanted.push(read);
       if (io.sending) citations.set(read, { source: one.quotePage, quote: line(one.quote, LONG) });
     }
@@ -809,7 +792,10 @@ async function work(
   const end = io.now();
   const at = end.toISOString();
   let next = nextId(record.drafts);
-  const added = choose(wanted, record.drafts, roomOf(record.drafts, end, io.sending)).flatMap(
+  const blocked = exclusions(io.root);
+  if (!blocked) return no(end, 'failed', 'The do-not-contact list cannot be read.');
+  const allowed = wanted.filter((person) => !blocked.includes(person.email));
+  const added = choose(allowed, record.drafts, roomOf(record.drafts, end, io.sending)).flatMap(
     (one): Draft[] => {
       const { article, ...person } = one;
       if (one.resource && (one !== pitch || baseline?.result === 'present')) return [];
@@ -927,7 +913,12 @@ const running = new Map<string, { since: string; done: Promise<Sought> }>();
 const signalOf = (folder: string, now: Date, last?: Sought): Signal => {
   const saved = load(folder);
   const project = { name: path.basename(folder) };
+  const outreach = contactsOf(folder, saved?.drafts ?? []);
   return {
+    ...((outreach.unreadable ||
+      outreach.blocked.length ||
+      outreach.days !== WAIT_DAYS ||
+      Object.keys(outreach.contacts).length) && { outreach }),
     // While an email is on its way, its try stands on the record already and has no end yet.
     drafts: (saved?.drafts ?? []).map((draft) => ({
       ...(outgoing.get(nameOf(project, draft)) === 'busy' ? untried(draft) : draft),
@@ -991,22 +982,6 @@ export async function run(name: unknown, io: Partial<Io> = {}): Promise<Signal> 
  * the record. Neither may go out now, whatever the page asks for.
  */
 const outgoing = new Map<string, 'busy' | 'unwritten'>();
-
-/**
- * The name of a draft among all others, the same each time that it is asked for. The number
- * alone is none: it begins at 1 again when the record is deleted. With `words` it names the email
- * and not only the draft: Resend refuses other words under a name that it knows. That name goes to
- * Resend, so it says nothing of the person.
- */
-const nameOf = (
-  project: Pick<Project, 'name'>,
-  { id, added, email }: Draft,
-  ...words: readonly string[]
-) =>
-  crypto
-    .createHash('sha256')
-    .update(JSON.stringify([project.name, id, added, email, ...words]))
-    .digest('hex');
 
 /** A draft without its try: the try did not go out, or the draft is closed. */
 function untried(draft: Draft): Draft {
@@ -1180,6 +1155,8 @@ export async function send(
   const draft = record.drafts.find((one) => one.id === id);
   if (!draft) return not('gone');
   if (draft.closed) return not('closed', draft.closed.as);
+  const blocked = exclusions(root);
+  if (!blocked || blocked.includes(draft.email)) return not('blocked');
   const key = nameOf(project, draft);
   const held = outgoing.get(key);
   if (held) return not(held);
@@ -1255,7 +1232,9 @@ export function letter(name: unknown, id: unknown, root = projectsRoot): string 
   const found = draftAt(name, id, root);
   if (!found || found.draft.closed || found.draft.tried) return null;
   const { project, draft } = found;
-  if (outgoing.has(nameOf(project, draft))) return null;
+  const blocked = exclusions(root);
+  if (!blocked || blocked.includes(draft.email) || outgoing.has(nameOf(project, draft)))
+    return null;
   return linkOf(draft).link;
 }
 

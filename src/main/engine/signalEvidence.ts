@@ -1,3 +1,4 @@
+import { performanceOf, type Outreach } from '../../shared/outreach';
 import type { Draft, Evidence } from '../../shared/signal';
 import { publisherHtml } from './backlinks';
 import { halted } from './exec';
@@ -101,7 +102,7 @@ export async function checkEvidence(
 }
 
 /** Only fixed guidance leaves the Mac. No addresses, draft text or private resource metrics. */
-export function outreachFeedback(drafts: readonly Draft[], now: Date): string {
+export function outreachFeedback(drafts: readonly Draft[], now: Date, outreach?: Outreach): string {
   const recent = drafts.filter(
     ({ closed }) => closed && now.getTime() - Date.parse(closed.at) <= 90 * 86400000,
   );
@@ -109,11 +110,31 @@ export function outreachFeedback(drafts: readonly Draft[], now: Date): string {
   for (const kind of ['partner', 'link'] as const) {
     const same = recent.filter((d) => d.kind === kind);
     const dismissed = same.filter((d) => d.closed?.as === 'dismissed').length;
-    if (dismissed >= 2 && dismissed > same.length / 2)
+    const avoid = dismissed >= 2 && dismissed > same.length / 2;
+    if (avoid)
       guidance.push(
         'The owner dismissed several ' +
           kind +
           ' drafts recently. Prefer other opportunities unless the fit is especially clear.',
+      );
+    const group = same.filter((d) => d.closed?.as === 'sent');
+    const { positive, partnerships, backlinks, bounces } = performanceOf(group, outreach);
+    const declines = group.filter((d) => {
+      const record = outreach?.contacts[d.id];
+      return record?.optedOut || record?.outcome === 'declined';
+    }).length;
+    if (declines >= 2 && declines * 2 >= group.length) {
+      guidance.push(
+        `Recent ${kind} pitches received several declines. Be more selective. Only pitch a specific unmet need and keep the request easy to decline.`,
+      );
+    } else if (!avoid && Math.max(positive, partnerships, backlinks) >= 2) {
+      guidance.push(
+        `Recent ${kind} pitches have had positive outcomes. Prefer this kind when the fit is equally good and make one concrete request.`,
+      );
+    }
+    if (bounces >= 2)
+      guidance.push(
+        `Recheck that each ${kind} contact page is current. Several recent messages bounced.`,
       );
   }
   const tracked = recent.filter(

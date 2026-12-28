@@ -7,7 +7,7 @@ import type { Drafted } from '../../shared/mail';
 import type { Screen } from './desk';
 import { Write } from './Chat';
 import { DraftsScreen } from './DraftsScreen';
-import { MailboxScreen } from './MailboxScreen';
+import { MailboxScreen, Talk } from './MailboxScreen';
 import { NewTaskScreen } from './NewTaskScreen';
 import { TaskScreen } from './TaskScreen';
 import { forget, spot, useTyped, without } from './typed';
@@ -405,6 +405,128 @@ describe('what the user typed', () => {
     expect(drawn(box())).not.toContain('No low-cost model');
     expect(part('button', (props) => props.children === 'Send answer').disabled).toBe(false);
     forget('thing');
+  });
+
+  const write = (more: Partial<ComponentProps<typeof Talk>> = {}) =>
+    drawn(
+      <Talk
+        at={(field, from, to) => spot('writing', field, 'gmail/77', from, to)}
+        service="gmail"
+        opened={{ ...opened, ok: true }}
+        show={undefined}
+        busy={false}
+        said={undefined}
+        draft={acts.draftReply}
+        send={acts.reply}
+        {...more}
+      />,
+    );
+
+  it('takes optional instructions for one draft and uses a shipped update only on request', async () => {
+    write();
+    expect(() => press('Draft fix update')).toThrow('No such button');
+    type(
+      part('textarea', ({ 'aria-label': label }) => label === 'Reply instructions'),
+      'Offer a free account.',
+    );
+    write();
+    press('Draft reply');
+    await Promise.resolve();
+    expect(acts.draftReply).toHaveBeenCalledWith({
+      kind: 'reply',
+      instructions: 'Offer a free account.',
+    });
+    expect(write()).not.toContain('Offer a free account.');
+    type(part('textarea'), '');
+    write({ shipped: 9 });
+    press('Draft fix update');
+    await Promise.resolve();
+    expect(acts.draftReply).toHaveBeenLastCalledWith({ kind: 'shipped', task: 9 });
+    expect(write()).toContain('>Hello Kim.</textarea>');
+    expect(acts.reply).not.toHaveBeenCalled();
+    forget('writing');
+  });
+
+  it('forgets unused instructions only after a successful manual reply', async () => {
+    write();
+    type(part('textarea'), 'Can you try again?');
+    type(
+      part('textarea', ({ 'aria-label': label }) => label === 'Reply instructions'),
+      'Offer a discount.',
+    );
+    write();
+    acts.reply.mockResolvedValueOnce(false);
+    await send(part('form'));
+    expect(write()).toContain('Offer a discount.');
+    await send(part('form'));
+    expect(write()).not.toContain('Offer a discount.');
+    forget('writing');
+  });
+
+  it('previews rewrites, keeps the signature local and waits for a choice before sending', async () => {
+    const show = () => write({ signature: 'Best,\nMorgan' });
+    show();
+    type(part('textarea'), 'Thanks for your note.');
+    show();
+    press('Add signature');
+    expect(show()).toContain('>Thanks for your note.\n\nBest,\nMorgan</textarea>');
+    expect(show()).not.toContain('Add signature');
+    for (const [label, kind] of [
+      ['Shorter', 'shorter'],
+      ['Friendlier', 'friendlier'],
+      ['More professional', 'professional'],
+    ] as const) {
+      press(label);
+      await Promise.resolve();
+      expect(acts.draftReply).toHaveBeenLastCalledWith({ kind, text: 'Thanks for your note.' });
+      expect(show()).toContain('>Thanks for your note.\n\nBest,\nMorgan</textarea>');
+      expect(part('button', ({ children }) => children === 'Send answer').disabled).toBe(true);
+      if (kind === 'professional') press('Use rewrite');
+      else press('Keep original');
+      show();
+    }
+    expect(part('textarea').value).toBe('Hello Kim.\n\nBest,\nMorgan');
+    expect(acts.reply).not.toHaveBeenCalled();
+    forget('writing');
+  });
+
+  it('drops a late rewrite if the owner kept editing', async () => {
+    write();
+    type(part('textarea'), 'Thanks.');
+    write();
+    press('Shorter');
+    type(part('textarea'), 'I have a new question.');
+    await Promise.resolve();
+    expect(write()).not.toContain('Use rewrite');
+    expect(part('textarea').value).toBe('I have a new question.');
+    forget('writing');
+  });
+
+  it('shows a summary and next step outside the composer only for the same version of the conversation', async () => {
+    const show = (date = at) =>
+      write({
+        opened: {
+          ...opened,
+          ok: true,
+          messages: [{ own: false, text: 'Help', date, name: 'Kim', address: opened.to }],
+        },
+      });
+    acts.draftReply.mockResolvedValueOnce({
+      ok: true,
+      text: 'Needs help.',
+      action: 'Ask what happened.',
+    });
+    show();
+    type(part('textarea'), 'Still writing.');
+    press('Summarize');
+    await Promise.resolve();
+    expect(acts.draftReply).toHaveBeenCalledWith({ kind: 'summary' });
+    expect(show()).toContain('Needs help.');
+    expect(show()).toContain('Ask what happened.');
+    expect(part('textarea').value).toBe('Still writing.');
+    expect(show('2026-12-21T09:00:00.000Z')).not.toContain('Needs help.');
+    expect(acts.reply).not.toHaveBeenCalled();
+    forget('writing');
   });
 
   it('in a draft of Signal stays until it was saved, and goes with Cancel', async () => {

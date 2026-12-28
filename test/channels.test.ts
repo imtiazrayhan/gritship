@@ -143,7 +143,7 @@ describe('the channels between the page and the app', () => {
     expect(vault.match(/\bsafeStorage\b/g)).toHaveLength(3);
 
     // `vault` is named where it is written, in these two channels, in the run of an agent of the
-    // owner, in the doors of the Mailbox, three for each service, and for Pulse and product outcomes outside mail.
+    // owner, in the shared options of the Mailbox, and for Pulse and product outcomes outside mail.
     expect(main).toContain(
       "answer('mail:connect', (form, project) => connectMail(form, { ...vault, project }));",
     );
@@ -160,8 +160,28 @@ describe('the channels between the page and the app', () => {
     expect(main).toMatch(
       /const startAgent = \(name: unknown, id: unknown\) =>\s+runAgent\(name, id, \{ inbox: \(terms\) => readMail\(terms, vault\) \}\);/,
     );
-    expect(main).toMatch(
-      /const doors = \(project: unknown\): Doors => \(\{\s+gmail: \{\s+list: \(terms\) => conversations\(terms, vault\),\s+read: \(id, terms\) => conversation\(id, terms, vault\),\s+answer: \(id, to, text, terms\) => answerMail\(id, to, text, terms, vault\),\s+\},\s+resend: \{\s+list: \(terms, whole\) => threads\(terms, whole, \{ \.\.\.vault, project \}\),\s+read: \(id, terms, whole\) => thread\(id, terms, whole, \{ \.\.\.vault, project \}\),\s+answer: \(id, to, text, terms, whole\) =>\s+respond\(id, to, text, terms, whole, \{ \.\.\.vault, project \}\),\s+\},\s+\}\);/,
+    // A single scoped object carries the keychain methods into exactly the original six calls.
+    expect(main).toContain(`const doors = (project: unknown, only?: Draft): Doors => {
+  const pitches = only
+    ? [only]
+    : signalOf(project).drafts.filter((d) => d.closed?.as === 'sent' && d.closed.through);
+  const io = { ...vault, project, pitches, followUp: only?.id };
+  return {
+    gmail: {
+      list: (terms) => conversations(terms, io),
+      read: (id, terms) => conversation(id, terms, io),
+      answer: (id, to, text, terms) => answerMail(id, to, text, terms, io),
+    },
+    resend: {
+      list: (terms, whole) => threads(terms, whole, io),
+      read: (id, terms, whole) => thread(id, terms, whole, io),
+      answer: (id, to, text, terms, whole) => respond(id, to, text, terms, whole, io),
+    },
+  };
+};`);
+    expect(main).toContain('read: (name) => mailboxOf(name, doors(name)),');
+    expect(main).toContain(
+      'changeOutreach(name, action, (only) => mailboxOf(name, doors(name, only)))',
     );
     expect(main).toContain("answer('mailbox:known', (name) => mailboxOf(name, doors(name)));");
     expect(main).toContain(
@@ -170,7 +190,7 @@ describe('the channels between the page and the app', () => {
     expect(main).toContain('const searchPulse = pulse(vault);');
     expect(main).toContain('const productOutcomes = outcomes(vault);');
     expect(main).toContain('void jobs.track(productOutcomes.scheduled(name));');
-    expect(main.match(/\bvault\b/g)).toHaveLength(12);
+    expect(main.match(/\bvault\b/g)).toHaveLength(7);
     // The door that sends an answer is used in one channel, with what the page gave and no more.
     expect(main).toMatch(
       /answer\('mailbox:answer', \(name, service, id, to, text\) =>\s+answerTalk\(name, service, id, to, text, doors\(name\)\),?\s+\);/,
@@ -191,7 +211,7 @@ describe('the channels between the page and the app', () => {
       /answer\('helm:round', \(name\) =>\s+round\(name, \{ agent: startAgent, radar: startRadar, beacon: startBeacon \}\),?\s+\);/,
     );
     expect(main).toMatch(
-      /watch\(\s*\(\) =>\s*void tick\(\{\s*\.\.\.alone\.helm,\s*pulse: startPulse,\s*resume: \(name\) => read\(name, alone\),?\s*\}\),\s*strain,?\s*\);/,
+      /watch\(\s*\(\) => \{\s*void tick\(\{\s*\.\.\.alone\.helm,\s*pulse: startPulse,\s*resume: \(name\) => read\(name, alone\),?\s*\}\);\s*if \(!jobs\.waiting\) void jobs\.track\(checkMail\(\)\);\s*\},\s*strain,?\s*\);/,
     );
     // Without this call Helm hears nothing of the sleep of the Mac, and `strain` nothing of its heat.
     expect(main).toMatch(/follow\(powerMonitor\);\s+watch\(/);

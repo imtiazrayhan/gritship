@@ -10,6 +10,8 @@ import type { Finding } from './doctor';
 import type { Sentinel, Request, Policy } from './sentinel';
 import type { Forge, Forging, Pair, Patch, Preview } from './forge';
 import type { Helm, Quiet } from './helm';
+import type { Inbox, InboxAction, InboxResult } from './inbox';
+import type { OutreachAction, OutreachResult } from './outreach';
 import type {
   Answered,
   Connected,
@@ -20,6 +22,7 @@ import type {
   Opened,
   Sender,
   Service,
+  Writing,
 } from './mail';
 import type { Prefs } from './prefs';
 import type { ProfileEdit, Known, Read } from './profile';
@@ -259,6 +262,7 @@ export interface Bridge {
     url(name: string, url: string): Promise<Turned>;
   };
   signal: {
+    outreach(name: string, action: OutreachAction): Promise<OutreachResult>;
     /** The drafts of Signal for a project, how its last run ended, and its limits. No AI is asked. */
     known(name: string): Promise<Signal>;
     /** Has Signal run once, on the user's Claude plan. It adds drafts and sends nothing. This can take minutes. */
@@ -336,15 +340,24 @@ export interface Bridge {
     known(name: string): Promise<Acting>;
   };
   mailbox: {
+    inbox(name: string): Promise<Inbox | null>;
+    change(name: string, action: InboxAction): Promise<InboxResult>;
+    onMail(listener: (name: string) => void): () => void;
     /**
-     * The Mailbox of a project: the conversations in the mail connections of the owner that name
-     * it. This reads the mail now, which takes seconds, and keeps nothing. No AI is asked.
+     * Read the project's conversations, including verified Signal pitches. Only outreach links
+     * and outcomes are recorded here. No AI is asked.
      */
     known(name: string): Promise<Mailbox>;
     /** One conversation of the Mailbox of a project with its mails, read now. */
     read(name: string, service: Service, id: string): Promise<Opened>;
     /** Suggests text only if the conversation is still the one the owner saw. */
-    draft(name: string, service: Service, id: string, seen: Opened): Promise<Drafted>;
+    draft(
+      name: string,
+      service: Service,
+      id: string,
+      seen: Opened,
+      request?: Writing,
+    ): Promise<Drafted>;
     /**
      * Sends the answer of the user in one conversation. `to` is the address that the screen showed
      * for it: the app sends only when the answer still goes there.

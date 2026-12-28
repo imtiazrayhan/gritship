@@ -12,6 +12,8 @@ import tls from 'node:tls';
 import { SMTPServer, type SMTPServerOptions } from 'smtp-server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ANSWER, type Fetched } from '../../shared/mail';
+import type { Draft } from '../../shared/signal';
+import { nameOf } from './signal';
 import {
   answer,
   checked,
@@ -197,6 +199,7 @@ interface Mailed {
   answers?: [name: string, box: string, host: string];
   /** The name that the mail gave itself, and the names of the mails before it. */
   id?: string;
+  inReplyTo?: string;
   before?: string;
   /** True for a mail that is deleted after its date was asked for. */
   gone?: boolean;
@@ -235,8 +238,17 @@ function asks(search: string): (mail: Mailed) => boolean {
     const places: Record<string, (mail: Mailed) => unknown> = {
       SUBJECT: ({ subject }) => subject,
       BODY: (mail) => partsOf(mail).map(({ body }) => body),
+      TO: ({ to }) => to,
+      FROM: ({ from }) => from && from[1] + '@' + from[2],
       TEXT: (mail) => mail,
     };
+    if (word === 'HEADER') {
+      const header = next();
+      const value = next();
+      if (header === 'IN-REPLY-TO') return ({ inReplyTo }) => inReplyTo === value;
+      if (header === 'MESSAGE-ID') return ({ id }) => id === value;
+      throw new Error('The stand-in does not know that header');
+    }
     const place = places[word];
     if (place) {
       const term = next().toLowerCase();
@@ -276,8 +288,10 @@ function shown(mail: Mailed, uid: number, items: string): string {
       return name ? `((${name} NIL ${box} ${host}))` : 'NIL';
     };
     const [who, answers] = [person(mail.from), person(mail.answers)];
+    const [box, domain] = mail.to?.split('@') ?? [];
+    const to = box && domain ? person(['', box, domain]) : 'NIL';
     given.push(
-      `ENVELOPE (NIL ${literal(mail.subject)} ${who} NIL ${answers} NIL NIL NIL NIL ${literal(mail.id)})`,
+      `ENVELOPE (NIL ${literal(mail.subject)} ${who} NIL ${answers} ${to} NIL NIL ${literal(mail.inReplyTo)} ${literal(mail.id)})`,
     );
   }
   const [, lines] = /BODY\.PEEK\[HEADER\.FIELDS \(([^)]*)\)\]/.exec(items) ?? [];
@@ -1243,6 +1257,20 @@ const terms = ['gritship', 'www.gritship.com'];
 const kim: Mailed['from'] = ['Kim Reader', 'kim', 'example.org'];
 const olive: Mailed['from'] = ['Olive Owner', 'owner', 'example.com'];
 const lunch = [plain('Lunch on Friday?')];
+const pitch = (through: 'gmail' | 'resend'): Draft => ({
+  id: 42,
+  email: 'kim@example.org',
+  subject: 'A tool for your list',
+  body: 'I could write a comparison.',
+  site: 'example.org',
+  name: 'Kim',
+  kind: 'partner',
+  why: 'A comparison',
+  page: 'https://example.org/tools',
+  added: ago(73),
+  by: 'claude',
+  closed: { as: 'sent', through, at: ago(72) },
+});
 const searches = (said: readonly string[]) => said.filter((command) => command.includes('SEARCH'));
 const hidden = '\u202e\u200b\u034f\u{e0041}';
 const long = 'x'.repeat(200_000);
@@ -1715,6 +1743,140 @@ describe('conversations', () => {
 
   beforeEach(signedIn);
   afterEach(untouched);
+
+  it('uses the latest mail and unread flag even when only an earlier mail names the project', async () => {
+    const { imap } = await inbox([
+      { date: ago(50), thread: '77', from: kim },
+      { date: ago(49), thread: '78', from: kim },
+      { date: ago(10), thread: '77', from: olive, sent: true, flags: '\\Seen', parts: lunch },
+      { date: ago(5), thread: '78', from: kim, subject: 'Thanks', parts: lunch },
+      { date: ago(3), thread: '77', from: olive, sent: true, flags: '\\Draft', parts: lunch },
+      { date: ago(1), thread: '79', from: kim, parts: lunch },
+    ]);
+    expect(await conversations(terms, { ...io, imap, pitches: [] })).toMatchObject({
+      conversations: [
+        { id: '78', subject: 'Thanks', date: ago(5), own: false, unread: true },
+        { id: '77', date: ago(10), own: true, unread: false },
+      ],
+    });
+  });
+
+  const sent = async () => {
+    const draft = pitch('gmail');
+    const project = projectMail('alpha');
+    const { smtp, letters } = await gmail();
+    await connect(google, { ...project, smtp, now: () => new Date(ago(100)) });
+    const mail = { to: draft.email, subject: draft.subject, body: draft.body };
+    const key = nameOf({ name: project.project }, draft, draft.subject, draft.body);
+    expect(await post('gmail', mail, key, { ...project, smtp })).toBeNull();
+    const id = /^Message-ID:\s*(<[^>]+>)/im.exec(letters[0] ?? '')?.[1];
+    expect(id).toBeDefined();
+    const original: Mailed = {
+      date: ago(72),
+      thread: '77',
+      from: olive,
+      sent: true,
+      to: draft.email,
+      id,
+      subject: draft.subject,
+      parts: [plain(draft.body)],
+    };
+    return { at: { ...project, pitches: [draft], smtp }, original, letters };
+  };
+
+  it('ties a brief reply to the actual Gmail pitch and checks the same proof before opening or answering', async () => {
+    const { at, original, letters } = await sent();
+    const { imap } = await inbox([
+      original,
+      { date: ago(5), thread: '77', from: kim, parts: [plain('Please unsubscribe me.')] },
+      { date: ago(1), thread: '78', from: kim, subject: original.subject, parts: lunch },
+    ]);
+    const rich = { ...at, imap };
+    expect(await conversations(terms, rich)).toMatchObject({
+      conversations: [{ id: '77', own: false, pitch: 42, replied: true, optedOut: true }],
+    });
+    expect(await conversation('77', terms, rich)).toMatchObject({
+      ok: true,
+      to: 'kim@example.org',
+    });
+    expect(await conversation('78', terms, rich)).toEqual({ ok: false, why: 'gone' });
+    const other = { ...rich, project: 'beta' };
+    expect(await conversation('77', terms, other)).toEqual({ ok: false, why: 'gone' });
+    expect(await answer('77', 'kim@example.org', 'Yes', terms, other)).toEqual({
+      ok: false,
+      why: 'gone',
+    });
+    expect(letters).toHaveLength(1);
+    expect(await answer('77', 'kim@example.org', 'Confirmed.', terms, rich)).toEqual({ ok: true });
+    expect(letters).toHaveLength(2);
+  });
+
+  it('keeps the original proof outside the twenty mails shown and drops it on a reconnect', async () => {
+    const { at, original } = await sent();
+    const { imap } = await inbox([
+      original,
+      ...Array.from({ length: 21 }, (_, n) => ({
+        date: ago(21 - n),
+        thread: '77',
+        from: kim,
+        parts: lunch,
+      })),
+    ]);
+    const rich = { ...at, imap };
+    const opened = await conversation('77', terms, rich);
+    expect(opened.ok && opened.messages).toHaveLength(20);
+    await connect(google, at);
+    expect(await conversation('77', terms, rich)).toEqual({ ok: false, why: 'gone' });
+    expect(await conversations(terms, rich)).toEqual({ ok: true, conversations: [] });
+  });
+
+  it('allows a follow-up draft only on a proven original with no later contact or bounce', async () => {
+    const { at, original } = await sent();
+    const checked = async (mails: Mailed[]) => {
+      const { imap } = await inbox(mails);
+      const got = await conversations(terms, { ...at, imap, followUp: 42 });
+      expect(got.ok).toBe(true);
+      return got.ok ? got.conversations[0] : undefined;
+    };
+    expect(await checked([original])).toMatchObject({
+      pitch: 42,
+      own: true,
+      address: 'kim@example.org',
+      canFollowUp: true,
+    });
+    const later = { ...original, id: '<other@example.com>', date: ago(2) };
+    expect(await checked([original, later])).toMatchObject({
+      followedUp: true,
+      canFollowUp: false,
+    });
+    expect((await checked([original, { ...later, thread: '88' }]))?.canFollowUp).not.toBe(true);
+    expect(
+      await checked([original, { date: ago(1), thread: '77', from: kim, parts: lunch }]),
+    ).toMatchObject({
+      replied: true,
+      canFollowUp: false,
+    });
+    expect(
+      await checked([
+        original,
+        {
+          thread: '88',
+          from: ['Mail', 'mailer-daemon', 'example.org'],
+          date: ago(71),
+          parts: lunch,
+          inReplyTo: original.id,
+          subject: 'Delivery Status Notification (Failure)',
+        },
+      ]),
+    ).toMatchObject({ bounced: true, canFollowUp: false });
+    for (const fake of [
+      { sent: false },
+      { id: '<different@example.org>' },
+      { to: 'other@example.org' },
+    ]) {
+      expect(await checked([{ ...original, ...fake }])).toBeUndefined();
+    }
+  });
 
   it('lists the conversations of the inbox that name the product, the newest first', async () => {
     const { imap, said } = await inbox([
@@ -2352,6 +2514,7 @@ describe('the inboxes of Resend', () => {
   interface Sent {
     id: string;
     out?: boolean;
+    to?: string;
     from?: string;
     asks?: string[];
     subject?: string | null;
@@ -2453,6 +2616,7 @@ describe('the inboxes of Resend', () => {
       id,
       subject: mails.at(-1)?.subject ?? null,
       from: mails.at(-1)?.from ?? null,
+      to: mails.at(-1)?.to ? [mails.at(-1)?.to] : [],
       received_at: mails.at(-1)?.at,
       read: false,
     });
@@ -2496,11 +2660,11 @@ describe('the inboxes of Resend', () => {
       const page = talk.mails.slice(from, from + per);
       return list(
         response,
-        page.map(({ id, out, from: by, asks = [], subject = null, text = null, at: when }) => ({
+        page.map(({ id, out, to, from: by, asks = [], subject = null, text = null, at: when }) => ({
           id,
           direction: out ? 'outbound' : 'inbound',
           from: by,
-          to: [box.address],
+          to: [to ?? box.address],
           reply_to: asks,
           subject,
           text,
@@ -2533,6 +2697,88 @@ describe('the inboxes of Resend', () => {
   });
 
   describe('threads', () => {
+    it('checks the actual Resend original and all pages before offering a follow-up', async () => {
+      const draft = pitch('resend');
+      const local = projectMail('alpha');
+      const held = account();
+      const box = held[1]!;
+      await connect({ ...api, address: box.address }, { ...local, now: () => new Date(ago(100)) });
+      const original = {
+        id: uid(701),
+        at: ago(72),
+        subject: draft.subject,
+        text: draft.body,
+        from: box.address,
+        out: true,
+        to: draft.email,
+      };
+      const mails: Sent[] = [original];
+      box.threads = [{ id: uid(71), mails }];
+      const { api: address, replies } = await serving(held, 1);
+      const rich = { ...local, api: address, pitches: [draft] };
+      const id = uid(2) + ':' + uid(71);
+      expect(await threads(terms, whole, { ...rich, followUp: 42 })).toMatchObject({
+        conversations: [{ id, own: true, address: draft.email, pitch: 42, canFollowUp: true }],
+      });
+      box.threads.push({
+        id: uid(72),
+        mails: [{ ...original, id: uid(712), subject: 'A separate note', at: ago(60) }],
+      });
+      expect(await threads(terms, whole, { ...rich, followUp: 42 })).toMatchObject({
+        conversations: [{ id, canFollowUp: false }],
+      });
+      box.threads.pop();
+      mails.push({ id: uid(702), at: ago(8), from: draft.email, text: 'Please stop emailing me.' });
+      expect(await threads(terms, whole, rich)).toMatchObject({
+        conversations: [
+          {
+            id,
+            own: false,
+            unread: true,
+            pitch: 42,
+            replied: true,
+            optedOut: true,
+            canFollowUp: false,
+          },
+        ],
+      });
+      expect(await thread(id, terms, whole, rich)).toMatchObject({ ok: true, to: draft.email });
+      mails.push({
+        id: uid(703),
+        at: ago(6),
+        from: box.address,
+        to: draft.email,
+        out: true,
+        subject: 'Re: ' + draft.subject,
+      });
+      expect(await threads(terms, whole, rich)).toMatchObject({
+        conversations: [
+          { id, own: true, pitch: 42, replied: true, followedUp: true, canFollowUp: false },
+        ],
+      });
+      original.to = 'unrelated@example.org';
+      expect(await threads(terms, whole, rich)).toEqual({ ok: true, conversations: [] });
+      expect(await thread(id, terms, whole, rich)).toEqual({ ok: false, why: 'gone' });
+      expect(await respond(id, draft.email, 'Thank you', terms, whole, rich)).toEqual({
+        ok: false,
+        why: 'gone',
+      });
+      expect(replies).toHaveLength(0);
+    });
+
+    it('retains the sender boundary for tracking and never infers a pitch from the contact alone', async () => {
+      const draft = pitch('resend');
+      const local = projectMail('alpha');
+      const held = account();
+      await connect({ ...api, address: held[0]!.address }, local);
+      const { api: address, asked } = await serving(held);
+      const rich = { ...local, api: address, pitches: [draft] };
+      const result = await threads(terms, whole, rich);
+      expect(result).toMatchObject({ conversations: [{ own: false, unread: true }] });
+      expect(result.ok && result.conversations[0]?.pitch).toBeUndefined();
+      expect(asked.every((r) => r.method === 'GET' && !r.path?.includes(uid(2)))).toBe(true);
+    });
+
     it('lists all of an inbox at the site of the product, and of another inbox what names a term', async () => {
       const { at, asked } = await serving();
 

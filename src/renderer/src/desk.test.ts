@@ -318,6 +318,56 @@ describe('openDesk', () => {
       expect(desk.now().said.mailbox).toBe(UNSHOWN);
     });
 
+    it('summarizes without a recipient and never routes the summary to sending', async () => {
+      const draft = vi.fn(async () => ({ ok: true, text: 'Summary', action: 'Review' }));
+      const answer = vi.fn();
+      const desk = openDesk(project, app({ mailbox: { read: async () => talk, draft, answer } }));
+      desk.acts.talk('gmail', '77');
+      await settle();
+      expect(await desk.acts.draftReply('gmail', '77')).toBeNull();
+      expect(await desk.acts.draftReply('gmail', '77', { kind: 'summary' })).toMatchObject({
+        action: 'Review',
+      });
+      expect(draft).toHaveBeenCalledExactlyOnceWith('thing', 'gmail', '77', talk, {
+        kind: 'summary',
+      });
+      expect(answer).not.toHaveBeenCalled();
+    });
+
+    it('refreshes only the opted-in mailbox on a background notice and reloads Signal even after a stopped follow-up', async () => {
+      const saved = { background: true, knowledge: '', threads: {} };
+      let inform: ((name: string) => void) | undefined;
+      const off = vi.fn();
+      const refresh = vi.fn();
+      const known = vi.fn(async () => ({ drafts: [] }));
+      const api = app({
+        mailbox: {
+          onMail: (fn: (name: string) => void) => {
+            inform = fn;
+            return off;
+          },
+          change: async () => ({ ok: true, inbox: saved }),
+        },
+        signal: { known, outreach: async () => ({ ok: false, why: 'Stopped' }) },
+      });
+      const desk = openDesk(project, api);
+      const stop = desk.acts.onMail(refresh);
+      inform?.('thing');
+      expect(refresh).not.toHaveBeenCalled();
+      await desk.acts.changeInbox({ do: 'settings', background: true, knowledge: '' });
+      inform?.('other');
+      inform?.('thing');
+      expect(refresh).toHaveBeenCalledTimes(1);
+      stop();
+      expect(off).toHaveBeenCalledOnce();
+      expect(await desk.acts.outreach({ do: 'follow', id: 4 })).toEqual({
+        ok: false,
+        why: 'Stopped',
+      });
+      expect(known).toHaveBeenCalledWith('thing');
+      expect(desk.now().facts.signal).toEqual({ drafts: [] });
+    });
+
     it('drafts for the open mail only and drops a late result after the account changes', async () => {
       const opened = { ...talk, to: 'kim@example.org' };
       const read = vi.fn(async () => opened);

@@ -2,6 +2,7 @@ import { AgentScreen } from './AgentScreen';
 import { dayOf } from './counting';
 import { working, type Screen } from './desk';
 import { Every } from './Lead';
+import { OutreachPanel } from './Outreach';
 import { Said } from './Parts';
 import { aloud, aside, barred, halt, numbers, offer, type Now } from './signaling';
 
@@ -39,6 +40,22 @@ export function SignalScreen({ desk, state, ai }: Screen) {
           : 'Finds potential contacts and drafts outreach emails for review.'
       }
       numbers={signal ? numbers(signal, dayOf(new Date()), now?.scheduledSender) : []}
+      below={
+        signal && (
+          <OutreachPanel
+            signal={signal}
+            project={desk.project.name}
+            act={desk.acts.outreach}
+            check={state.facts.mail?.length ? desk.acts.mailbox : undefined}
+            reading={state.doing.mailbox === true}
+            failed={
+              !!state.said.mailbox ||
+              state.mailbox?.gmail?.ok === false ||
+              state.mailbox?.resend?.ok === false
+            }
+          />
+        )
+      }
       beforeFirstRun={ready && !signal?.last && signal?.readable === true}
       said={now ? aloud(now) : fault ? { text: fault, problem: true } : null}
       more={now ? aside(now) : []}

@@ -211,6 +211,7 @@ describe('the Mailbox of two services', () => {
     expect(rows(html).map(({ on }) => on)).toEqual([false, true]);
     expect(buttons(html).map(([words]) => words)).toEqual([
       'Check for new mail',
+      'Summarize',
       'Draft reply',
       'Send answer',
     ]);
@@ -266,6 +267,7 @@ describe('the conversation that is open', () => {
     expect(buttons(html)).toEqual([
       ['Check for new mail', 'button', false],
       ['Open in Gmail', 'button', false],
+      ['Summarize', 'button', false],
       ['Draft reply', 'button', false],
       // Nothing is written yet, so there is nothing to send.
       ['Send answer', 'button primary', true],

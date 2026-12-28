@@ -9,6 +9,8 @@ import { distributionPage } from './pulse';
 import { followSearch } from './searchFocus';
 import { pacific, shift } from './searchConsole';
 import { unfit } from './agy';
+import { change } from './outreach';
+import { outreachFeedback } from './signalEvidence';
 import { fits, Later, type Job } from './ask';
 import { aim, keep as tell } from './direct';
 import { stopScope } from './exec';
@@ -449,6 +451,72 @@ describe('known', () => {
 });
 
 describe('run', () => {
+  it('keeps cross-project exclusions out of scheduled batches and learns from aggregate outcomes without sharing mail', async () => {
+    const root = projects();
+    const check = async () => ({});
+    put(root, { drafts: [old(1, { closed: sent }), old(2, { closed: sent })], last: null });
+    for (const id of [1, 2]) {
+      expect(
+        (await change('thing', { do: 'outcome', id, outcome: 'declined' }, check, root)).ok,
+      ).toBe(true);
+    }
+    await change('example.com', { do: 'block', email: person(1).email }, check, root);
+    const ai = tools(found([1, 2].map((n) => person(n, { quotePage: person(n).page }))));
+    const pages: string[] = [];
+    const signal = await run('thing', {
+      root,
+      models: both,
+      ask: ai.ask,
+      now,
+      log: quiet,
+      sending: true,
+      publisher: async (url) => {
+        pages.push(url.href);
+        return published('<p>' + person(2).email + ' ' + person(2).quote + '</p>');
+      },
+    });
+    expect(pages).toEqual([person(2).page]);
+    expect(signal.drafts.slice(2)).toEqual([kept(2, 3, { evidence: { status: 'verified' } })]);
+    expect(ai.jobs[0]?.prompt).toContain('received several declines');
+    for (const hidden of [old(1).email, old(2).email, old(1).subject, person(1).email])
+      expect(ai.jobs[0]?.prompt).not.toContain(hidden);
+  });
+
+  it('combines recent outcomes with the owner’s preferences without conflicting advice', () => {
+    const mailed = olds(4, { closed: sent });
+    const contacts = {
+      1: { outcome: 'interested' },
+      2: { outcome: 'interested' },
+      3: { bounced: true },
+      4: { bounced: true },
+    } as const;
+    const record = { contacts, days: 7, blocked: [] };
+    const tips = outreachFeedback(mailed, noon, record);
+    expect(tips).toContain('positive outcomes');
+    expect(tips).toContain('messages bounced');
+    const skipped = [5, 6, 7, 8, 9].map((id) => old(id, { closed: dismissed }));
+    const guidance = outreachFeedback([...mailed, ...skipped], noon, record);
+    expect(guidance).toContain('dismissed several');
+    expect(guidance).not.toContain('positive outcomes');
+    expect(outreachFeedback(mailed, new Date(2027, 3, 1), record)).toBe('');
+  });
+
+  it('checks the do-not-contact list again if the owner blocks an address during research', async () => {
+    const root = projects();
+    const ai = tools();
+    const signal = await run('thing', {
+      root,
+      models: both,
+      now,
+      log: quiet,
+      ask: async (job) => {
+        await change('thing', { do: 'block', email: person(1).email }, async () => ({}), root);
+        return ai.ask(job);
+      },
+    });
+    expect(signal.drafts).toEqual([kept(2, 1)]);
+  });
+
   it('has an AI find people on the open web, with web tools and nothing else', async () => {
     const root = projects();
     const ai = tools();

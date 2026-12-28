@@ -13,7 +13,17 @@ import type { Chats, Destination } from '../../shared/chat';
 import type { Choice } from '../../shared/feature';
 import type { Forge, Pair, Patch, Preview } from '../../shared/forge';
 import type { Helm, Quiet } from '../../shared/helm';
-import type { Connection, Drafted, Form, Mailbox, Opened, Service } from '../../shared/mail';
+import type {
+  Connection,
+  Drafted,
+  Form,
+  Mailbox,
+  Opened,
+  Service,
+  Writing,
+} from '../../shared/mail';
+import type { Inbox, InboxAction, InboxResult } from '../../shared/inbox';
+import type { OutreachAction, OutreachResult } from '../../shared/outreach';
 import type { ProfileEdit, Profile, Read } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import type { Release } from '../../shared/release';
@@ -169,6 +179,7 @@ export interface State {
    * not take it away.
    */
   mailbox?: Mailbox;
+  inbox?: Inbox | null;
   talks?: Partial<Record<string, Opened>>;
   /**
    * What is said of the sending of an answer, by the `keyOf` of its conversation. It stays until
@@ -244,6 +255,7 @@ export interface Acts {
   pace(id: number, often: Often): void;
   reads(id: number, what: Source, on: boolean): void;
   mark(id: number, as: 'sent' | 'dismissed'): void;
+  outreach(action: OutreachAction): Promise<OutreachResult>;
   /** Saves inline edits to a waiting Signal draft. Returns true when saved. */
   editDraft(id: number, words: { subject: string; body: string }): Promise<boolean>;
   /** Opens a draft in the mail program of the user, or the page of its address in the browser. */
@@ -260,10 +272,12 @@ export interface Acts {
   removeProject(): Promise<{ ok: true } | { ok: false; why: string }>;
   /** Reads the Mailbox of the project now: the conversations of each mail connection. */
   mailbox(): void;
+  changeInbox(action: InboxAction): Promise<InboxResult>;
+  onMail(refresh: () => void): () => void;
   /** Reads one conversation of the Mailbox now. */
   talk(service: Service, id: string): void;
   /** Null if the conversation or connection is gone. */
-  draftReply(service: Service, id: string): Promise<Drafted | null>;
+  draftReply(service: Service, id: string, request?: Writing): Promise<Drafted | null>;
   /**
    * Sends the answer of the user in a conversation. `to` is the address that the screen shows for
    * it. True when the service took the answer.
@@ -511,6 +525,12 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
 
   /** Asks once for what only the user changes, here. */
   const first = () => {
+    void app.mailbox?.inbox?.(name).then(
+      (inbox) => {
+        if (state.inbox === undefined) set({ inbox });
+      },
+      () => set({ inbox: null }),
+    );
     // A job can run already, and its tool says only what it does next.
     void app.acting?.known(name).then(
       (acting) => set({ acting }),
@@ -571,6 +591,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     const doing = { ...state.doing };
     delete doing.mailbox;
     delete doing.talk;
+    delete doing.reply;
     set({ doing });
   };
   /** An answer about mail, unless the connections changed since it was asked for: then none comes. */
@@ -925,6 +946,17 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     removeAgent: async (id) => (await tend(id, () => app.agents.remove(name, id))) !== null,
     pace: (id, often) => void tend(id, () => app.agents.pace(name, id, often)),
     reads: (id, what, on) => void tend(id, () => app.agents.reads(name, id, what, on)),
+    outreach: async (action) => {
+      const result = await app.signal
+        .outreach(name, action)
+        .catch(() => ({ ok: false, why: 'Could not update outreach. Try again.' }) as const);
+      // A failed follow-up check may have discovered a new reason to stop.
+      await app.signal.known(name).then(
+        (signal) => take({ signal }),
+        () => {},
+      );
+      return result;
+    },
     mark: (id, as) =>
       void draft(id, async () => {
         const did = await app.signal.mark(name, id, as);
@@ -986,6 +1018,22 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         () => say('mail', { at: service, text: BROKEN }),
       );
     },
+    onMail: (refresh) =>
+      app.mailbox.onMail((changed) => {
+        if (changed === name && state.inbox?.background) refresh();
+      }),
+    changeInbox: async (action) => {
+      const result = await app.mailbox
+        .change(name, action)
+        .catch(() => ({ ok: false, why: 'Could not save your Mailbox changes.' }) as const);
+      if (result.ok) set({ inbox: result.inbox });
+      if (action.do === 'create')
+        await app.board.known(name).then(
+          (board) => take({ board }),
+          () => {},
+        );
+      return result;
+    },
     mailbox: () => {
       // One look at a time: each one signs in to the mail of the user.
       if (state.doing.mailbox) return;
@@ -1001,14 +1049,16 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         set({ talks: { ...state.talks, [key]: opened } });
       });
     },
-    draftReply: async (service, id) => {
+    draftReply: async (service, id, request) => {
       const key = keyOf(service, id);
       const seen = state.talks?.[key];
-      if (!seen?.ok || !seen.to) return null;
+      if (!seen?.ok || (!seen.to && request?.kind !== 'summary')) return null;
       const at = joins;
-      const did = await app.mailbox
-        .draft(name, service, id, seen)
-        .catch(() => ({ ok: false, why: 'later' }) as const);
+      const did = await (
+        request
+          ? app.mailbox.draft(name, service, id, seen, request)
+          : app.mailbox.draft(name, service, id, seen)
+      ).catch(() => ({ ok: false, why: 'later' }) as const);
       const now = state.talks?.[key];
       if (at !== joins || !now?.ok) return null;
       // A manual refresh can finish while the model is writing.
@@ -1019,6 +1069,10 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     },
     reply: async (service, id, to, text) => {
       const key = keyOf(service, id);
+      const account = state.facts.mail?.find((c) => c.service === service)?.added;
+      const opened = state.talks?.[key];
+      const date = opened?.ok && opened.messages.at(-1)?.date;
+      const at = joins;
       const tell = (line: Line) => set({ replies: { ...state.replies, [key]: line } });
       set({ doing: { ...state.doing, reply: key } });
       tell({ text: sending(service), problem: false });
@@ -1026,6 +1080,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       const did = await app.mailbox
         .answer(name, service, id, to, text)
         .catch(() => ({ ok: false, why: 'unsure' }) as const);
+      if (at !== joins) return did.ok;
       // An answer in another conversation can be on its way by now.
       if (state.doing.reply === key) {
         const left = { ...state.doing };
@@ -1039,6 +1094,10 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       );
       // The answer is a mail of the conversation now. And where a newer mail stopped it, the
       // user has to see that mail.
+      if (did.ok && account && date) {
+        void acts.changeInbox({ do: 'waiting', service, id, account, date });
+        acts.mailbox();
+      }
       if (did.ok || did.why === 'changed') acts.talk(service, id);
       return did.ok;
     },

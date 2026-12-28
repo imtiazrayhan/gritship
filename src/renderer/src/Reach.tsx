@@ -1,8 +1,11 @@
 import { useId, useState, type FormEvent } from 'react';
 import type { Connection, Service } from '../../shared/mail';
-import type { Closed, Draft, Sought, Words } from '../../shared/signal';
+import { blocked } from '../../shared/outreach';
+import type { Closed, Draft, Signal, Sought, Words } from '../../shared/signal';
 import type { Line } from './beaconing';
+import type { Acts as DeskActs } from './desk';
 import { KINDS } from './mailing';
+import { OutreachControls } from './Outreach';
 import { Badge, More, Panel, Said } from './Parts';
 import { moment, paragraphs } from './planning';
 import {
@@ -107,6 +110,8 @@ export function Confirm({
 export function Letter({
   project,
   draft,
+  signal,
+  outreach,
   last,
   locked,
   connections,
@@ -121,6 +126,8 @@ export function Letter({
   /** The name of the project that the draft belongs to. */
   project: string;
   draft: Draft;
+  signal?: Signal;
+  outreach?: DeskActs['outreach'];
   /** How the last run of Signal ended. A draft that it added and that waits is new. */
   last: Sought | null;
   /** True while something is done with this draft. */
@@ -143,7 +150,9 @@ export function Letter({
   const [copied, setCopied] = useState<string | null>(null);
   const connection = connections.find(({ service }) => service === asked);
   // The first press can be older than what the app found out since.
-  const asking = !draft.closed && connection && !locked && sends(draft, connection.service);
+  const stopped = signal && blocked(signal, draft);
+  const asking =
+    !stopped && !draft.closed && connection && !locked && sends(draft, connection.service);
   const signatures = connections.flatMap(({ service, signature }) =>
     signature ? [{ service, signature }] : [],
   );
@@ -346,9 +355,12 @@ export function Letter({
           </div>
         )}
         <Said line={standing(draft, posted)} />
+        {signal && outreach && draft.closed?.as !== 'dismissed' && (
+          <OutreachControls project={project} signal={signal} draft={draft} act={outreach} />
+        )}
         {!draft.closed && !words && (
           <div className="row">
-            {!draft.tried && (
+            {!draft.tried && !stopped && (
               <button
                 type="button"
                 className="button primary"
@@ -359,7 +371,7 @@ export function Letter({
               </button>
             )}
             {connections
-              .filter(({ service }) => sends(draft, service))
+              .filter(({ service }) => !stopped && sends(draft, service))
               .map(({ service }) => (
                 <button
                   key={service}
