@@ -94,6 +94,8 @@ export interface Step {
   empty?: true;
   /** Recognized passing regression suites, without the rest of the reporter output. */
   regressions?: string[];
+  /** Transient result from running the overlaid test by itself in the sandbox. */
+  assertion?: string;
 }
 
 /** Why no check ran on a change. */
@@ -148,7 +150,7 @@ export type Checks =
   | {
       ran: true;
       /** A merge preview is valid only for these two commits. */
-      against?: { head: string; base: string };
+      against?: { head: string; base: string; samePatch?: true };
       workflow?: WorkflowResult;
       at: string;
       steps: Step[];

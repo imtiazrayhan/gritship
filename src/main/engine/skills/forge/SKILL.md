@@ -29,7 +29,7 @@ GritShip runs the checks of the project on your change when you are done, and ea
 - Write as the files around you are written: how they import, their quotes, their line length, how they name things and report an error.
 - Import only a name that you saw exported. Use a library the way the product uses it already.
 - Leave nothing unused: no import, no variable, no parameter.
-- Never write by hand a file that a tool writes, such as a lockfile or the output of a build. A task that needs such a file changed needs a command, and that is a reason for "blocked".
+- Leave generated files to their tools. Reuse local assets first. Request listed resources by ID and use the supplied filenames. Ship the license and preserve font coverage, weights and fallbacks. Report missing resources in `blocked`.
 
 ## The test
 

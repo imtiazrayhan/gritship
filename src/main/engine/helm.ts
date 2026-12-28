@@ -522,6 +522,21 @@ function repairUntil(tasks: readonly Task[], affected: Map<string, Task[]>, now:
   return until > now.getTime() ? new Date(until).toISOString() : undefined;
 }
 
+// Count only open task PRs. An old queue must not halt work indefinitely.
+function pullsUntil(folder: string, tasks: readonly Task[], now: Date) {
+  const open = new Map<number, number>();
+  for (const task of tasks) {
+    const made = task.forged;
+    if (task.closed || !made?.ok || !made.opened?.ok || made.opened.end) continue;
+    const at = Date.parse(made.opened.at);
+    if (at <= now.getTime()) open.set(made.opened.number, at);
+  }
+  if (open.size < 5 || policy(folder).mode !== 'autonomous' || !services(folder).github) return;
+  const hours = Math.min(6, Math.floor(open.size / 5));
+  const until = Math.max(...open.values()) + hours * 3_600_000;
+  if (until > now.getTime()) return new Date(until).toISOString();
+}
+
 function rolledBack(task: Task) {
   const release = task.forged?.ok && task.forged.released;
   return release && release.ok && release.undo?.ok;
@@ -605,6 +620,7 @@ function enabled(saved: Saved, tasks: readonly Task[], field: Field) {
 }
 
 function discovery(
+  folder: string,
   project: Project,
   board: Scouted,
   saved: Saved,
@@ -619,8 +635,9 @@ function discovery(
   };
   if (!project.repo || !saved.on || (!workers.code && !workers.content)) return;
   const delay = full ? undefined : repairUntil(tasks, affectedByCheck(tasks), now);
-  const code = eligible(tasks, saved.starts, 'code', delay);
-  const content = eligible(tasks, saved.contentStarts ?? [], 'content', delay);
+  const backlog = pullsUntil(folder, tasks, now);
+  const code = eligible(tasks, saved.starts, 'code', delay ?? backlog);
+  const content = eligible(tasks, saved.contentStarts ?? [], 'content', delay ?? backlog);
   const count = (workers.code ? code.length : 0) + (workers.content ? content.length : 0);
   const normal = !count ? 1 : count <= 2 ? 3 : count <= PACE.few ? PACE.quiet : PACE.stale;
   // A manual run supersedes the scheduled scan. An unsuccessful attempt follows
@@ -635,8 +652,9 @@ function discovery(
       area,
       code: code.length,
       content: content.length,
-      hours: Math.max(normal, floor, delay ? PACE.quiet : 0),
+      hours: Math.max(normal, floor, delay || backlog ? PACE.quiet : 0),
       ...(delay && { repairUntil: delay }),
+      ...(backlog && { pullsUntil: backlog }),
       misses,
     },
   };
@@ -658,13 +676,14 @@ export function pick(
   preferred: readonly number[] = [],
   now = new Date(),
   full = false,
+  backlog?: string,
 ): Task | null {
   const affected = affectedByCheck(tasks);
   const candidates = eligible(
     tasks,
     starts,
     kind,
-    full ? undefined : repairUntil(tasks, affected, now),
+    backlog ?? (full ? undefined : repairUntil(tasks, affected, now)),
     now,
     full,
   );
@@ -766,10 +785,19 @@ function selected(
   kind: TaskKind,
   now: Date,
   ranked?: readonly number[],
+  force = false,
 ) {
   const profile = ranked ? null : profileOf(folder);
   const preferred = ranked ?? (profile ? priorities(folder, tasks, profile, now).preferred : []);
-  return pick(tasks, starts, kind, preferred, now, autonomyOf(folder)?.mode === 'full');
+  return pick(
+    tasks,
+    starts,
+    kind,
+    preferred,
+    now,
+    autonomyOf(folder)?.mode === 'full',
+    force ? undefined : pullsUntil(folder, tasks, now),
+  );
 }
 
 /** What Helm gives Forge or Beacon next. Work that was cut off goes before new work. */
@@ -780,8 +808,9 @@ const nextFor = (
   kind: TaskKind,
   now: Date,
   ranked?: readonly number[],
+  force = false,
 ): Task | null =>
-  cutOff(folder, tasks, starts, kind) ?? selected(folder, tasks, starts, kind, now, ranked);
+  cutOff(folder, tasks, starts, kind) ?? selected(folder, tasks, starts, kind, now, ranked, force);
 
 /** Include starts dated later than today if the clock was set back. */
 const todayOf = (starts: readonly Start[], now: Date) =>
@@ -1437,7 +1466,7 @@ async function giveTask(
     const cut = cutOff(folder, tasks, starts, kind);
     const profile = profileOf(folder);
     const planned = profile && priorities(folder, tasks, profile, io.now());
-    const task = cut ?? selected(folder, tasks, starts, kind, io.now(), planned?.preferred);
+    const task = cut ?? selected(folder, tasks, starts, kind, io.now(), planned?.preferred, force);
     return task && { tasks, starts, cut, task, budget: planned?.strategy.budget };
   };
   // Only for a task that is there the tools are asked. That takes a moment, so all is read again.
@@ -1762,8 +1791,24 @@ async function revisit(project: Project, folder: string, io: Io) {
   const { tasks } = boardOf(name, io.root);
   const affected = affectedByCheck(tasks);
   const waitingForHelm = waiting(tasks);
+  // A later push may supply the missing resource. This only authorizes testing
+  // the unmodified branch, never answering an owner question or editing a PR.
+  const moved = (commit: string, at: string) => {
+    if (!project.repo) return false;
+    try {
+      const snapshot = sentinelState(folder, project.repo);
+      return (
+        !!snapshot.at &&
+        snapshot.at > at &&
+        snapshot.pulls.some(({ pr }) => pr.main && pr.base !== commit)
+      );
+    } catch {
+      return false;
+    }
+  };
   const repair = tasks.find((task) => {
     const base = task.repairs?.base;
+    const changed = base?.commit && !base.passed && moved(base.commit, base.at);
     return (
       task.repairs &&
       task.forged &&
@@ -1777,9 +1822,12 @@ async function revisit(project: Project, folder: string, io: Io) {
       !base?.passed &&
       affected.has(task.repairs.script) &&
       !waitingForHelm.includes(task) &&
-      !task.notes?.findLast((n) => n.by === 'helm')?.asks &&
+      (!task.notes?.findLast((n) => n.by === 'helm')?.asks ||
+        (changed && !task.forged.ok && task.forged.why === 'blocked')) &&
       prerequisite(tasks, task.id) === null &&
-      (!base || !within(Date.parse(base.at), io.now(), base.commit ? PACE.quiet * 60 : PACE.retry))
+      (changed ||
+        !base ||
+        !within(Date.parse(base.at), io.now(), base.commit ? PACE.quiet * 60 : PACE.retry))
     );
   });
   if (!repair?.repairs) return;
@@ -1937,6 +1985,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
           if (!saved.radar || board.running || ended() || (!force && rests(saved, io.now())))
             return null;
           const plan = discovery(
+            folder,
             project,
             board,
             saved,
@@ -1983,7 +2032,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
                   after.tasks,
                   kind === 'code' ? saved.starts : (saved.contentStarts ?? []),
                   kind,
-                  plan.summary.repairUntil,
+                  plan.summary.repairUntil ?? plan.summary.pullsUntil,
                 ).some((t) => t.added === ran.at),
             );
             const misses = useful ? 0 : Math.min(4, plan.summary.misses + 1);
@@ -2041,6 +2090,8 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
       after.contentStarts ?? [],
       'content',
       io.now(),
+      undefined,
+      force,
     ) !== null;
   const give = (kind: TaskKind) =>
     giveTask(
@@ -2112,6 +2163,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
   const profile = profileOf(folder);
   const planned = profile ? priorities(folder, tasks, profile, now) : null;
   const scan = discovery(
+    folder,
     project,
     board,
     saved,

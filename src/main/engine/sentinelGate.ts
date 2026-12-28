@@ -1,4 +1,4 @@
-import type { Task } from '../../shared/board';
+import type { Step, Task } from '../../shared/board';
 import { waitingForStep } from '../../shared/initiative';
 import { repairedAt } from '../../shared/repairs';
 import type { Entry, Policy, PullRequest } from '../../shared/sentinel';
@@ -7,6 +7,7 @@ import { focusedSteps } from './check';
 import { supported } from './criteria';
 import { atWork, branchOf } from './forge';
 import { load as activity } from './log';
+import { missingRegression, regressionHold } from './regression';
 import { stateOf } from './release';
 import type { RecordOfPull } from './sentinelState';
 import { autonomyOf } from './autonomy';
@@ -53,10 +54,34 @@ function missingEvidence(saved: RecordOfPull, task: Task, managed: Entry['manage
   );
 }
 
+/** A verified repair or a newer pass on this base can trigger a fresh preview. */
+export function repairKey(pr: PullRequest, failed: Step[], at: string, tasks: readonly Task[]) {
+  let key = at;
+  const fixed = new Set<string>();
+  for (const repair of tasks) {
+    const base = repair.repairs?.base;
+    if (
+      repair.repairs &&
+      base?.passed &&
+      base.commit === pr.base &&
+      failed.some((s) => s.name === repair.repairs?.script) &&
+      Date.parse(base.at) > Date.parse(at)
+    ) {
+      fixed.add(repair.repairs.script);
+      if (Date.parse(base.at) > Date.parse(key)) key = base.at;
+    }
+    const landed = repairedAt(repair, pr.target);
+    if (repair.repairs && landed && Date.parse(landed) > Date.parse(at))
+      fixed.add(repair.repairs.script);
+  }
+  return failed.every((s) => fixed.has(s.name)) ? key : undefined;
+}
+
 export function preview(
   folder: string,
   saved: RecordOfPull,
   tasks: readonly Task[],
+  reviewing = false,
   task = linked(saved.pr, tasks),
   release = stateOf(folder),
   missing = task && missingEvidence(saved, task, manages(folder, task, saved.pr)),
@@ -66,7 +91,7 @@ export function preview(
   if (
     held ||
     problem ||
-    !review ||
+    (!review && !reviewing) ||
     pr.draft ||
     !pr.main ||
     ((pr.merge !== 'clean' || pr.ci !== 'passed') && !outdated(saved)) ||
@@ -93,24 +118,9 @@ export function preview(
   let focused = false;
   let key = checks?.at ?? made.at;
   if (failed.length && checks) {
-    const fixed = new Set<string>();
-    for (const repair of tasks) {
-      const base = repair.repairs?.base;
-      if (
-        repair.repairs &&
-        base?.passed &&
-        base.commit === pr.base &&
-        failed.some((s) => s.name === repair.repairs?.script) &&
-        Date.parse(base.at) > Date.parse(checks.at)
-      ) {
-        fixed.add(repair.repairs.script);
-        if (Date.parse(base.at) > Date.parse(key)) key = base.at;
-      }
-      const landed = repairedAt(repair, pr.target);
-      if (repair.repairs && landed && Date.parse(landed) > Date.parse(checks.at))
-        fixed.add(repair.repairs.script);
-    }
-    if (!saved.baseChanged && !failed.every((s) => fixed.has(s.name))) {
+    const repaired = repairKey(pr, failed, checks.at, tasks);
+    if (repaired) key = repaired;
+    if (!saved.baseChanged && !repaired) {
       if (
         !missing ||
         saved.sensitive ||
@@ -123,7 +133,15 @@ export function preview(
   }
   const against = checks?.ran && checks.against;
   const stale = against && (against.head !== pr.head || against.base !== pr.base);
-  if (!failed.length && !stale && (!missing || saved.sensitive || made.held?.length)) return;
+  // A new base invalidates the old pass, but cannot lift an independent release hold.
+  const recoverable = missingRegression(task) && made.held?.every(regressionHold);
+  if (
+    !failed.length &&
+    ((!stale && !missing && !recoverable && !reviewing) ||
+      saved.sensitive ||
+      (made.held?.length && !recoverable))
+  )
+    return;
   const required = focused
     ? extra
     : [...steps.map((step) => step.name), ...(checks?.ran ? checks.left : []), ...extra];
@@ -183,7 +201,7 @@ export function entry(
   policy: Policy,
   tasks: readonly Task[],
 ): Entry {
-  const { pr, review, held, problem, attempts } = saved;
+  const { pr, held, problem, attempts } = saved;
   const task = linked(pr, tasks);
   const made = task?.forged;
   const blockers: string[] = [],
@@ -195,9 +213,24 @@ export function entry(
     against || (made?.ok && made.checks?.ran && made.checks.steps.some((s) => !s.ok && s.alone));
   const managed = task && manages(folder, task, pr);
   const needsChecks = task && missingEvidence(saved, task, managed);
-  const retry = task && preview(folder, saved, tasks, task, release, needsChecks);
+  const retry = task && preview(folder, saved, tasks, false, task, release, needsChecks);
+  // Only the mechanical lag flag can clear. A reviewer concern, an overlapping
+  // edit or GitHub requiring a branch update still needs its usual resolution.
+  const independent =
+    rechecked &&
+    against.samePatch &&
+    saved.behindOnly &&
+    !saved.sensitive &&
+    saved.review &&
+    !saved.review.findings.length &&
+    saved.reviewedChecks === made.checks?.at &&
+    pr.merge === 'clean' &&
+    pr.ci === 'passed' &&
+    pr.method === 'merge';
+  const review = independent && saved.review ? { ...saved.review, owner: false } : saved.review;
   const update =
     rechecked &&
+    !independent &&
     outdated(saved) &&
     review &&
     !review.findings.length &&

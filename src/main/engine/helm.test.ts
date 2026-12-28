@@ -497,6 +497,118 @@ describe('discovery for repositories on autopilot', () => {
     step: { name: 'build', ok, secs: 1, out: ok ? null : 'Font unavailable' },
   });
 
+  const queued = (length = 5) =>
+    Array.from({ length }, (_, i) =>
+      ready(i + 1, {
+        forged: change({
+          branch: 'gritship/task-' + (i + 1),
+          pushed: sent,
+          opened: { ok: true, at: ago(0), number: i + 1, routed: commit },
+        }),
+      }),
+    );
+  it('paces routine assignments in both lanes while task PRs pile up, even in full mode', () => {
+    const root = projects();
+    enable(root, { content: true });
+    put(root, 'autonomy', { mode: 'full' });
+    put(root, 'services', { github: true });
+    put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
+    const queue = queued();
+    const routine = [ready(6), ready(7, { kind: 'content' })];
+    putBoard(root, [...queue, ...routine]);
+    expect(known('thing', root, noon)).toMatchObject({
+      forge: { next: null },
+      content: { next: null },
+      discovery: { pullsUntil: ago(-1), code: 0, content: 0 },
+    });
+    expect(known('thing', root, new Date(ago(-1)))).toMatchObject({
+      forge: { next: 6 },
+      content: { next: 7 },
+    });
+    for (const exception of [
+      ready(8, { priority: 'p1' }),
+      ready(8, { repairs: { script: 'test', out: null } }),
+      ready(8, { by: 'you', notes: [{ by: 'helm', text: 'Ready.', at: ago(0) }] }),
+    ]) {
+      putBoard(root, [...queue, ...routine, exception]);
+      expect(known('thing', root, noon).forge.next).toBe(8);
+    }
+    putBoard(root, [...queue.slice(1), ...routine]);
+    expect(known('thing', root, noon).forge.next).toBe(6);
+    putBoard(root, [...queued(35), ready(36)]);
+    expect(known('thing', root, noon).discovery?.pullsUntil).toBe(ago(-6));
+    putBoard(root, [...queue, ...routine]);
+    put(root, 'sentinel-policy', { mode: 'assisted', requirePull: true });
+    expect(known('thing', root, noon).forge.next).toBe(6);
+  });
+
+  it('honors the pull request delay on scheduled rounds and allows an explicit check-in', async () => {
+    const root = projects();
+    enable(root, { radar: false, beacon: false });
+    put(root, 'services', { github: true });
+    put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
+    putBoard(root, [...queued(), ready(6)]);
+    const forge = smith(root);
+    const sentinel = vi.fn(async () => {});
+    const io = { root, now, models: both, forge: forge.start, sentinel };
+    await round('thing', io, false);
+    expect(sentinel).toHaveBeenCalledOnce();
+    expect(forge.got).toEqual([]);
+    await round('thing', io, true);
+    expect(forge.got).toEqual([6]);
+  });
+
+  it('verifies an external repair after the base moves without resuming unanswered work', async () => {
+    const root = projects();
+    enable(root, { radar: false, beacon: false, starts: [start] });
+    const question = { by: 'helm' as const, text: 'Which font?', asks: true as const, at: ago(1) };
+    const forge = smith(root);
+    const checkBase = vi.fn(async () => base(true));
+    const io = { root, now, models: both, checkBase, forge: forge.start };
+    const last = {
+      ...stuck,
+      notes: [question],
+      repairs: { ...stuck.repairs!, base: { commit: 'b'.repeat(40), at: ago(1), passed: false } },
+    };
+    putBoard(root, [broken(1), broken(2), last]);
+    put(root, 'sentinel', {
+      repo: 'https://github.com/owner/thing',
+      at: ago(0),
+      error: null,
+      history: [],
+      pulls: [
+        {
+          context: 'a'.repeat(64),
+          held: false,
+          attempts: 0,
+          pr: {
+            number: 1,
+            head: 'c'.repeat(40),
+            base: commit,
+            branch: 'gritship/task-1',
+            target: 'main',
+            main: true,
+            title: 'A change',
+            author: 'dev',
+            files: 1,
+            additions: 1,
+            deletions: 0,
+            draft: false,
+            fork: false,
+            approval: 'none',
+            ci: 'passed',
+            merge: 'clean',
+            method: 'merge',
+          },
+        },
+      ],
+    });
+    await round('thing', io, false);
+    expect(checkBase).toHaveBeenCalledOnce();
+    expect(forge.got).toEqual([]);
+    expect(boardOf('thing', root).tasks[2]?.closed?.as).toBe('done');
+  });
+
   it('keeps independent work moving when a repair is blocked or waiting on a PR', () => {
     const root = projects();
     enable(root, { content: true });

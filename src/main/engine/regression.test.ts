@@ -32,6 +32,12 @@ it('requires a clean baseline and a matching assertion failure', () => {
     reproduced({ ...checks, steps: [{ ...test, ok: false, out }] }, file);
   const fail = 'FAIL ' + file + '\nAssertionError: wrong value';
   expect(red(fail)).toBe(true);
+  const isolated = (out: string, assertion = file) =>
+    reproduced({ ...checks, steps: [{ ...test, ok: false, out, assertion }] }, file);
+  expect(isolated('ERR_ASSERTION')).toBe(true);
+  expect(isolated('ERR_ASSERTION', 'src/gritship-regression-2.test.ts')).toBe(false);
+  expect(isolated('The suite was stopped')).toBe(false);
+  expect(isolated('SyntaxError')).toBe(false);
   for (const msg of [
     'FAIL other.test.ts\nAssertionError',
     'FAIL ' + file + '\nSyntaxError',

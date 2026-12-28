@@ -116,6 +116,187 @@ function project(mode: Mode = 'assisted') {
 }
 
 describe('Sentinel', () => {
+  function queue(size: number) {
+    const p = project('autonomous');
+    const pulls = Array.from({ length: size }, (_, i) => ({
+      ...pr,
+      number: i + 1,
+      branch: 'gritship/task-' + (i + 1),
+      head: String(i + 1).repeat(40),
+    }));
+    const tasks = pulls.map((row) => ({
+      ...task,
+      id: row.number,
+      key: 'link-' + row.number,
+      forged: {
+        ...(task.forged?.ok ? task.forged : undefined),
+        branch: row.branch,
+        pushed: { ok: true, at, commit: row.head, base: 'main' },
+        opened: { ok: true, at, number: row.number, routed: row.head },
+      },
+    }));
+    p.put('board', { tasks });
+    p.remote.list.mockImplementation(async () => [...pulls]);
+    p.remote.view.mockImplementation(async (n?: number) => pulls.find((v) => v.number === n)!);
+    return { ...p, tasks, pulls };
+  }
+
+  it('uses a fresh list, review, live check and final head check for each of up to three merges', async () => {
+    const { auto, pulls, io, remote, root } = queue(4);
+    remote.merge.mockImplementation(async () => {
+      const next = pulls.shift()!.head;
+      for (const other of pulls) other.base = next;
+      return next;
+    });
+    const result = await auto();
+    expect(result.error).toBeNull();
+    expect(remote.merge).toHaveBeenCalledTimes(3);
+    expect(io.look).toHaveBeenCalledTimes(3);
+    expect(remote.view.mock.calls).toEqual([[1], [2], [3]]);
+    expect(io.review.mock.calls.map(([, row]) => [row.number, row.base])).toEqual([
+      [1, base],
+      [2, '1'.repeat(40)],
+      [3, '2'.repeat(40)],
+    ]);
+    expect(board('demo', root).tasks.map((x) => x.closed?.as)).toEqual([
+      'done',
+      'done',
+      'done',
+      undefined,
+    ]);
+  });
+
+  it.each(['stale list', 'unrelated push', 'pause', 'pending CI'])(
+    'stops unattended merges on %s after a successful merge',
+    async (why) => {
+      const { auto, pulls, io, remote, set } = queue(2);
+      remote.merge.mockImplementationOnce(async () => {
+        if (why !== 'stale list') pulls.shift();
+        if (why === 'pause') set('review');
+        if (why === 'unrelated push') pulls[0]!.base = 'f'.repeat(40);
+        if (why === 'pending CI') Object.assign(pulls[0]!, { base: merged, ci: 'pending' });
+        return merged;
+      });
+      await auto();
+      expect(remote.merge).toHaveBeenCalledTimes(1);
+      expect(io.repair).not.toHaveBeenCalled();
+    },
+  );
+
+  it('tests and reviews the identical patch on the new base before continuing past GitHub lag', async () => {
+    const { io, remote, pulls } = queue(3);
+    const recheck = vi.fn<typeof checkPull>().mockResolvedValue({
+      ran: true,
+      at,
+      steps: [{ name: 'test', ok: true, secs: 1, out: null }],
+      left: [],
+      samePatch: true,
+    });
+    const lag = { patch: 'lag', owner: true, behindOnly: true as const };
+    remote.diff.mockResolvedValueOnce({ patch: 'first', owner: false }).mockResolvedValue(lag);
+    remote.merge.mockImplementation(async () => {
+      const commit = pulls.shift()!.head;
+      for (const row of pulls) row.base = commit;
+      return commit;
+    });
+    const result = await refresh('demo', { ...io, automatic: () => true, recheck });
+    expect(result.error).toBeNull();
+    expect(recheck.mock.calls.map((c) => [c[2], c[3]])).toEqual([
+      ['2'.repeat(40), '1'.repeat(40)],
+      ['3'.repeat(40), '2'.repeat(40)],
+    ]);
+    expect(io.review.mock.calls[1]?.[3]?.forged).toMatchObject({
+      checks: { against: { head: '2'.repeat(40), base: '1'.repeat(40) } },
+    });
+    expect(io.review).toHaveBeenCalledTimes(3);
+    expect(remote.merge).toHaveBeenCalledTimes(3);
+    expect(io.repair).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'different patch',
+    'failed checks',
+    'uncertain',
+    'requires update',
+    'sensitive',
+    'changed base',
+  ])('keeps a lagging PR out of an unattended merge for %s', async (why) => {
+    const { io, remote, pulls } = queue(1);
+    remote.diff.mockResolvedValue({
+      patch: 'lag',
+      owner: true,
+      ...(why !== 'sensitive' && { behindOnly: true as const }),
+    });
+    if (why === 'requires update') {
+      pulls[0]!.merge = 'behind';
+    }
+    if (why === 'uncertain') io.review.mockResolvedValue({ ...good, owner: true });
+    const recheck = vi.fn<typeof checkPull>().mockImplementation(async () => {
+      if (why === 'changed base') remote.view.mockResolvedValue({ ...pulls[0]!, base: merged });
+      return {
+        ran: true,
+        at,
+        steps: [{ name: 'test', ok: why !== 'failed checks', secs: 1, out: null }],
+        left: [],
+        ...(why !== 'different patch' && { samePatch: true as const }),
+      };
+    });
+    await refresh('demo', { ...io, automatic: () => true, recheck });
+    expect(remote.merge).not.toHaveBeenCalled();
+    if (why === 'sensitive') expect(recheck).not.toHaveBeenCalled();
+    if (why === 'different patch') expect(io.repair).toHaveBeenCalledOnce();
+  });
+
+  it('uses the first review on a clean release ahead of stale checks with independent holds', async () => {
+    const { auto, remote, put, tasks } = queue(4);
+    for (const item of tasks.slice(0, 3)) {
+      Object.assign(item.forged, {
+        checks: {
+          ...item.forged.checks,
+          against: { head: item.forged.pushed.commit, base: merged },
+        },
+        held: [{ stops: 'release', said: 'Requires owner inspection.' }],
+      });
+    }
+    put('board', { tasks });
+    await auto();
+    expect(remote.diff).toHaveBeenNthCalledWith(1, expect.objectContaining({ number: 4 }));
+    expect(remote.merge).toHaveBeenCalledOnce();
+  });
+
+  it('does not spend automatic previews on stale checks that leave a separate hold untouched', async () => {
+    const { io, put } = project('autonomous');
+    if (!task.forged?.ok) throw new Error();
+    const checks = { ...task.forged.checks, against: { head, base: merged } };
+    put('board', {
+      tasks: [
+        {
+          ...task,
+          forged: {
+            ...task.forged,
+            checks,
+            held: [{ stops: 'release', said: 'Review configuration.' }],
+          },
+        },
+      ],
+    });
+    const recheck = vi.fn<typeof checkPull>();
+    await refresh('demo', { ...io, automatic: () => true, recheck });
+    expect(recheck).not.toHaveBeenCalled();
+    expect(io.remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('moves unchanged PRs awaiting owner review behind unreviewed work after a base change', async () => {
+    const { auto, pulls, io, remote } = queue(4);
+    io.review.mockResolvedValue({ ...good, owner: true });
+    remote.diff.mockResolvedValue({ patch: 'sensitive', owner: true });
+    await auto();
+    for (const row of pulls) row.base = merged;
+    await auto();
+    expect(io.review.mock.calls[3]?.[1].number).toBe(4);
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
   it('preserves uncertain criterion evidence for the owner and refuses automatic merging', async () => {
     const { auto, get, io, remote } = project('autonomous');
     const criteria = [
@@ -545,6 +726,92 @@ describe('Sentinel', () => {
         tick: () => refresh('demo', { ...p.io, recheck, automatic: () => true }),
       };
     }
+    it.each(['proven', 'inconclusive', 'wrong file', 'no reported pass'])(
+      'handles %s regression evidence on a merge preview',
+      async (result) => {
+        const { tick, put, remote, root, recheck, io } = setup();
+        const file = 'test/gritship-regression-1.test.ts';
+        const hold = {
+          stops: 'release',
+          said: 'The fix needs one new regression test with a passing result from the test reporter.',
+        };
+        put('board', {
+          tasks: [
+            {
+              ...existing,
+              kind: 'code',
+              defect: true,
+              forged: {
+                ...existing.forged,
+                files: [{ path: file, added: 2, removed: 0 }],
+                held: [hold],
+              },
+            },
+          ],
+        });
+        const regression = {
+          file: result === 'wrong file' ? 'gritship-regression-2.test.ts' : file,
+          blob: 'a'.repeat(40),
+        };
+        const report = {
+          ...passed,
+          steps: [
+            { ...passed.steps[0]!, regressions: result === 'no reported pass' ? [] : [file] },
+          ],
+          ...(result !== 'inconclusive' && { regression }),
+        };
+        recheck.mockResolvedValue(report);
+        await tick();
+        expect(recheck).toHaveBeenCalledOnce();
+        expect(remote.merge).not.toHaveBeenCalled();
+        await tick();
+        const change = board('demo', root).tasks[0]?.forged;
+        if (result === 'proven') {
+          expect(change).toMatchObject({ regression });
+          expect(io.review.mock.calls.at(-1)?.[3]?.forged).toMatchObject({ regression });
+          expect(remote.merge).toHaveBeenCalledOnce();
+        } else {
+          expect(change).toMatchObject({ held: [hold] });
+          expect(remote.merge).not.toHaveBeenCalled();
+          expect(recheck).toHaveBeenCalledOnce();
+        }
+      },
+    );
+
+    it('recovers a missing regression proof even when a previous preview passed on this base', async () => {
+      const { tick, put, remote, recheck } = setup();
+      const file = 'test/gritship-regression-1.test.ts';
+      const hold = {
+        stops: 'release',
+        said: 'The new test did not demonstrate an isolated assertion failure on the original code.',
+      };
+      put('board', {
+        tasks: [
+          {
+            ...existing,
+            kind: 'code',
+            defect: true,
+            forged: {
+              ...existing.forged,
+              checks: { ...passed, at, against: { head, base } },
+              files: [{ path: file, added: 2, removed: 0 }],
+              held: [hold],
+            },
+          },
+        ],
+      });
+      recheck.mockResolvedValue({
+        ...passed,
+        steps: [{ ...passed.steps[0]!, regressions: [file] }],
+        regression: { file, blob: 'a'.repeat(40) },
+      });
+      await tick();
+      expect(recheck).toHaveBeenCalledOnce();
+      expect(remote.merge).not.toHaveBeenCalled();
+      await tick();
+      expect(remote.merge).toHaveBeenCalledOnce();
+    });
+
     it('adopts a recorded worker PR only after a fresh preview and a new review', async () => {
       const { tick, remote, io, recheck, run } = setup();
       io.review.mockResolvedValueOnce({ ...good, owner: true, summary: 'Missing checks.' });

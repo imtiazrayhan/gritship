@@ -596,6 +596,98 @@ describe('work', () => {
     expect(fs.existsSync(at.folder(1))).toBe(true);
   });
 
+  it('makes approved resources available to checks for Forge without granting a shell or web tools', async () => {
+    const at = projects();
+    const resources = [{ id: 'jetbrains-mono', directory: 'apps/web/app/fonts' }];
+    const ai = acts({ edit: fixLink, value: said({ resources }) }, { value: fine });
+    const font = 'apps/web/app/fonts/font.woff2';
+    const license = 'apps/web/app/fonts/font-LICENSE.txt';
+    const bytes = Buffer.from('wOF2\0\x01\0\0');
+    const run = checks(passed, (dir) => {
+      expect(fs.readFileSync(path.join(dir, font))).toEqual(bytes);
+    });
+    const supply = vi.fn(async (_folder: string, dir: string) => {
+      fs.mkdirSync(path.join(dir, 'apps/web/app/fonts'), { recursive: true });
+      fs.writeFileSync(path.join(dir, font), bytes);
+      fs.writeFileSync(path.join(dir, license), 'A license');
+      return { ids: ['jetbrains-mono'], files: [font, license] };
+    });
+    await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: ai.ask,
+      check: run.check,
+      supply,
+    });
+    expect(ai.jobs[0]?.prompt).toContain('jetbrains-mono');
+    expect(ai.jobs[0]?.schema.properties?.resources).toBeDefined();
+    expect(ai.jobs[0]?.tools).toEqual(['Read', 'Glob', 'Grep', 'Edit', 'Write']);
+    expect(supply).toHaveBeenCalledOnce();
+    expect(run.copies[0]).toContain(license);
+    expect(at.task(1)?.forged).toMatchObject({
+      checks: passed,
+      held: expect.arrayContaining([{ stops: 'release', said: expect.stringContaining(font) }]),
+    });
+    expect(at.task(1)?.notes?.some((n) => n.text.includes('jetbrains-mono'))).toBe(true);
+  });
+  it('rejects an npm request when the agent changed the tracked manifest', async () => {
+    const at = projects();
+    fs.writeFileSync(path.join(at.from, 'package.json'), '{}');
+    fs.writeFileSync(path.join(at.from, 'package-lock.json'), '{}');
+    gitIn(at.from, 'add', '-A');
+    gitIn(at.from, 'commit', '--quiet', '-m', 'npm files');
+    const resources = [{ id: 'npm:sample@1.2.3', directory: '' }];
+    const ai = tools(add('package.json'), said({ resources }));
+    const supply = vi.fn<Io['supply']>();
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, supply });
+    expect(supply).not.toHaveBeenCalled();
+    expect(at.task(1)?.notes?.at(-1)?.text).toContain('tracked npm files');
+  });
+  it('stops a refused request before checks and reports the problem on the task', async () => {
+    const at = projects();
+    const ai = tools(
+      fixLink,
+      said({ resources: [{ id: 'https://bad.example/x', directory: 'public' }] }),
+    );
+    const run = checks();
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
+    expect(run.copies).toEqual([]);
+    expect(at.task(1)?.forged).toMatchObject({ ok: false, why: 'blocked' });
+    expect(at.task(1)?.notes?.at(-1)?.text).toContain('resource');
+    expect(fs.existsSync(at.folder(1))).toBe(false);
+  });
+  it('keeps download requests out of outside tasks and ignores requests on a blocked answer', async () => {
+    const at = projects([old(1, { outside: { able: true }, auto: false }), old(2)]);
+    const resources = [{ id: 'jetbrains-mono', directory: 'fonts' }];
+    const ai = acts(
+      { value: said({ resources }) },
+      { value: said({ resources, blocked: 'Need a decision.' }) },
+    );
+    const supply = vi.fn<Io['supply']>();
+    for (const id of [1, 2])
+      await work('thing', id, { root: at.root, ask: ai.ask, supply, models });
+    expect(ai.jobs[0]?.schema.properties?.resources).toBeUndefined();
+    expect(ai.jobs[0]?.prompt).not.toContain('jetbrains-mono');
+    expect(supply).not.toHaveBeenCalled();
+  });
+  it('does not continue if git would omit the license from the checked change', async () => {
+    const at = projects();
+    const ai = tools(fixLink, said({ resources: [{ id: 'jetbrains-mono', directory: 'fonts' }] }));
+    const run = checks();
+    await work('thing', 1, {
+      root: at.root,
+      models,
+      ask: ai.ask,
+      check: run.check,
+      supply: async (_folder, dir) => {
+        fs.writeFileSync(path.join(dir, '.gitignore'), 'license.txt\n');
+        fs.writeFileSync(path.join(dir, 'license.txt'), 'copyright');
+        return { ids: ['jetbrains-mono'], files: ['license.txt'] };
+      },
+    });
+    expect(run.copies).toHaveLength(0);
+    expect(at.task(1)?.notes?.at(-1)?.text).toContain('licenses');
+  });
   it('takes the change away when its task left the board while the checks ran', async () => {
     const at = projects();
     const run = checks(passed, at.strike);
@@ -1907,6 +1999,7 @@ describe('a check that fails without the change too', () => {
       `<data name="check that fails">\nScript: test\nWhat it printed on the repo as it is:\n${electron}\n</data>`,
     );
     expect(ai.jobs[0]?.prompt).toContain('no package ran its install script');
+    expect(ai.jobs[0]?.prompt).toContain('an existing local asset');
     expect(ai.jobs[0]?.prompt).toContain('Do not make the script pass by having it check less');
     expect(ai.jobs[1]?.prompt).toContain('This task is to make this script pass');
     expect(ai.jobs[1]?.prompt).not.toContain('for a reason that your change did not cause');
@@ -4353,6 +4446,37 @@ describe('the push', () => {
       expect(at.task(1)?.forged).not.toHaveProperty('opened.routed');
     });
 
+    it('supplies resources only in the isolated Sentinel correction until the correction succeeds', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      route(at);
+      await releasing(at, live(true));
+      const resources = [{ id: 'jetbrains-mono', directory: 'fonts' }];
+      const ai = acts({ edit: mend, value: said({ resources, left: [] }) }, { value: fine });
+      const run = checks();
+      const supply = vi.fn<Io['supply']>(async (_folder, dir) => {
+        fs.writeFileSync(path.join(dir, 'notice.txt'), 'license');
+        return { ids: ['jetbrains-mono'], files: ['notice.txt'] };
+      });
+      await repairPull(
+        'thing',
+        1,
+        { head: there(at)!, found: ['Use the local file.'], allowed: () => true },
+        {
+          root: at.root,
+          ...roomy,
+          models: readers,
+          check: run.check,
+          ask: ai.ask,
+          open: gh().open,
+          supply,
+        },
+      );
+      expect(supply.mock.calls[0]?.[1]).toBe(ai.jobs[0]?.cwd);
+      expect(supply.mock.calls[0]?.[1]).not.toBe(at.folder(1));
+      expect(run.copies[0]).toContain('notice.txt');
+    });
     it('rechecks and reopens only the reviewed branch after a Sentinel correction', async () => {
       const at = projects();
       signed();
@@ -4449,10 +4573,85 @@ describe('the push', () => {
       expect(readme).toContain('/docs');
       expect(there(at)).toBe(head);
       expect(tip(at)).toBe(base);
+      const compare = () =>
+        checkPull(
+          'thing',
+          1,
+          head,
+          tip(at),
+          () => true,
+          { root: at.root, ...roomy, check: checks(passed).check },
+          false,
+          true,
+        );
+      expect(await compare()).toMatchObject({ samePatch: true });
+      // Git can merge a mode change without a conflict, but the resulting file differs.
+      gitIn(at.from, 'update-index', '--chmod=+x', 'README.md');
+      gitIn(at.from, 'commit', '-m', 'Make executable');
+      expect(await compare()).toEqual(passed);
       fs.writeFileSync(path.join(at.from, 'README.md'), 'Conflicting wording');
       gitIn(at.from, 'commit', '-am', 'Conflict');
       expect(await preview(tip(at))).toBeNull();
       expect(run.copies).toHaveLength(1);
+    });
+
+    it('rebuilds missing regression evidence using only the new test from the proposed tree', async () => {
+      const at = projects([old(1, { kind: 'code', defect: true })]);
+      signed();
+      on(at);
+      route(at);
+      const file = 'gritship-regression-1.test.ts';
+      await releasing(at, live(true), waits(), (dir) => {
+        fixLink(dir);
+        fs.writeFileSync(path.join(dir, file), 'the committed test');
+      });
+      const head = there(at)!;
+      expect(at.task(1)?.forged).toMatchObject({
+        held: [{ said: expect.stringContaining('regression test') }],
+      });
+      const blob = gitIn(at.folder(1), 'rev-parse', head + ':' + file);
+      fs.writeFileSync(path.join(at.folder(1), file), 'local edit');
+      theirs(at);
+      const base = tip(at);
+      const seen: string[] = [];
+      const check: Io['check'] = async (fill, asked) => {
+        const dest = temp('gritship-reproduce-');
+        await fill(dest + path.sep);
+        const fixed = fs.readFileSync(path.join(dest, 'README.md'), 'utf8').includes('/docs');
+        const test =
+          fs.existsSync(path.join(dest, file)) && fs.readFileSync(path.join(dest, file), 'utf8');
+        expect(fs.existsSync(path.join(dest, 'theirs.txt'))).toBe(true);
+        seen.push(
+          [fixed ? 'fixed' : 'base', test || 'none', asked?.only?.join(',') ?? 'all'].join(' '),
+        );
+        if (!test) return passed;
+        return {
+          ran: true,
+          at: passed.at,
+          left: [],
+          steps: [
+            {
+              name: 'test',
+              secs: 1,
+              ok: fixed,
+              ...(fixed && { regressions: [file] }),
+              out: fixed ? null : 'FAIL ' + file + ' > wrong link\nAssertionError: expected /docs',
+            },
+          ],
+        };
+      };
+      const evidence = await checkPull('thing', 1, head, base, () => true, {
+        root: at.root,
+        ...roomy,
+        check,
+      });
+      expect(seen).toEqual([
+        'fixed the committed test all',
+        'base none test',
+        'base the committed test test',
+      ]);
+      expect(evidence).toMatchObject({ regression: { file, blob } });
+      expect(fs.readFileSync(path.join(at.folder(1), file), 'utf8')).toBe('local edit');
     });
 
     it('updates only the task branch from the exact repaired base with fresh checks and review', async () => {

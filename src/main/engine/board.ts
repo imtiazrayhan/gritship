@@ -87,7 +87,7 @@ import {
   savedReview,
   type Investigation,
 } from './investigation';
-import { regressionId } from './regression';
+import { missingRegression, passing, regressionHold, regressionId } from './regression';
 import { browserGuidance } from './journey';
 import { managedKey } from '../../shared/outcomes';
 import { research } from './impact';
@@ -573,7 +573,14 @@ export function checksOf(value: unknown): Checks | null {
     if (against !== undefined && (!head || !base)) return null;
     return {
       ran: true,
-      ...(head && base && { against: { head, base } }),
+      ...(head &&
+        base && {
+          against: {
+            head,
+            base,
+            ...(isRecord(against) && against.samePatch === true && { samePatch: true as const }),
+          },
+        }),
       ...(workflow && { workflow }),
       at,
       steps: steps.slice(0, 8),
@@ -2286,7 +2293,7 @@ export function mending(
       why: `GritShip runs the script "${script}" of package.json on each change of Forge. The script fails on the repo as it is, so it says nothing about a change. Until it passes, GritShip judges each change without it, and releases none by itself.`,
       evidence:
         'GritShip ran the script on a copy of the repo without any change, shut in as every check is, and it failed. What it printed is on this task.',
-      todo: 'Find out why the script fails on the repo as it is, and repair that in the repo. When it fails only because of what a check of GritShip cannot do, change nothing and say what the script needs.',
+      todo: 'Find out why the script fails on the repo as it is, and repair that in the repo. Make the build work offline where possible. Preserve production behavior and every check. Identify any missing resource you cannot supply.',
       done: `The script "${script}" passes when GritShip runs the checks.`,
       added: now(),
       by,
@@ -2356,6 +2363,7 @@ export function rechecked(
   checks: Extract<Checks, { ran: true }>,
   hold: string,
   root = projectsRoot,
+  proof?: { file: string; blob: string },
 ): Changed {
   return change(name, root, (tasks) =>
     one(tasks, id, (task) => {
@@ -2371,8 +2379,19 @@ export function rechecked(
         made.opened.end
       )
         return not('gone');
-      const held = (made.held ?? []).filter((h) => h.stops !== 'release' || h.said !== hold);
-      return { ...task, forged: { ...made, checks, held } };
+      const regression =
+        proof &&
+        missingRegression(task) &&
+        commitName(proof.blob) &&
+        regressionId(proof.file) === task.id &&
+        made.files.some((f) => f.path === proof.file) &&
+        passing(checks)?.regressions?.includes(proof.file)
+          ? proof
+          : undefined;
+      const held = (made.held ?? []).filter(
+        (h) => !(regression && regressionHold(h)) && (h.stops !== 'release' || h.said !== hold),
+      );
+      return { ...task, forged: { ...made, checks, held, ...(regression && { regression }) } };
     }),
   );
 }
