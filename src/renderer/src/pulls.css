@@ -1,0 +1,60 @@
+.pull-nav,
+.pull-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pull-nav {
+  padding: 14px 20px;
+  flex-wrap: wrap;
+}
+.pull-nav [aria-pressed='false'] {
+  background: none;
+  color: var(--muted);
+}
+.pull {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  border-top: 1px solid var(--rule);
+  padding: 18px 20px;
+  overflow-wrap: anywhere;
+}
+.pull-title h3 {
+  font-weight: 600;
+  font-size: 15px;
+}
+.pull-title .badge {
+  flex: none;
+}
+.pull-link {
+  font: inherit;
+  color: var(--link);
+  background: none;
+  border: 0;
+  padding: 0;
+  margin-right: 4px;
+  font-weight: 600;
+}
+.pull-link:hover {
+  text-decoration: underline;
+}
+.pull-review {
+  padding: 12px 14px;
+  background: var(--over);
+  border-radius: 8px;
+}
+.pull-review ol {
+  padding-left: 20px;
+  margin: 8px 0 0;
+}
+.pull-review li + li {
+  margin-top: 6px;
+}
+.pull-checks {
+  font-size: 13px;
+}
+.pull .row {
+  margin-top: 4px;
+}

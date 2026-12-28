@@ -1,6 +1,9 @@
 // The requests go to a web server on this Mac. That is no address of the internet, so it stands
 // in for the machines that a site must not lead the app to.
 import http from 'node:http';
+import https from 'node:https';
+import { EventEmitter } from 'node:events';
+import { vi } from 'vitest';
 import net from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ask, connect, Inner, innerName, only, outer, visit } from './outer';
@@ -182,4 +185,40 @@ describe.skipIf(!online)('a request', () => {
 
     await expect(visit(at, { timeout: 100, known: only(at) })).rejects.toThrow();
   });
+});
+
+it('takes a full revision only from the final successful HTTPS response on the original origin', async () => {
+  const hash = 'A'.repeat(40);
+  let replies: [number, string, string?][] = [];
+  const mock = vi.spyOn(https, 'request').mockImplementation(() => {
+    const request = new EventEmitter();
+    return Object.assign(request, {
+      end() {
+        const [statusCode, value, location] = replies.shift()!;
+        request.emit(
+          'response',
+          Object.assign(new EventEmitter(), {
+            statusCode,
+            headers: { 'x-gritship-commit': value, location },
+            destroy: () => {},
+          }),
+        );
+      },
+    }) as unknown as http.ClientRequest;
+  });
+  try {
+    const read = async (...items: typeof replies) => {
+      replies = items;
+      const revision = vi.fn();
+      await visit('https://example.com/', { timeout: 500, revision });
+      return revision.mock.calls;
+    };
+    expect(await read([302, hash, '/live'], [200, hash])).toEqual([[hash.toLowerCase()]]);
+    expect(await read([302, hash, 'https://other.example/'], [200, hash])).toEqual([]);
+    expect(await read([200, 'abc'])).toEqual([]);
+    expect(await read([200, hash + ', ' + hash])).toEqual([]);
+    expect(await read([503, hash])).toEqual([]);
+  } finally {
+    mock.mockRestore();
+  }
 });

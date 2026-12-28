@@ -1,3 +1,4 @@
+import { confirmed } from '../../shared/deployment';
 import { createHash } from 'node:crypto';
 import type { Task } from '../../shared/board';
 import type { Comparison, Observation, SearchFocus, SearchPair, Totals } from '../../shared/pulse';
@@ -216,6 +217,7 @@ function anchor(task: Task) {
   const release = work.released;
   if (release?.ok) {
     if (
+      (release.deployment && !confirmed(release)) ||
       release.test !== 'held' ||
       release.undo ||
       (release.trial &&
@@ -226,7 +228,10 @@ function anchor(task: Task) {
           release.trial.end.steps.some((step) => !step.ok || step.empty)))
     )
       return null;
-    return { kind: 'release' as const, event: pacific(new Date(release.at)) };
+    return {
+      kind: 'release' as const,
+      event: pacific(new Date(release.deployment?.at ?? release.at)),
+    };
   }
   const pull = work.opened;
   return pull?.ok && pull.end?.as === 'merged'
@@ -279,7 +284,16 @@ export async function followSearch(
       if (
         release?.ok
           ? release.undo ||
-            (release.test !== null && !(release.test === 'held' && release.trial?.end === null))
+            (release.test !== null &&
+              !(
+                release.test === 'held' &&
+                (release.trial?.end === null ||
+                  (release.deployment &&
+                    !confirmed(release) &&
+                    !release.trial &&
+                    !release.expectsTrial &&
+                    end < shift(pacific(new Date(release.at)), 2)))
+              ))
           : task.closed || (work?.ok && work.opened?.ok && work.opened.end)
       )
         continue;

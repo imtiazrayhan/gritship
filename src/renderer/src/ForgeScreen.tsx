@@ -151,6 +151,9 @@ export function ForgeScreen({ desk, state }: Screen) {
                 choose={acts.script}
                 settings={to(project.name, { on: 'settings' })}
               />
+              <a className="foot" href={to(project.name, { on: 'pulls' })}>
+                Manage PR routing and reviews with Sentinel
+              </a>
             </Panel>
           )
         }

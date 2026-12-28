@@ -3,6 +3,8 @@
 // nothing else. What it answers is outside text: it is checked, cut to size and kept as tasks.
 // None of it is run. The owner closes tasks, writes under them and adds tasks of their own,
 // and Helm puts on the board what it decided about those.
+import { initiativeOf, maxSteps } from '../../shared/initiative';
+import { workflowOf } from './workflow';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
@@ -76,7 +78,7 @@ import { research } from './impact';
 import { note } from './log';
 import { remember } from './memory';
 import { guidance, plan } from './strategy';
-import { intelligenceShape, revise } from './profile';
+import { intelligenceShape, revise, productContext, suggestBrief } from './profile';
 import { invented } from './places';
 import { find, hostsOf, line, live, load as profileOf, readers, short, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
@@ -178,6 +180,7 @@ const SAVED: Schema = {
   type: 'object',
   properties: {
     ...SAID,
+    initiative: {},
     defect: { type: 'boolean' },
     id: { type: 'integer' },
     added: text,
@@ -530,8 +533,10 @@ export function checksOf(value: unknown): Checks | null {
       });
     }
     if (!steps.length) return null;
+    const workflow = workflowOf(value['workflow']);
     return {
       ran: true,
+      ...(workflow && { workflow }),
       at,
       steps: steps.slice(0, 8),
       left: names(value['left']).slice(0, 8),
@@ -741,6 +746,11 @@ function releasedOf(value: unknown): Released | null {
     const test = value['test'] === 'held' || value['test'] === 'broke' ? value['test'] : null;
     // The page is watched a second time only after a watch that did not end.
     const seen = test === null ? seenOf(value['seen']) : null;
+    const proof = value['deployment'];
+    const deployment =
+      isRecord(proof) && isDate(proof.at) && proof.at >= at
+        ? { at: proof.at, revision: commitName(proof.revision) }
+        : undefined;
     // The script of the owner runs only after a page that held.
     const trial = test === 'held' ? trialOf(value['trial']) : null;
     // Only a release after which one of the two tests failed is undone.
@@ -753,6 +763,8 @@ function releasedOf(value: unknown): Released | null {
       url,
       test,
       ...(seen ? { seen } : {}),
+      ...(deployment && { deployment }),
+      ...(value.expectsTrial === true && { expectsTrial: true as const }),
       ...(trial ? { trial } : {}),
       ...(undo ? { undo } : {}),
     };
@@ -774,9 +786,10 @@ function openedOf(value: unknown): Opened | null {
   if (value['ok'] === true) {
     if (typeof number !== 'number' || !Number.isSafeInteger(number) || number <= 0) return null;
     const end = value['end'];
+    const routed = commitName(value['routed']);
     return isRecord(end) && (end['as'] === 'merged' || end['as'] === 'closed') && isDate(end['at'])
       ? { ok: true, at, number, end: { as: end['as'], at: end['at'] } }
-      : { ok: true, at, number };
+      : { ok: true, at, number, ...(routed ? { routed } : {}) };
   }
   const why = UNOPENED.find((one) => one === value['why']);
   if (value['ok'] !== false || !why) return null;
@@ -887,6 +900,22 @@ function load(folder: string): Saved | null {
   return structuredClone(had.saved);
 }
 
+function initiativeFrom(value: unknown, first: number): Task['initiative'] {
+  if (!isRecord(value) || !Array.isArray(value.steps)) return;
+  const steps = value.steps as unknown[];
+  if (
+    steps.length < 2 ||
+    steps.length > maxSteps ||
+    steps[0] !== first ||
+    !steps.every((n): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0) ||
+    new Set(steps).size !== steps.length
+  )
+    return;
+  const title = redact(line(visible(value.title), 120));
+  const acceptance = redact(lines(visible(value.acceptance), 1200));
+  return title && acceptance ? { title, acceptance, steps } : undefined;
+}
+
 /** The board that the text of a file holds. Null when the text cannot be trusted. */
 function savedOf(raw: string): Saved | null {
   let saved: unknown;
@@ -908,6 +937,11 @@ function savedOf(raw: string): Saved | null {
     if (!isDate(added)) return null;
     if (!isEngine(by) && by !== 'you') return null;
     const task: Task = { id, ...words, added, by };
+    if (one.initiative !== undefined) {
+      const group = initiativeFrom(one.initiative, id);
+      if (!group) return null;
+      task.initiative = group;
+    }
     if (one['agent'] !== undefined) {
       const mark = markOf(one['agent']);
       if (!mark) return null;
@@ -945,6 +979,15 @@ function savedOf(raw: string): Saved | null {
     const did = forgedOf(one['forged']);
     if (did) task.forged = did;
     tasks.push(task);
+  }
+  // Dropping an unreadable link would let a dependent step start by itself.
+  const linked = new Set<number>();
+  const members = new Set(tasks.filter((t) => !t.outside).map((t) => t.id));
+  for (const task of tasks) {
+    for (const id of task.initiative?.steps ?? []) {
+      if (!members.has(id) || linked.has(id)) return null;
+      linked.add(id);
+    }
   }
   // How the last run ended is of no worth without its tasks, so a bad one is only left out.
   return { tasks, last: ranOf(saved['last']) };
@@ -1265,6 +1308,10 @@ export function request(
     !as && !strangers ? browserGuidance(project, folder) : '',
     !as && !strangers && project.repo
       ? 'Set defect to true only for code tasks with concrete evidence of reachable incorrect behavior. Name the input, expected and actual outcomes in evidence. Features, speculative risks and coverage gaps are false. If the repository supports a fresh product reading, include intelligence. Describe value for the user, market segment, documented alternatives and advantage. Give the files and observations in evidence. Use unknown for stage unless the product documents development, launch, growth or maturity. Leave unsupported fields empty. Never infer adoption from marketing claims. Do no outside research.'
+      : '',
+    !as && !strangers && project.repo ? suggestBrief : '',
+    !web && !strangers && project.repo && (!as || as.agent === 'growth')
+      ? productContext(profile)
       : '',
     // The plan is evidence for choosing work. Only the owner writes directions.
     !web && !strangers && (!as || as.agent === 'growth')
@@ -1656,7 +1703,13 @@ export function add(name: unknown, own: unknown, root = projectsRoot): Changed {
 }
 
 /** Changes the fields of a task that the owner edited. */
-export function edit(name: unknown, id: unknown, patch: unknown, root = projectsRoot): Changed {
+export function edit(
+  name: unknown,
+  id: unknown,
+  patch: unknown,
+  root = projectsRoot,
+  working?: (folder: string, id: number) => boolean,
+): Changed {
   if (!isRecord(patch)) return not('failed', 'Nothing to change.');
   if (patch['title'] !== undefined && !line(patch['title'], 120)) return not('empty');
   if (patch['priority'] !== undefined && !PRIORITIES.includes(patch['priority'] as Priority)) {
@@ -1668,6 +1721,30 @@ export function edit(name: unknown, id: unknown, patch: unknown, root = projects
   return change(name, root, (tasks, project) =>
     one(tasks, id, (task) => {
       const next: Task = { ...task };
+      if (patch.initiative !== undefined) {
+        const remove = patch.initiative === null;
+        const group = remove ? task.initiative : initiativeFrom(patch.initiative, task.id);
+        if (!project.repo || !group)
+          return not(
+            'failed',
+            'Choose a name, shared acceptance criteria and two to ten distinct tasks.',
+          );
+        for (const id of group.steps) {
+          const member = tasks.find((t) => t.id === id);
+          if (working?.(path.join(root, project.name), id))
+            return not('failed', 'Wait for work on task #' + id + ' to finish.');
+          if (
+            !remove &&
+            (!member || member.closed || member.forged || member.outside || initiativeOf(tasks, id))
+          )
+            return not(
+              'failed',
+              'Task #' + id + ' must be open, unstarted, unlinked and free of outside input.',
+            );
+        }
+        if (remove) delete next.initiative;
+        else next.initiative = group;
+      }
       if (patch['title'] !== undefined) next.title = line(patch['title'], 120);
       if (patch['priority'] !== undefined) next.priority = patch['priority'] as Priority;
       if (patch['kind'] !== undefined) next.kind = patch['kind'] as TaskKind;

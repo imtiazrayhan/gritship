@@ -4,6 +4,7 @@
 // agent of the owner run as often as the owner chose for it. Helm itself changes only the board.
 // What an AI answers for it is outside text: it is checked, cut to size and kept as words. None of
 // it is run.
+import { prerequisite } from '../../shared/initiative';
 import { allocationFor, allocationOf, type Allocation, monday, type Runs } from './budget';
 import { objective, objectives } from './memory';
 import type { Objective } from '../../shared/strategy';
@@ -73,7 +74,19 @@ import { told } from './direct';
 import { endOf, follow, known as forgeOf, mend, work, workContent } from './forge';
 import { isQuiet, quietOf } from './hours';
 import { onSleep } from './power';
-import { find, known as readingOf, line, live, load as profileOf, readers, short } from './profile';
+import { refresh as reviewPulls } from './sentinel';
+import { policy } from './sentinelPolicy';
+import { stateOf as services } from './services';
+import {
+  productContext,
+  find,
+  known as readingOf,
+  line,
+  live,
+  load as profileOf,
+  readers,
+  short,
+} from './profile';
 import { gitRefusal, list, projectsRoot } from './project';
 import { radar, unchanged } from './radar';
 import { dayOf, known as signalOf, run as runSignal, soughtOf } from './signal';
@@ -475,6 +488,7 @@ export function pick(
     (task) =>
       task.auto &&
       kindOf(task) === kind &&
+      prerequisite(tasks, task.id) === null &&
       !task.closed &&
       untouched(task.forged) &&
       !unheard.includes(task) &&
@@ -519,7 +533,8 @@ function cutOff(
   if (!line || !('did' in line) || line.did !== 'began' || !('task' in line)) return null;
   const task = tasks.find((one) => one.id === line.task);
   const change = task?.forged;
-  if (!task || task.closed || !change?.ok || change.pushed) return null;
+  if (!task || task.closed || !change?.ok || change.pushed || prerequisite(tasks, task.id) !== null)
+    return null;
   const at = Date.parse(change.at);
   const given = starts.some((one) => one.ended && one.task === task.id && Date.parse(one.at) >= at);
   return given || at < Date.parse(line.at) ? null : task;
@@ -995,6 +1010,7 @@ export interface Io {
   agent: (name: string, id: number) => Promise<Agents>;
   /** Asks GitHub what became of the pull requests of a project. */
   pulls: (name: string) => Promise<unknown>;
+  sentinel: (name: string, automatic: (worker?: 'forge' | 'beacon') => boolean) => Promise<unknown>;
   /** Has Forge work on one code task of a project, and returns how that went. */
   forge: (name: string, id: number) => Promise<Forging>;
   /** Has the agent that made the change of a task go on from it, and returns how that ended. */
@@ -1113,6 +1129,7 @@ async function hear(
         ),
         // After the rules, which these words of the owner cannot change.
         guidance(priorities(folder, board.tasks.filter(own), profile, io.now()).strategy),
+        !alone && project.repo ? productContext(profile) : '',
         told(folder, 'helm'),
       ]
         .filter(Boolean)
@@ -1532,6 +1549,29 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
       : null;
   const forge = dispatched?.forge ?? null;
   const content = dispatched?.content ?? null;
+  // The passive status poll never gains write access. Only a scheduled
+  // round can authorize unattended work, subject to the same plan limits.
+  if (!force && project.repo && policy(folder).mode !== 'off' && services(folder).github) {
+    await step('helm', async () => {
+      const allowed = (worker?: 'forge' | 'beacon') => {
+        const current = load(folder);
+        return (
+          current.on &&
+          !rests(current, io.now()) &&
+          !ended() &&
+          (worker === 'forge'
+            ? current.forge
+            : worker === 'beacon'
+              ? current.beacon && !!current.content
+              : true)
+        );
+      };
+      if (!allowed() || (await saves(io, heldTask))) return null;
+      return io
+        .sentinel(name, allowed)
+        .catch((error: unknown) => console.error('sentinel:', reason(error)));
+    });
+  }
   if (!heard && !radar && !beacon && !signal && !agents.length && !forge && !content) return;
   keep(
     folder,
@@ -1682,6 +1722,7 @@ function whole(io: Partial<Io>): Io {
     signal: (project) => runSignal(project, { root }),
     agent: (project, id) => runAgent(project, id, { root }),
     pulls: (project) => follow(project, root),
+    sentinel: (project, automatic) => reviewPulls(project, { root, automatic }),
     forge: (project, id) => work(project, id, { root }),
     mend: (project, id) => mend(project, id, { root }),
     same: (project) => unchanged(project, { root }),

@@ -113,7 +113,10 @@ describe('the screen of Beacon', () => {
     expect(seen(drawn(known))).toContain('Take content tasks from Helm');
     expect(whole(drawn(known))).toContain('pushes its branch to GitHub');
     expect(switches(drawn(lead({ content })))[1]).toEqual([label, true]);
-    expect(seen(drawn({ ...known, release: live }))).toContain('Caution: the release is switched');
+    const warning = seen(drawn({ ...known, release: live }));
+    expect(warning).toContain('Auto-deploy is on.');
+    expect(warning).toContain('Require pull requests sends changes through the PR queue.');
+    expect(warning).toContain('Otherwise a change can go live without your approval');
     // Without its runs Helm gives it nothing, and a website has no such task.
     const none = { ...helm.beacon, on: false };
     expect(switches(drawn(lead({ beacon: none })))).toHaveLength(1);

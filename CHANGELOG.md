@@ -4,6 +4,34 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Added
+
+- Open **Pull requests** to review GitHub PRs with Sentinel, see what blocks a merge, hold a PR, send findings to Forge or Beacon and review the history. Choose Review only, Assisted or Autonomous per project. Sentinel starts off.
+
+- **Require pull requests** routes Forge and Beacon changes through GitHub PRs. With Autonomous mode and auto-deploy enabled, Helm can merge eligible newly routed commits after review and passing checks.
+
+- Link code and content tasks in an initiative with shared acceptance criteria. Each handoff waits for passing checks and a confirmed deployment or merged pull request.
+
+- Forge can replay a browser workflow you save against each static build and hold automatic deployment for review if it cannot pass.
+
+- Save a product brief in project settings. Review suggestions separately and keep approved facts when the project is read again.
+
+- Helm explains the estimates it uses to break ties between tasks in the weekly plan.
+
+- Forge distinguishes page availability from a matching deployment using the live page’s `X-GritShip-Commit` header. It can recover confirmation after a delayed deployment or an interrupted watch.
+
+### Fixed
+
+- A merge on a reused task branch can no longer close the wrong task. GritShip checks the pushed commit, target branch and any known PR number.
+
+- Tasks marked “Needs approval” now offer a visible Review link and an explicit button to approve and start Forge or Beacon. The task explains when approval is unavailable.
+
+- Clear local storage for the isolated browser before each preview or workflow so a previous build cannot affect the next check.
+
+- Helm counts measured visitor-to-signup work and its experiment wins under Acquire, even after renaming the task.
+
+- Automatic PostHog experiments wait for a confirmed deployment. A different reported build no longer runs the live script against the wrong version.
+
 ## 0.7.0 - 2026-12-27
 
 ### Added

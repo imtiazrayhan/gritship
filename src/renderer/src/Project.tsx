@@ -4,6 +4,7 @@ import type { Project as Shared } from '../../shared/project';
 import { ActivityScreen } from './ActivityScreen';
 import { BeaconScreen } from './BeaconScreen';
 import { Boundary } from './Boundary';
+import { PullsScreen } from './PullsScreen';
 import { ChangesScreen } from './ChangesScreen';
 import { ChatScreen } from './ChatScreen';
 import { ChatsScreen } from './ChatsScreen';
@@ -52,6 +53,8 @@ function drawn(place: Place, screen: Screen): ReactNode {
       return <TaskScreen {...screen} id={place.id} />;
     case 'new-task':
       return <NewTaskScreen {...screen} />;
+    case 'pulls':
+      return <PullsScreen key={screen.desk.project.name} {...screen} />;
     case 'changes':
       return <ChangesScreen {...screen} />;
     case 'drafts':
@@ -82,6 +85,8 @@ function called(place: Place, { board, agents, chats }: Facts): string {
     }
     case 'task':
       return board?.tasks.find(({ id }) => id === place.id)?.title ?? `Task ${place.id}`;
+    case 'pulls':
+      return 'Pull requests';
     case 'new-task':
       return 'Add task';
     case 'agent': {

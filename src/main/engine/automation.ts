@@ -1,3 +1,4 @@
+import { confirmed } from '../../shared/deployment';
 import { randomBytes } from 'node:crypto';
 import type { Task } from '../../shared/board';
 import type { Automation, PostHogConfig, Goal, Opportunity } from '../../shared/outcomes';
@@ -34,6 +35,14 @@ function verified(task: Task, flag: string) {
     return false;
   const f = task.forged;
   if (!f?.ok || !f.released?.ok || f.released.test !== 'held' || f.released.undo) return false;
+  const r = f.released;
+  if (
+    !f.pushed?.ok ||
+    f.pushed.commit !== r.commit ||
+    !confirmed(r) ||
+    (r.expectsTrial && !r.trial)
+  )
+    return false;
   const checks = f.checks;
   const trial = f.released.trial;
   const review = f.review?.read ? (f.review.again ?? f.review) : undefined;
@@ -41,6 +50,7 @@ function verified(task: Task, flag: string) {
     review?.read &&
     !review.found.length &&
     checks?.ran &&
+    (!checks.workflow || checks.workflow.status === 'passed') &&
     checks.steps.some((s) => s.name === 'test' && !s.empty) &&
     !checks.marks &&
     !f.held?.length &&

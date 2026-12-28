@@ -16,6 +16,13 @@ import { basename, join } from 'node:path';
 import { crashes, crashLog, STUCK, told, UNSTARTED } from './crash';
 import { look } from './doctor';
 import { latest } from './download';
+import {
+  act as decidePull,
+  configure as setSentinel,
+  known as sentinelOf,
+  pullPage,
+  refresh as checkPulls,
+} from './engine/sentinel';
 import { acting, onActing } from './engine/acting';
 import { known as activityOf } from './engine/activity';
 import {
@@ -51,6 +58,7 @@ import { jobs } from './engine/jobs';
 import {
   clear,
   discard,
+  atWork,
   known as forgeOf,
   mend,
   page,
@@ -60,6 +68,7 @@ import {
   recheck,
   revise,
   rewatch,
+  confirmLate,
   work,
   workContent,
 } from './engine/forge';
@@ -491,6 +500,13 @@ const productOutcomes = outcomes(vault);
 const searchPulse = pulse(vault);
 const startPulse = (name: string) => {
   void jobs.track(searchPulse.refresh(name, undefined, true));
+  void jobs.track(
+    confirmLate(name)
+      .then((changed) => {
+        if (changed) notifyChanged(name);
+      })
+      .catch(() => {}),
+  );
   void jobs.track(productOutcomes.scheduled(name));
   void jobs.track(checks.scheduled(name));
 };
@@ -615,7 +631,7 @@ function start(): void {
   answer('board:reopen', (name, id) => reopen(name, id));
   answer('board:comment', (name, id, words) => comment(name, id, words));
   answer('board:add', (name, own) => addTask(name, own));
-  answer('board:edit', (name, id, patch) => editTask(name, id, patch));
+  answer('board:edit', (name, id, patch) => editTask(name, id, patch, undefined, atWork));
   answer('beacon:known', (name) => beaconOf(name));
   answer('beacon:run', (name) => startBeacon(name));
   answer('beacon:work', (name, id) => workContent(name, id));
@@ -660,6 +676,11 @@ function start(): void {
       freshMenu();
     }
   });
+  answer('sentinel:known', (name) => sentinelOf(name));
+  answer('sentinel:configure', (name, settings) => setSentinel(name, settings));
+  answer('sentinel:refresh', (name) => checkPulls(name));
+  answer('sentinel:act', (name, request) => decidePull(name, request));
+  answer('sentinel:page', (name, id) => open(pullPage(name, id)));
   answer('forge:known', (name) => forgeOf(name));
   answer('forge:work', (name, id) => work(name, id));
   answer('forge:check', (name, id) => recheck(name, id));
@@ -730,7 +751,7 @@ function start(): void {
   // The address from the page is checked where it is read: only a page on the web is asked for.
   answer('release:turn', (name, on, url) => turnRelease(name, on, url));
   // The name from the page is checked there too, because it becomes part of an order to npm.
-  answer('release:script', (name, script) => choose(name, script));
+  answer('release:script', (name, script, workflow) => choose(name, script, undefined, workflow));
   answer('release:url', (name, url) => setUrl(name, url));
   answer('signal:known', (name) => signalOf(name));
   answer('signal:run', (name) => runSignal(name));

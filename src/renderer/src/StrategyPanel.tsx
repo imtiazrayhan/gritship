@@ -163,7 +163,7 @@ export function StrategyPanel({
             ))}
           </ol>
           {strategy.weeks.map((week, index) => {
-            const scheduled = week.tasks.flatMap(({ id, objective, why }) => {
+            const scheduled = week.tasks.flatMap(({ id, objective, why, assessment }) => {
               const task = board.get(id);
               return task
                 ? [
@@ -174,6 +174,7 @@ export function StrategyPanel({
                       <p className="hint">
                         {objective} · {why}
                       </p>
+                      {assessment && <p className="hint">Estimate · {assessment}</p>}
                     </li>,
                   ]
                 : [];

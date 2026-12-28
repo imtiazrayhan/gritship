@@ -161,10 +161,13 @@ describe('the screen of Forge', () => {
     expect(seen(html)).toContain(
       'Each round, Helm picks the most important task Forge can do alone.',
     );
-    expect(seen(html)).toContain('A change that passed every check also goes to the main branch.');
+    expect(seen(html)).toContain(
+      'Eligible changes can reach the main branch automatically. Require pull requests prevents direct releases.',
+    );
     expect(html).toContain('id="live"');
     expect(html).toContain('id="proof"');
     expect(html).toContain('href="#/p/thing/settings"');
+    expect(html).toContain('href="#/p/thing/pulls"');
     expect(filled(html)).toEqual([]);
   });
 

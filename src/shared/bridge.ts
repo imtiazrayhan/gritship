@@ -6,6 +6,7 @@ import type { Beacon } from './beacon';
 import type { Board, Changed, Closed, Own, TaskEdit } from './board';
 import type { Chats, Named, Taken } from './chat';
 import type { Finding } from './doctor';
+import type { Sentinel, Request, Policy } from './sentinel';
 import type { Forge, Forging, Pair, Patch, Preview } from './forge';
 import type { Helm, Quiet } from './helm';
 import type {
@@ -19,7 +20,7 @@ import type {
   Service,
 } from './mail';
 import type { Prefs } from './prefs';
-import type { Known, Read } from './profile';
+import type { ProfileEdit, Known, Read } from './profile';
 import type { Added, Project } from './project';
 import type { Release, Turned } from './release';
 import type { Services, Timed } from './services';
@@ -30,6 +31,13 @@ import type { UsageSummary } from './usage';
 
 /** Everything that the page can ask the app for. */
 export interface Bridge {
+  sentinel: {
+    known(name: string): Promise<Sentinel>;
+    configure(name: string, policy: Policy): Promise<Sentinel>;
+    refresh(name: string): Promise<Sentinel>;
+    act(name: string, request: Request): Promise<Sentinel>;
+    page(name: string, id: number): Promise<boolean>;
+  };
   browserChecks: import('./journey').BrowserActions;
   outcomes: OutcomeActions;
   pulse: {
@@ -70,7 +78,7 @@ export interface Bridge {
      */
     read(name: string, going?: boolean): Promise<Read>;
     /** Saves the user's own words for what the product is and who it is for. */
-    correct(name: string, words: { about: string; audience: string }): Promise<Read>;
+    correct(name: string, words: ProfileEdit): Promise<Read>;
     /** Stops any AI or check subprocess currently running for this project. */
     stop(name: string): Promise<boolean>;
     /** Removes a project folder from GritShip. Never touches the user's repo or own folder. */
@@ -242,7 +250,7 @@ export interface Bridge {
      * Names the script of package.json that tests the live site after a release, or takes it
      * away with an empty name. The switch stays as it is.
      */
-    script(name: string, script: string): Promise<Turned>;
+    script(name: string, script: string, workflow?: string): Promise<Turned>;
     /** Sets or clears the unified Live Website URL for a repo project. */
     url(name: string, url: string): Promise<Turned>;
   };

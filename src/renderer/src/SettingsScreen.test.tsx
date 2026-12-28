@@ -170,7 +170,8 @@ describe('SettingsScreen', () => {
     const reads = part(drawn({ doing: { read: 'read' } }), 'What GritShip understood');
     expect(button(reads, 'Reading…')).toContain('disabled');
     expect(reads).toContain(`<p class="note">${READING}</p>`);
-    expect(reads.match(/<textarea[^>]*disabled/g)).toHaveLength(2);
+    expect(reads.match(/<textarea id="(?:about|audience)"[^>]*disabled/g)).toHaveLength(2);
+    expect(reads.match(/<textarea id="brief-[^"]+"[^>]*disabled/g)).toHaveLength(6);
 
     const saves = part(drawn({ doing: { read: 'save' } }), 'What GritShip understood');
     expect(button(saves, 'Saving…')).toContain('disabled');
@@ -371,4 +372,23 @@ it('keeps optional mail and service forms folded until a connection or setting i
   expect(drawn({ known: { mail: [gmail] } })).toContain(
     '<details class="shut optional-services" open="">',
   );
+});
+
+it('shows editable product facts separately from reading suggestions', () => {
+  const html = drawn({
+    known: {
+      profile: {
+        found: {
+          ...found,
+          brief: { workflow: 'Pick a date' },
+          intelligence: { suggestions: { workflow: 'Book a visit' }, evidence: 'README' },
+        },
+      },
+    },
+  });
+  expect(html).toContain('Product brief');
+  expect(html).toContain('Pick a date');
+  expect(html).toContain('Book a visit');
+  expect(html).toContain('Use suggestion');
+  expect(html).toContain('Business model');
 });

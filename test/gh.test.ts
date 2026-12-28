@@ -1,5 +1,5 @@
 // gh, the command-line tool of GitHub, holds the sign-in of the user, and it can do on GitHub
-// whatever the user can. GritShip has it write one thing, a pull request, and read five things
+// whatever the user can. GritShip can open a pull request, merge a reviewed commit and read information
 // about a repo. These tests read the code of the app's main process and hold it to that. No
 // program is started.
 import fs from 'node:fs';
@@ -29,7 +29,7 @@ const holding = (what: RegExp) =>
   [...code].filter(([, text]) => what.test(text)).map(([file]) => file);
 
 describe('gh', () => {
-  it('is looked for in one place, and started in three', () => {
+  it('is looked for in one place, and started in four', () => {
     expect(code.size).toBeGreaterThan(10);
     // The name of the program as a word of its own, in any kind of quotes or at the end of a path.
     expect(holding(/['"`/]gh['"`]/)).toEqual(['engine/pull.ts']);
@@ -37,20 +37,22 @@ describe('gh', () => {
     // Programs are started through `exec` alone, and this file starts one.
     expect(holding(/node:child_process/)).toEqual(['engine/exec.ts']);
     expect(pull.match(/(?<!\.)\bexec\(/g)).toHaveLength(1);
-    // The other two take what they need to start gh from there, and nobody else does.
+    // The other three take what they need to start gh from there, and nobody else does.
     expect(holding(/\bfind\b[^;]*from '\.(?:\/engine)?\/pull'/).sort()).toEqual([
       'doctor.ts',
       'engine/github.ts',
+      'engine/sentinelGit.ts',
     ]);
     expect(holding(/\bSTART\b/).sort()).toEqual([
       'doctor.ts',
       'engine/github.ts',
       'engine/pull.ts',
+      'engine/sentinelGit.ts',
     ]);
     expect(github.match(/(?<!\.)\bexec\(/g)).toHaveLength(1);
   });
 
-  it('writes one thing, a new pull request', () => {
+  it('creates only a new pull request in pull.ts', () => {
     expect(pull).toMatch(/await exec\(\s*bin,\s*\[\s*'pr',\s*'create',\s*'--repo',/);
     // Each word that gh gets is in that one list. These are the ones with a dash.
     expect(pull.match(/'--?[\w-]*'/g)).toEqual([
@@ -61,6 +63,23 @@ describe('gh', () => {
       "'--body-file'",
       "'-'",
     ]);
+  });
+
+  it('restricts Sentinel to PR queries, immutable comparisons and a synchronous merge pinned to one SHA', () => {
+    const source = code.get('engine/sentinelGit.ts') ?? '';
+    expect(source.match(/(?<!\.)\bexec\(/g)).toHaveLength(1);
+    expect(source).toMatch(/exec\(bin, args, \{ \.\.\.START, last: LONG, input \}\)/);
+    expect(
+      source
+        .match(/await api\(\s*\[[^\]]+\]/g)
+        ?.map((x) => x.replace(/\s+/g, '').replace(/,\]$/, ']')),
+    ).toEqual([
+      "awaitapi(['api','graphql','--input','-']",
+      "awaitapi(['api','--method','GET',`repos/${owner}/${name}/compare/${pr.base}...${pr.head}?per_page=1`]",
+      "awaitapi(['api','--method','PUT',`repos/${owner}/${name}/pulls/${pr.number}/merge`,'-f',`sha=${pr.head}`,'-f',`merge_method=${method}`]",
+    ]);
+    expect(source).not.toMatch(/\bmutation\b|--admin|--auto/);
+    expect(source.match(/\bapi\(/g)).toHaveLength(4);
   });
 
   it('reads five things, by a list of fixed words', () => {
@@ -77,7 +96,7 @@ describe('gh', () => {
         "issues: (repo: string) => [ ...['issue', 'list', '--repo', repo, '--state', 'open', '--limit', String(ISSUES)],",
         "...['--json', 'author,body,createdAt,labels,number,title'], ],",
         "pull: (repo: string, which: string) => [ ...['pr', 'view', which, '--repo', repo],",
-        "...['--json', 'closedAt,headRefName,isCrossRepository,mergedAt,number,state'], ],",
+        "...[ '--json', 'baseRefName,closedAt,headRefName,headRefOid,isCrossRepository,mergedAt,number,state', ], ],",
         "deployments: (repo: string, commit: string) => [ ...['api', '--method', 'GET'],",
         '`repos/${repo}/deployments?sha=${commit}&per_page=10`, ],',
         "states: (repo: string, id: number) => [ ...['api', '--method', 'GET'],",

@@ -1,5 +1,6 @@
 // What the page counts and picks out of what the app said. Nothing here is a sentence, and nothing
 // asks the app, so all of it can be tested without a window. The days are those of this Mac.
+import { confirmed } from '../../shared/deployment';
 import type { Ended, Entry, Ranged, Searched } from '../../shared/activity';
 import type { Agents } from '../../shared/agents';
 import type { Checks, Forged, Released, Task } from '../../shared/board';
@@ -9,7 +10,7 @@ import type { Release } from '../../shared/release';
 import type { Draft } from '../../shared/signal';
 import type { Facts } from './desk';
 import type { Tone } from './Parts';
-import { ordered } from './planning';
+import { needsApproval, ordered } from './planning';
 import { whoIs, type Who } from './route';
 import { wait } from './steering';
 
@@ -46,10 +47,8 @@ export function standing(
     return { kind: 'question', text: 'Question for you', tone: 'blue' };
   }
   const did = task.forged;
-  // After a try for which no AI was there, a task stands where it stood before that try.
-  if (!did || (!did.ok && did.why === 'later' && task.outside?.able)) {
-    // Proposals (such as Beacon pages or tasks from GitHub issues / Gmail) wait for the user's click.
-    if (task.outside?.able) return { kind: 'approval', text: 'Needs approval', tone: 'blue' };
+  if (needsApproval(task)) return { kind: 'approval', text: 'Needs approval', tone: 'blue' };
+  if (!did) {
     // High-priority findings that Forge or Beacon cannot fix alone also need the user's attention.
     if (task.priority === 'p1' && task.auto === false && task.by !== 'you') {
       return { kind: 'owner', text: 'Needs you', tone: 'blue' };
@@ -71,6 +70,14 @@ export function standing(
     return { kind: 'change', text: 'Pull request closed', tone: 'blue' };
   }
   if (!did.released?.ok) return { kind: 'change', text: 'Change to review', tone: 'blue' };
+  const out = did.released;
+  if (
+    !broke(out) &&
+    ((out.test === 'held' &&
+      ((out.deployment?.revision && !confirmed(out)) || (out.expectsTrial && !out.trial?.end))) ||
+      (out.test === null && out.expectsTrial && out.seen))
+  )
+    return { kind: 'release', text: 'Check deployment', tone: 'amber' };
   return broke(did.released) ? { kind: 'release', text: 'Release failed', tone: 'amber' } : null;
 }
 
@@ -271,6 +278,8 @@ function pulled({ pushed, opened, released }: ChangedTask['forged']): Stands {
 function shipped(released: Released | undefined, on: boolean): Stands {
   if (!released) return on ? YET : { text: 'Off', state: 'open' };
   if (!released.ok) return { text: 'Not released', state: 'bad' };
+  if (!broke(released) && released.deployment && !confirmed(released))
+    return { text: released.deployment.revision ? 'Different build' : 'Unconfirmed', state: 'bad' };
   if (!broke(released)) return { text: 'Released', state: 'done' };
   return { text: released.undo?.ok ? 'Undone' : 'Failed', state: 'bad' };
 }

@@ -13,7 +13,7 @@ import type { Chats, Named } from '../../shared/chat';
 import type { Forge, Pair, Patch, Preview } from '../../shared/forge';
 import type { Helm, Quiet } from '../../shared/helm';
 import type { Connection, Form, Mailbox, Opened, Service } from '../../shared/mail';
-import type { Profile, Read } from '../../shared/profile';
+import type { ProfileEdit, Profile, Read } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import type { Release } from '../../shared/release';
 import type { Services } from '../../shared/services';
@@ -190,7 +190,7 @@ export interface State {
 /** What the user can have done. A promise of a boolean is true when it was done, so that a form knows when to empty. */
 export interface Acts {
   read(): void;
-  correct(words: { about: string; audience: string }): void;
+  correct(words: ProfileEdit): void;
   radar(): void;
   beacon(): void;
   signal(): void;
@@ -228,7 +228,7 @@ export interface Acts {
   reveal(id: number): void;
   openFolder(id: number): void;
   release(on: boolean, url: string): void;
-  script(name: string): void;
+  script(name: string, workflow?: string): void;
   /** Updates the single Live Website URL shared by Page Speed and Auto-deploy. */
   setLiveUrl(url: string): Promise<{ ok: true } | { ok: false; text: string }>;
   serve(what: Source, on: boolean): void;
@@ -861,9 +861,9 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         take({ release: did.release });
         if (!did.ok) say('release', unturned(did.why));
       }),
-    script: (script) =>
+    script: (script, workflow) =>
       void act(['script', true], ['script', text], async () => {
-        const did = await app.release.script(name, script);
+        const did = await app.release.script(name, script, workflow);
         take({ release: did.release });
         if (!did.ok) say('script', unturned(did.why));
       }),

@@ -22,7 +22,7 @@ const strategy: Strategy = {
       end: '2026-12-24',
       aim: 'Keep drafts',
       tasks: [
-        { id: 8, objective: 'Retain', why: 'Resume work' },
+        { id: 8, objective: 'Retain', why: 'Resume work', assessment: '1 file cited' },
         { id: 99, objective: 'Build', why: 'Missing item' },
       ],
     },
@@ -78,6 +78,7 @@ it('links only current weekly tasks and keeps historical lessons as text', () =>
   expect(html.split(href)).toHaveLength(2);
   expect(html).toContain(`href="${href}">#8 The title of 8</a>`);
   expect(html).toContain('Retain · Resume work');
+  expect(html).toContain('1 file cited');
   expect(html).not.toContain('Missing item');
   expect(html).toContain('2026-12-17</time> · Build · failed · #8');
   expect(html).toContain('&lt;b&gt;Offline&lt;/b&gt;');

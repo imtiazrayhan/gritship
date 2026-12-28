@@ -28,7 +28,7 @@ export interface Strategy {
   weeks: {
     start: string;
     end: string;
-    tasks: { id: number; objective: Objective; why: string }[];
+    tasks: { id: number; objective: Objective; why: string; assessment?: string }[];
     aim: string;
   }[];
   lessons: Lesson[];

@@ -77,7 +77,13 @@ export function ChangesScreen({ desk, state }: Screen) {
 
   return (
     <>
-      <Head title="Changes" sub="What Forge and Beacon changed, and how far each change got." />
+      <Head title="Changes" sub="What Forge and Beacon changed, and how far each change got.">
+        {project.repo && (
+          <a className="button" href={to(project.name, { on: 'pulls' })}>
+            Pull requests
+          </a>
+        )}
+      </Head>
       <Said line={faults(state, ['radar', 'log'])} />
       {board && project.repo && (
         <Stats

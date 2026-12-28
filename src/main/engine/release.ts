@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { LiveIssue, Project } from '../../shared/project';
 import type { Release, Turned, Unturned } from '../../shared/release';
+import { parseWorkflow } from '../../shared/workflow';
 import { isRecord } from './ask';
 import { write } from './atomic';
 import { halted } from './exec';
@@ -57,8 +58,22 @@ export function stateOf(folder: string): Release {
   const to = target(saved['url']);
   const url = to.kind === 'site' ? to.url : null;
   const script = scriptName(saved['script']);
+  // A damaged requirement must keep a release on hold until the owner replaces it.
+  const workflow = Object.hasOwn(saved, 'workflow')
+    ? {
+        workflow:
+          typeof saved.workflow === 'string' && parseWorkflow(saved.workflow)
+            ? saved.workflow
+            : 'Invalid workflow',
+      }
+    : {};
   // On without a page: a release could not be tested, so nothing is released.
-  return { on: saved['on'] === true && url !== null, url, ...(script ? { script } : {}) };
+  return {
+    on: saved['on'] === true && url !== null,
+    url,
+    ...workflow,
+    ...(script ? { script } : {}),
+  };
 }
 
 /**
@@ -102,9 +117,10 @@ export async function fine(
   url: string,
   timeout = 15_000,
   known?: Asking['known'],
+  revision?: Asking['revision'],
 ): Promise<boolean> {
   try {
-    const status = await visit(url, { timeout, known: known ?? only(url) });
+    const status = await visit(url, { timeout, known: known ?? only(url), revision });
     return status >= 200 && status < 300;
   } catch {
     return false;
@@ -269,7 +285,12 @@ export async function turn(
  * the name is empty. The switch itself stays as it is. Whether the repo has such a script shows
  * at the release: the script is the one of the commit that was released.
  */
-export function choose(name: unknown, script: unknown, root = projectsRoot): Turned {
+export function choose(
+  name: unknown,
+  script: unknown,
+  root = projectsRoot,
+  workflow?: unknown,
+): Turned {
   const project = find(name, root);
   if (!project) return { ok: false, why: 'unknown', release: OFF };
   const folder = path.join(root, project.name);
@@ -278,7 +299,15 @@ export function choose(name: unknown, script: unknown, root = projectsRoot): Tur
   const none = typeof script === 'string' && script.trim() === '';
   const named = scriptName(script);
   if (!none && !named) return { ok: false, why: 'script', release: now };
-  const release: Release = { on: now.on, url: now.url, ...(named ? { script: named } : {}) };
+  const release = { ...now };
+  if (named) release.script = named;
+  else delete release.script;
+  if (workflow !== undefined) {
+    if (typeof workflow !== 'string' || (workflow.trim() && !parseWorkflow(workflow)))
+      return { ok: false, why: 'workflow', release: now };
+    if (workflow.trim()) release.workflow = workflow.trim();
+    else delete release.workflow;
+  }
   save(folder, release);
   return { ok: true, release };
 }
@@ -299,9 +328,8 @@ export async function setUrl(name: unknown, url: unknown, io: Partial<Io> = {}):
   if (!trimmed) {
     if (now.on) return not('link');
     const release: Release = {
-      on: false,
+      ...now,
       url: null,
-      ...(now.script ? { script: now.script } : {}),
     };
     save(folder, release);
     return { ok: true, release };
@@ -311,9 +339,8 @@ export async function setUrl(name: unknown, url: unknown, io: Partial<Io> = {}):
   if (now.on && !(await look(to.url))) return not('down');
   const fresh = stateOf(folder);
   const release: Release = {
-    on: fresh.on,
+    ...fresh,
     url: to.url,
-    ...(fresh.script ? { script: fresh.script } : {}),
   };
   save(folder, release);
   return { ok: true, release };

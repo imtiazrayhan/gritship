@@ -285,6 +285,23 @@ describe('the test of the owner', () => {
   const on = (at: ReturnType<typeof projects>) =>
     turn('thing', true, url, { root: at.root, look: page().look });
 
+  it('keeps a workflow through a script or URL change and refuses bad instructions', async () => {
+    const at = projects();
+    const workflow = 'open /\nexpect #ready';
+    expect(choose('thing', '', at.root, workflow).ok).toBe(true);
+    await on(at);
+    choose('thing', 'test:live', at.root);
+    await setUrl('thing', 'https://thing.example/new', { root: at.root, look: page().look });
+    expect(known('thing', at.root)).toMatchObject({ on: true, workflow, script: 'test:live' });
+    for (const invalid of [false, {}, 'open /'])
+      expect(choose('thing', '', at.root, invalid)).toMatchObject({ ok: false, why: 'workflow' });
+    expect(known('thing', at.root)).toMatchObject({ workflow, script: 'test:live' });
+    fs.writeFileSync(at.file, JSON.stringify({ on: true, url, workflow: 3 }));
+    expect(known('thing', at.root).workflow).toBe('Invalid workflow');
+    expect(choose('thing', '', at.root, '').ok).toBe(true);
+    expect(known('thing', at.root)).toEqual({ on: true, url });
+  });
+
   it('is named and taken away while the switch is on, and nothing else changes', async () => {
     const at = projects();
     await on(at);

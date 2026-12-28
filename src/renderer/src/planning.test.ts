@@ -267,7 +267,7 @@ describe('doer', () => {
 
   it('says of a task that strangers can have had a part in that Helm never gives it to Forge', () => {
     expect(doer({ auto: false, by: 'agy', outside: { able: true } })).toBe(
-      'Forge could do this alone, but it waits for you. The agent that filed it had read texts that anybody can write, such as issues or mail. So Helm never gives this task to Forge. Read it first. Then have Forge do it with the button.',
+      'This task uses outside input, such as web pages, issues or email. Helm never starts Forge on it automatically.',
     );
     expect(doer({ auto: false, by: 'agy', outside: { able: false } })).toBe(
       'This one needs you. The agent that filed it had read texts that anybody can write, such as issues or mail.',

@@ -186,6 +186,7 @@ describe('the skills of the app', () => {
       helm: 2700,
       radar: 6100,
       review: 4800,
+      sentinel: 1200,
       signal: 3900,
       topics: 5400,
     };
@@ -206,6 +207,7 @@ describe('the skills of the app', () => {
       'agents',
       'forge',
       'review',
+      'sentinel',
       'signal',
       'helm',
     ];

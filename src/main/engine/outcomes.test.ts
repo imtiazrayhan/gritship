@@ -275,7 +275,7 @@ async function authorized() {
   );
   const at = start.toISOString();
   const pushed = { at, ok: true, base: 'main', commit: 'a'.repeat(40) };
-  const ship = (test = 'held', empty = false) => {
+  const ship = (test = 'held', empty = false, revision: string | null = pushed.commit) => {
     const forged = {
       at,
       ok: true,
@@ -287,7 +287,12 @@ async function authorized() {
       checks: { at, ran: true, steps: [{ name: 'test', ok: true, empty }], left: [] },
       review: { at, read: true, by: 'agy', found: [], then: null, detail: null },
       pushed,
-      released: { ...pushed, test, url: 'https://example.com/' },
+      released: {
+        ...pushed,
+        test,
+        url: 'https://example.com/',
+        ...(revision && { deployment: { at, revision } }),
+      },
     };
     const task = {
       id: 1,
@@ -463,6 +468,7 @@ async function growthTest(trafficFalls = false) {
     goal: true,
     days: 14,
   });
+  expect(plan(folder, [], {}, start).strategy.focus).toBe('Acquire');
   expect(investigations(folder, [], start)).toContain('before signup');
   const at = start.toISOString();
   const push = { ok: true, at, commit: 'b'.repeat(40), base: 'main' };
@@ -477,7 +483,12 @@ async function growthTest(trafficFalls = false) {
     checks: { ran: true, at, steps: [{ name: 'test', ok: true }], left: [] },
     review: { read: true, at, by: 'claude', found: [], then: null, detail: null },
     pushed: push,
-    released: { ...push, url: 'https://example.com/', test: 'held' },
+    released: {
+      ...push,
+      url: 'https://example.com/',
+      test: 'held',
+      deployment: { at, revision: push.commit },
+    },
   };
   const task = {
     id: 7,
@@ -520,6 +531,11 @@ it('rechecks the audience before exposing people to a shipped change', async () 
 });
 it('selects the feasible goal, freezes the signup plan and remembers the rollout and evidence', async () => {
   const { open, app, key, refresh, advance, flag, folder, task } = await growthTest();
+  const runAt = new Date(open().known('site').readings[0]!.checked);
+  const planned = plan(folder, [task!], {}, runAt, undefined, {
+    starts: [{ task: 7, at: runAt.toISOString(), area: 'Activate' }],
+  }).strategy;
+  expect(planned.budget?.tasks.find((x) => x.used)?.name).toBe('Acquire');
   await app.goal('site', { metric: 'activation', target: 44, deadline: '2027-02-10' });
   advance(24 * 15);
   const end = await refresh();
@@ -573,3 +589,13 @@ it('does not authorize new metrics through a disk edit, launch low-traffic tests
   expect((await refresh()).error).toBeTruthy();
   expect(flag).toHaveBeenCalledTimes(2);
 });
+
+it.each([null, 'b'.repeat(40), 'a'.repeat(10)])(
+  'does not launch on a responsive page with revision %s',
+  async (revision) => {
+    const { ship, refresh, flag } = await authorized();
+    ship('held', false, revision);
+    expect((await refresh()).automation?.phase).toBe('design');
+    expect(flag.mock.calls.map((x) => x[3])).toEqual(['check']);
+  },
+);

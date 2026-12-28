@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Helm } from '../../shared/helm';
-import type { AgentId, Profile } from '../../shared/profile';
+import type { ProfileEdit, AgentId, Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import type { Release } from '../../shared/release';
 import type { Desk, Screen } from './desk';
+import { briefKeys, briefLabels, briefLimit, type ProductBrief } from '../../shared/product';
 import { Facts } from './Facts';
 import { OutcomesPanel } from './OutcomesPanel';
 import { PulsePanel } from './PulsePanel';
@@ -29,7 +30,7 @@ function Understood({
   busy: 'read' | 'save' | undefined;
   /** Why the project cannot be read now, or null when it can. */
   stop: string | null;
-  save: (words: { about: string; audience: string }) => void;
+  save: (words: ProfileEdit) => void;
   read: () => void;
 }) {
   // The words as the user types them. They start again with each answer of the app, and not when
@@ -37,16 +38,20 @@ function Understood({
   const [from, setFrom] = useState(found);
   const [about, setAbout] = useState(found.about);
   const [audience, setAudience] = useState(found.audience);
+  const [brief, setBrief] = useState<ProductBrief>(found.brief ?? {});
   if (found !== from) {
+    setBrief(found.brief ?? {});
     setFrom(found);
     setAbout(found.about);
     setAudience(found.audience);
   }
-  const changed = about.trim() !== found.about || audience.trim() !== found.audience;
+  const briefChanged = briefKeys.some((k) => (brief[k] ?? '').trim() !== (found.brief?.[k] ?? ''));
+  const changed =
+    briefChanged || about.trim() !== found.about || audience.trim() !== found.audience;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    save({ about, audience });
+    save({ about, audience, ...(briefChanged && { brief }) });
   };
 
   return (
@@ -70,6 +75,47 @@ function Understood({
         onChange={(event) => setAudience(event.target.value)}
         disabled={busy !== undefined}
       />
+      {project.repo && (
+        <More title="Product brief">
+          <p className="hint">
+            Saved facts survive a new reading. Helm, Radar, Forge and Beacon can use them with your
+            AI provider for repository work. Leave out secrets and personal details.
+          </p>
+          {found.intelligence?.suggestions && (
+            <p className="hint">Sources for suggestions · {found.intelligence.evidence}</p>
+          )}
+          {briefKeys.map((key) => {
+            const suggestion = found.intelligence?.suggestions?.[key];
+            const change = (value: string) => setBrief((old) => ({ ...old, [key]: value }));
+            return (
+              <div className="words" key={key}>
+                <label htmlFor={'brief-' + key}>{briefLabels[key]}</label>
+                <textarea
+                  id={'brief-' + key}
+                  rows={2}
+                  maxLength={briefLimit}
+                  value={brief[key] ?? ''}
+                  onChange={(event) => change(event.target.value)}
+                  disabled={busy !== undefined}
+                />
+                {suggestion && suggestion !== brief[key] && (
+                  <div className="row">
+                    <span className="hint">{suggestion}</span>
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={busy !== undefined}
+                      onClick={() => change(suggestion)}
+                    >
+                      Use suggestion
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </More>
+      )}
       {found.stack.length > 0 && <p className="hint">Built with: {found.stack.join(', ')}.</p>}
       <div className="row">
         <button

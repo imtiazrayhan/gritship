@@ -1,6 +1,7 @@
 // What the app's main process and its page tell each other about the board of a project: its
 // tasks, the run of Radar that adds them, and what the owner does with them. Types only: the
 // page gets no code from here.
+import type { WorkflowResult } from './workflow';
 import type { EngineName } from './ai';
 import type { Unfetched } from './mail';
 import type { Load, Speed } from './speed';
@@ -141,7 +142,14 @@ export interface Marks {
  * marks. Without it, no mark changed, or no step ran.
  */
 export type Checks =
-  | { ran: true; at: string; steps: Step[]; left: string[]; marks?: Marks | 'unread' }
+  | {
+      ran: true;
+      workflow?: WorkflowResult;
+      at: string;
+      steps: Step[];
+      left: string[];
+      marks?: Marks | 'unread';
+    }
   | { ran: false; at: string; why: Unchecked; detail: string | null; marks?: Marks | 'unread' };
 
 /** Why Forge made no further correction after a check failed. */
@@ -240,7 +248,7 @@ export interface Pulled {
  * as made, and so does one that the owner made. `end` is not there while GitHub has it open.
  */
 export type Opened =
-  | { ok: true; at: string; number: number; end?: Pulled }
+  | { ok: true; at: string; number: number; end?: Pulled; routed?: string }
   | { ok: false; at: string; why: Unopened; detail: string | null };
 
 /** Why a change was not released, or why a release was not undone. */
@@ -308,6 +316,10 @@ export type Released =
       test: 'held' | 'broke' | null;
       /** Only there after a test that the app did not see the end of, and a later start of the app. */
       seen?: Seen;
+      /** The last HTTPS observation. A null revision means only availability was established. */
+      deployment?: { at: string; revision: string | null };
+      /** A restarted app must never skip or automatically repeat an owner's script. */
+      expectsTrial?: true;
       /** Only there after a page that held, and when the owner named a script. */
       trial?: Trial;
       /** Only there after a page that broke, or a script of the owner that failed. */
@@ -451,8 +463,16 @@ export interface Author {
   name: string;
 }
 
+export interface Initiative {
+  title: string;
+  acceptance: string;
+  steps: number[];
+}
+
 /** One thing that is worth doing, in the words of the AI that found it or of the owner. */
 export interface Task {
+  /** Stored once, on the first task. All step IDs refer to this same board. */
+  initiative?: Initiative;
   defect?: true;
   /** Counted up within the project, from 1. */
   id: number;
@@ -519,6 +539,7 @@ export interface Own {
 
 /** Direct edits an owner can make to any task on the board. */
 export interface TaskEdit {
+  initiative?: Initiative | null;
   title?: string;
   priority?: Priority;
   why?: string;

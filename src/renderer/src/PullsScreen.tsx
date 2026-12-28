@@ -1,0 +1,426 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Entry, Mode, Policy, Request, Sentinel } from '../../shared/sentinel';
+import { looking, type Screen } from './desk';
+import { Badge, Head, Panel, Switch } from './Parts';
+import { to } from './route';
+import './pulls.css';
+
+const modes: Record<Mode, string> = {
+  off: 'Off',
+  review: 'Review only',
+  assisted: 'Assisted',
+  autonomous: 'Autonomous',
+};
+const help: Record<Mode, string> = {
+  off: 'Turn on review to see open pull requests from people, bots and GritShip. Sentinel sends PR text and diffs to your AI tool.',
+  review: 'Sentinel reviews open PRs. Merges and corrections stay on GitHub.',
+  assisted:
+    'Sentinel reviews open PRs. You decide when to request a fix or merge a reviewed commit.',
+  autonomous:
+    'Helm can request up to two fixes and merge eligible GritShip PRs. Sensitive changes and outside contributions wait for you.',
+};
+
+type Command = Policy | Request | 'refresh' | { page: number };
+type Controls = { name: string; send: (cmd: Command) => void; locked: boolean };
+
+const status = (pr: Entry) => {
+  if (pr.held) return 'On hold';
+  if (pr.draft) return 'Draft';
+  if (pr.review?.findings.length) return 'Needs fixes';
+  if (!pr.review && !pr.problem) return 'Queued';
+  if (pr.blockers.length) return 'Blocked';
+  return 'Ready';
+};
+
+function Pull({ name, pr, mode, send, locked }: Controls & { pr: Entry; mode: Mode }) {
+  const { number, head, base, target, review, task } = pr;
+  const request = (action: Request['action']) => send({ number, head, base, target, action });
+  const write = mode === 'assisted' || mode === 'autonomous';
+  const ready = status(pr) === 'Ready';
+  return (
+    <article className="pull">
+      <div className="pull-title">
+        <h3>
+          <button type="button" className="pull-link" onClick={() => send({ page: number })}>
+            #{number}
+          </button>{' '}
+          {pr.title}
+        </h3>
+        <Badge
+          tone={ready ? 'blue' : pr.held || pr.draft || (!review && !pr.problem) ? 'grey' : 'amber'}
+        >
+          {status(pr)}
+        </Badge>
+      </div>
+      <p className="hint">
+        {pr.author} · {pr.fork ? 'Fork · ' : ''}
+        {pr.branch} → {target} · <code title={head}>{head.slice(0, 8)}</code> · {pr.files}{' '}
+        {pr.files === 1 ? 'file' : 'files'} (+{pr.additions} −{pr.deletions})
+        {task && (
+          <>
+            {' '}
+            · <a href={to(name, { on: 'task', id: task.id })}>Task #{task.id}</a>
+          </>
+        )}
+      </p>
+      <p className="pull-checks">
+        CI {pr.ci} · GitHub review{' '}
+        {pr.approval === 'none'
+          ? 'not required'
+          : pr.approval === 'changes'
+            ? 'requested changes'
+            : pr.approval}{' '}
+        · Merge {pr.merge}
+      </p>
+      {review && (
+        <div className="pull-review">
+          <p>
+            <strong>Sentinel</strong> · {review.summary}
+          </p>
+          {review.findings.length > 0 && (
+            <ol>
+              {review.findings.map((finding, index) => (
+                <li key={index}>{finding}</li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
+      {pr.blockers.length > 0 && <p className="note problem">{pr.blockers.join(' ')}</p>}
+      {write && pr.manual.length > 0 && <p className="hint">{pr.manual.join(' ')}</p>}
+      <div className="row">
+        {write && ready && (
+          <button
+            className="button primary"
+            disabled={locked}
+            onClick={() => request('merge')}
+            title={`${pr.method} ${head} into ${target}`}
+          >
+            {pr.method === 'squash'
+              ? 'Squash and merge'
+              : pr.method === 'rebase'
+                ? 'Rebase and merge'
+                : 'Merge reviewed commit'}
+          </button>
+        )}
+        {write && pr.canFix && task && (
+          <button className="button primary" disabled={locked} onClick={() => request('fix')}>
+            Send to {task.worker === 'beacon' ? 'Beacon' : 'Forge'} for fixes
+          </button>
+        )}
+        {!pr.held && !pr.draft && (
+          <button className="button" disabled={locked} onClick={() => request('review')}>
+            {review ? 'Review again' : pr.problem ? 'Retry review' : 'Review now'}
+          </button>
+        )}
+        <button
+          className="button"
+          disabled={locked}
+          onClick={() => request(pr.held ? 'resume' : 'hold')}
+        >
+          {pr.held ? 'Resume' : 'Hold'}
+        </button>
+        <button className="button" onClick={() => send({ page: number })}>
+          View on GitHub ↗
+        </button>
+      </div>
+    </article>
+  );
+}
+
+interface Props {
+  name: string;
+  report: Sentinel;
+  helm: boolean;
+  deploy: boolean;
+  send: Controls['send'];
+  pending?: string;
+  stop: () => void;
+}
+
+const filters = ['All', 'Ready', 'Needs fixes', 'Blocked', 'Queued', 'On hold', 'Draft'] as const;
+
+export function PullsView({ name, report, helm, deploy, send, pending, stop }: Props) {
+  const { pulls, history, busy, mode, requirePull, github } = report;
+  const [filter, choose] = useState<string>('All');
+  const [historyOpen, showHistory] = useState(false);
+  const working = busy || pending;
+  const enabled = github && mode !== 'off';
+  const rows = filter === 'All' ? pulls : pulls.filter((item) => status(item) === filter);
+  const locked = !!working || !enabled;
+  return (
+    <>
+      <Head
+        title="Pull requests"
+        sub={
+          report.at
+            ? 'Last checked ' + new Date(report.at).toLocaleString()
+            : 'Review and merge changes with Sentinel.'
+        }
+      >
+        {working && working !== 'Saving settings' ? (
+          <button className="button" onClick={stop}>
+            Stop project
+          </button>
+        ) : (
+          <button className="button primary" disabled={locked} onClick={() => send('refresh')}>
+            Refresh &amp; review
+          </button>
+        )}
+      </Head>
+      <Panel
+        title="Sentinel"
+        right={
+          <select
+            aria-label="Sentinel mode"
+            value={mode}
+            disabled={!!pending}
+            onChange={(e) => send({ mode: e.target.value as Mode, requirePull })}
+          >
+            {Object.entries(modes).map(([key, title]) => (
+              <option value={key} key={key}>
+                {title}
+              </option>
+            ))}
+          </select>
+        }
+      >
+        <div className="body">
+          <p>{help[mode]}</p>
+          {!requirePull && deploy && (
+            <p className="note problem">
+              Auto-deploy can still release directly. Turn on Require pull requests to review every
+              change here.
+            </p>
+          )}
+          {!github && (
+            <p className="note problem">
+              Enable GitHub in{' '}
+              <a href={to(name, { on: 'settings', tab: 'connections' })}>Mail &amp; services</a> to
+              start reviewing PRs.
+            </p>
+          )}
+          {enabled && !helm && (
+            <p className="hint">
+              <a href={to(name, { on: 'agent', who: 'helm' })}>Helm</a> is off. Use Refresh &amp;
+              review for a manual check.
+            </p>
+          )}
+          {enabled && helm && (
+            <p className="hint">
+              Helm checks GitHub during scheduled rounds. Each pass reviews up to three new or
+              updated PRs.
+            </p>
+          )}
+          {mode === 'autonomous' && (
+            <p className="hint">
+              Only new changes routed with auto-deploy and the responsible agent enabled qualify. A
+              live test script requires your decision.{' '}
+              {(!deploy || !requirePull) && (
+                <>
+                  Automatic merging is paused. Enable PR routing and{' '}
+                  <a href={to(name, { on: 'agent', who: 'forge' })}>auto-deploy</a> to use it.
+                </>
+              )}
+            </p>
+          )}
+        </div>
+        <Switch
+          label="Require pull requests"
+          title="Require pull requests"
+          on={requirePull}
+          locked={!!pending}
+          turn={(on) => send({ mode, requirePull: on })}
+          words="Route Forge and Beacon changes through PRs, including manual branch pushes. This prevents direct releases to the default branch."
+        />
+      </Panel>
+      {working && (
+        <p role="status" className="hint">
+          {working}…
+        </p>
+      )}
+      {report.error && (
+        <p role="alert" className="note problem">
+          {report.error}
+        </p>
+      )}
+      {(report.at || enabled || history.length > 0) && (
+        <Panel label="Pull request queue">
+          <div className="pull-nav">
+            <div className="row">
+              <button
+                className="button"
+                aria-pressed={!historyOpen}
+                onClick={() => showHistory(false)}
+              >
+                Open · {pulls.length}
+              </button>
+              <button
+                className="button"
+                aria-pressed={historyOpen}
+                onClick={() => showHistory(true)}
+              >
+                History
+              </button>
+            </div>
+            {!historyOpen && pulls.length > 0 && (
+              <select
+                aria-label="Filter pull requests"
+                value={filter}
+                onChange={(e) => choose(e.target.value)}
+              >
+                {filters.map((f) => (
+                  <option key={f}>{f}</option>
+                ))}
+              </select>
+            )}
+          </div>
+          {historyOpen ? (
+            history.length ? (
+              history.map((item, i) => (
+                <div className="pull" key={i}>
+                  <p>
+                    <button
+                      type="button"
+                      className="pull-link"
+                      onClick={() => send({ page: item.number })}
+                    >
+                      #{item.number}
+                    </button>{' '}
+                    {item.what}
+                  </p>
+                  {item.review && (
+                    <div className="pull-review">
+                      <p>{item.review.summary}</p>
+                      {item.review.findings.length > 0 && (
+                        <ol>
+                          {item.review.findings.map((finding, n) => (
+                            <li key={n}>{finding}</li>
+                          ))}
+                        </ol>
+                      )}
+                    </div>
+                  )}
+                  <p className="hint">
+                    {new Date(item.at).toLocaleString()} · <code>{item.head.slice(0, 8)}</code> →{' '}
+                    {item.target}
+                    {item.commit && (
+                      <>
+                        {' '}
+                        · <code>{item.commit.slice(0, 8)}</code> ·{' '}
+                        {item.confirmed ? 'Deployment confirmed' : 'Deployment unconfirmed'}
+                      </>
+                    )}
+                  </p>
+                </div>
+              ))
+            ) : (
+              <p className="body hint">Review and merge decisions will appear here.</p>
+            )
+          ) : rows.length ? (
+            rows.map((pr) => <Pull key={pr.number} {...{ name, pr, mode, send, locked }} />)
+          ) : (
+            <p className="body hint">
+              {pulls.length
+                ? 'No pull requests match this filter.'
+                : report.at
+                  ? 'No open pull requests.'
+                  : working
+                    ? 'Looking for open pull requests…'
+                    : 'Choose Refresh & review to check GitHub now.'}
+            </p>
+          )}
+        </Panel>
+      )}
+    </>
+  );
+}
+
+export function PullsScreen({ desk, state }: Screen) {
+  const { name, repo } = desk.project;
+  const [report, show] = useState<Sentinel>();
+  const [pending, setPending] = useState<string>();
+  const [failure, fail] = useState('');
+  const version = useRef(0);
+  const running = useRef(false);
+  useEffect(() => {
+    if (!repo) return;
+    async function poll() {
+      if (running.current) return;
+      const start = ++version.current;
+      try {
+        const next = await window.gritship.sentinel.known(name);
+        if (start === version.current) {
+          show(next);
+          fail('');
+        }
+      } catch {
+        if (start === version.current) fail('Could not load Sentinel. Retrying…');
+      }
+    }
+    void poll();
+    const stop = looking(() => void poll());
+    return () => {
+      version.current++;
+      stop();
+    };
+  }, [name, repo]);
+  async function send(command: Command) {
+    const api = window.gritship.sentinel;
+    if (typeof command === 'object' && 'page' in command) {
+      if (!(await api.page(name, command.page).catch(() => false))) fail('Could not open GitHub.');
+      return;
+    }
+    if (running.current) return;
+    const start = ++version.current;
+    running.current = true;
+    fail('');
+    setPending(
+      command === 'refresh'
+        ? 'Checking GitHub'
+        : 'mode' in command
+          ? 'Saving settings'
+          : 'Updating #' + command.number,
+    );
+    try {
+      const next = await (command === 'refresh'
+        ? api.refresh(name)
+        : 'mode' in command
+          ? api.configure(name, command)
+          : api.act(name, command));
+      if (start === version.current) show(next);
+    } catch {
+      if (start === version.current)
+        fail('Could not confirm the operation. Check the PR on GitHub before retrying.');
+    } finally {
+      running.current = false;
+      if (start === version.current) setPending(undefined);
+    }
+  }
+  return (
+    <>
+      {!report && (
+        <Head
+          title="Pull requests"
+          sub={repo ? 'Loading Sentinel…' : 'Add a GitHub repository to review pull requests.'}
+        />
+      )}
+      {failure && (
+        <p role="alert" className="note problem">
+          {failure}
+        </p>
+      )}
+      {report && (
+        <PullsView
+          name={name}
+          report={report}
+          pending={pending}
+          send={send}
+          stop={desk.acts.stop}
+          helm={!!state.facts.helm?.on}
+          deploy={!!state.facts.release?.on}
+        />
+      )}
+    </>
+  );
+}

@@ -46,6 +46,16 @@ const drawn = (forged: Forged, step: Forge['step'] = null) => {
 const buttons = (html: string) => [...html.matchAll(/<button[^>]*>([^<]*)</g)].map(([, on]) => on);
 
 describe('Next and Work', () => {
+  it('identifies the failed workflow step', () => {
+    const checks = {
+      ran: true,
+      at,
+      left: [],
+      steps: [{ name: 'build', ok: true, out: null, secs: 1 }],
+      workflow: { status: 'failed', step: 3 },
+    };
+    expect(drawn(change({ checks }))).toContain('Browser workflow failed at step 3.');
+  });
   it('links a related defect and distinguishes an unfinished search from a completed one', () => {
     const checks = {
       ran: true,
@@ -77,6 +87,7 @@ describe('Next and Work', () => {
     const push = drawn(change({ pushed: undefined }));
 
     expect(buttons(pull)).toEqual(['Open pull request 12', ...again]);
+    expect(pull).toContain('Review with Sentinel');
     expect(filled(pull)).toEqual(['Open pull request 12']);
     expect(buttons(push)).toEqual(['Commit and push the branch', ...again]);
     expect(filled(push)).toEqual(['Commit and push the branch']);

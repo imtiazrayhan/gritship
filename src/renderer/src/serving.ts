@@ -24,6 +24,7 @@ export const ABOUT: Record<Source, readonly string[]> = {
   github: [
     'With this switch on, GritShip runs gh, the command-line tool of GitHub, before a run of Radar. gh works with the sign-in that it has on this Mac. It reads two things about the repo and changes nothing: the runs of GitHub Actions that failed on the main branch in the last 14 days, and the open Dependabot alerts.',
     'An agent of your own gets them too when you choose for it that it reads GitHub. It also gets the 20 newest open issues, each with the start of its text. Anybody can write an issue. So each task from a run that got issues waits for you: Helm never gives it to Forge.',
+    'Sentinel also needs this switch. Choose a mode in Pull requests to review PRs with your AI tool. Assisted mode allows a merge you request. Autonomous mode also allows limited automatic merges of eligible GritShip changes.',
     'What gh reads goes to the vendor of the AI tool, with the request of the agent. No AI runs gh itself, and none can turn this switch.',
   ],
   gmail: [

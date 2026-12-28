@@ -30,6 +30,7 @@ describe('CommandPalette', () => {
         'tasks',
         'new-task',
         'changes',
+        'pulls',
         'drafts',
         'activity',
         'agent-helm',
@@ -40,7 +41,8 @@ describe('CommandPalette', () => {
         'preferences',
       ]),
     );
-    // Website-only active project omits Changes.
+    expect(filterCommands(items, 'sentinel').map((i) => i.id)).toContain('pulls');
+    expect(buildCommands([alpha, beta], beta).map((i) => i.id)).not.toContain('pulls');
     expect(buildCommands([alpha, beta], beta).map((i) => i.id)).not.toContain('changes');
   });
 

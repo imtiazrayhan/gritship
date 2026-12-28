@@ -121,8 +121,11 @@ const ranAt = (hours: number): Ran => ({
 const failedAt = (hours: number) =>
   ({ ok: false, at: ago(hours), why: 'later', detail: null }) as const;
 
-const file = (root: string, what: 'board' | 'helm', name = 'thing') =>
-  path.join(root, name, `${what}.json`);
+const file = (
+  root: string,
+  what: 'board' | 'helm' | 'sentinel-policy' | 'services',
+  name = 'thing',
+) => path.join(root, name, `${what}.json`);
 /** A board whose Radar ran an hour ago, so that Helm has no reason to start it. */
 const putBoard = (root: string, tasks: Task[], last: Ran | null = ranAt(1), name = 'thing') =>
   fs.writeFileSync(file(root, 'board', name), JSON.stringify({ tasks, last }));
@@ -275,6 +278,63 @@ describe('pick', () => {
     text,
     by: 'helm' as const,
     ...(asks ? { asks } : {}),
+  });
+
+  it('checks every initiative prerequisite across both workers, even for an urgent preferred step', () => {
+    const initiative = { title: 'New version', acceptance: 'Matches the docs', steps: [1, 2, 3] };
+    const at = ago(1);
+    const closed = { as: 'done', at } as const;
+    const commit = 'a'.repeat(40);
+    const pushed = { ok: true, at, commit, base: 'main' } as const;
+    const checks = {
+      ran: true as const,
+      at,
+      steps: [{ name: 'test', ok: true, secs: 1, out: null }],
+      left: [],
+    };
+    const opened = { ok: true, at, number: 1, end: { as: 'merged', at } } as const;
+    const released = {
+      ok: true,
+      at,
+      url: 'https://thing.example/',
+      test: 'held',
+      commit,
+      base: 'main',
+      deployment: { at, revision: commit },
+    } as const;
+    const step = ready(2, { kind: 'content', priority: 'p1' });
+    const last = ready(3, { priority: 'p1' });
+    const first = ready(1, { initiative, priority: 'p3' });
+    const merged = { ...first, closed, forged: change({ pushed, checks, opened }) };
+    const available = (start: Task) => pick([start, step, last], [], 'content', [2]);
+    expect(pick([first, step, last], [], 'code', [3])?.id).toBe(1);
+    expect(available({ ...first, closed })).toBeNull();
+    expect(available({ ...merged, closed: undefined })).toBeNull();
+    expect(
+      available({
+        ...merged,
+        forged: change({ pushed, checks, opened: { ...opened, end: undefined } }),
+      }),
+    ).toBeNull();
+    expect(available(merged)?.id).toBe(2);
+    const passed = { ...first, forged: change({ pushed, checks, released }) };
+    expect(available(passed)?.id).toBe(2);
+    const next = { ...step, closed, forged: merged.forged };
+    expect(pick([passed, next, last])?.id).toBe(3);
+    for (const forged of [
+      change({ pushed, checks, released: { ...released, expectsTrial: true } }),
+      change({ pushed, checks, released: { ...released, deployment: undefined } }),
+      change({ pushed, checks, released: { ...released, undo: { ok: true, at, commit } } }),
+      change({ pushed, checks: { ...checks, steps: [] }, released }),
+      change({
+        pushed,
+        checks: { ...checks, workflow: { status: 'failed', step: 2, fingerprint: 'a'.repeat(64) } },
+        released,
+      }),
+      change({ pushed, checks: { ...checks, left: ['test'] }, released }),
+    ])
+      expect(pick([{ ...first, forged }, next, last])).toBeNull();
+    expect(pick([merged, { ...step, auto: false }, last], [], 'content')).toBeNull();
   });
 
   it('prefers a linked outcome only among equally eligible tasks', () => {
@@ -3823,6 +3883,39 @@ describe('turnBeacon and turnSignal', () => {
 });
 
 describe('tick', () => {
+  it('schedules Sentinel only for opted-in active repositories and rechecks worker switches', async () => {
+    const root = projects();
+    const sentinel = vi.fn(
+      async (_project: string, allowed: (worker?: 'forge' | 'beacon') => boolean) => {
+        expect(allowed()).toBe(true);
+        expect(allowed('forge')).toBe(false);
+        turnForge('thing', true, root);
+        expect(allowed('forge')).toBe(true);
+        expect(allowed('beacon')).toBe(false);
+        turn('thing', false, root);
+        expect(allowed()).toBe(false);
+      },
+    );
+    const io = { root, sentinel, now, models: both, ask: tools({}).ask, radar: radar(root).start };
+    turn('thing', true, root);
+    await tick(io);
+    fs.writeFileSync(
+      file(root, 'sentinel-policy'),
+      JSON.stringify({ mode: 'autonomous', requirePull: true }),
+    );
+    await tick(io);
+    fs.writeFileSync(file(root, 'services'), JSON.stringify({ github: true }));
+    await round('thing', io);
+    expect(sentinel).not.toHaveBeenCalled();
+    await tick(io);
+    await tick(io);
+    expect(sentinel).toHaveBeenCalledTimes(1);
+    expect(known('thing', root).on).toBe(false);
+    turn('thing', true, root);
+    setQuiet('thing', { from: '00:00', to: '23:59' }, root);
+    await tick(io);
+    expect(sentinel).toHaveBeenCalledTimes(1);
+  });
   it('only schedules Pulse for enabled projects outside quiet hours', async () => {
     const root = projects();
     const pulse = vi.fn();

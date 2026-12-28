@@ -23,6 +23,7 @@ import {
   ended,
   LASTS,
   follow,
+  repairPull,
   mend as resume,
   known,
   page,
@@ -35,6 +36,7 @@ import {
   releaseRefusal,
   revise,
   rewatch,
+  confirmLate,
   SHOWN,
   unsound,
   work as begin,
@@ -2975,12 +2977,27 @@ describe('the push', () => {
       };
     };
 
+    it('leaves a task open if a different revision or target was merged on GitHub', async () => {
+      const at = projects();
+      signed();
+      await sound(at);
+      const end = { as: 'merged', at: later() } as const;
+      for (const pull of [
+        { number: 12, head, end, commit: 'b'.repeat(40), base: main(at) },
+        { number: 12, head, end, commit: there(at)!, base: 'different' },
+        { number: 11, head, end, commit: there(at)!, base: main(at) },
+      ]) {
+        expect(await follow('thing', at.root, github(pull).ask)).toEqual([]);
+        expect(at.task(1)?.closed).toBeUndefined();
+      }
+    });
+
     it('closes the task as done after the merge, and removes the work folder', async () => {
       const at = projects();
       signed();
       await sound(at);
       const end = { as: 'merged', at: later() } as const;
-      const { asked, ask } = github({ number: 12, head, end });
+      const { asked, ask } = github({ commit: there(at)!, base: main(at), number: 12, head, end });
 
       expect(await follow('thing', at.root, ask)).toEqual([1]);
 
@@ -3003,12 +3020,22 @@ describe('the push', () => {
       await sound(at);
       const end = { as: 'closed', at: later() } as const;
 
-      expect(await follow('thing', at.root, github({ number: 12, head, end }).ask)).toEqual([]);
+      expect(
+        await follow(
+          'thing',
+          at.root,
+          github({ commit: there(at)!, base: main(at), number: 12, head, end }).ask,
+        ),
+      ).toEqual([]);
       expect(at.task(1)).not.toHaveProperty('closed');
       expect(at.task(1)?.forged).toMatchObject({ opened: { number: 12, end } });
       expect(fs.existsSync(at.folder(1))).toBe(true);
 
-      await follow('thing', at.root, github({ number: 12, head, end: null }).ask);
+      await follow(
+        'thing',
+        at.root,
+        github({ commit: there(at)!, base: main(at), number: 12, head, end: null }).ask,
+      );
       expect(at.task(1)?.forged).toMatchObject({ opened: { number: 12 } });
       expect(at.task(1)?.forged).not.toHaveProperty('opened.end');
     });
@@ -3022,13 +3049,25 @@ describe('the push', () => {
 
       for (const none of [
         null,
-        { number: 3, head, end: old },
-        { number: 4, head: 'other', end: { as: 'merged', at: later() } as const },
+        { commit: there(at)!, base: main(at), number: 3, head, end: old },
+        {
+          commit: there(at)!,
+          base: main(at),
+          number: 4,
+          head: 'other',
+          end: { as: 'merged', at: later() } as const,
+        },
       ]) {
         expect(await follow('thing', at.root, github(none).ask)).toEqual([]);
         expect(at.task(1)).toEqual(before);
       }
-      const { asked, ask } = github({ number: 14, head, end: null });
+      const { asked, ask } = github({
+        commit: there(at)!,
+        base: main(at),
+        number: 14,
+        head,
+        end: null,
+      });
       await follow('thing', at.root, ask);
       expect(asked).toEqual([[expect.any(String), head]]);
       expect(at.task(1)?.forged).toMatchObject({ opened: { ok: true, number: 14 } });
@@ -4000,6 +4039,243 @@ describe('the push', () => {
         open,
       });
 
+    const route = (at: At, mode = 'autonomous') =>
+      fs.writeFileSync(
+        path.join(at.root, 'thing', 'sentinel-policy.json'),
+        JSON.stringify({ mode, requirePull: true }),
+      );
+
+    it('routes eligible automatic releases through a PR and binds eligibility to the pushed commit', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      route(at);
+      const before = tip(at);
+      const tool = gh(),
+        page = live(true);
+      await releasing(at, page, waits(), fixLink, tool.open);
+      expect(tip(at)).toBe(before);
+      expect(page.asked).toEqual([]);
+      expect(tool.got).toHaveLength(1);
+      expect(at.task(1)?.forged).toMatchObject({ opened: { ...there12, routed: there(at) } });
+    });
+
+    it('opens a PR on a manual branch push with routing on, without automatic merge permission', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      route(at);
+      await work('thing', 1, {
+        root: at.root,
+        models: team([]),
+        ask: acts({ edit: fixLink }).ask,
+        check: checks().check,
+      });
+      const tool = gh();
+      await publish('thing', 1, at.root, tool.open);
+      expect(tool.got).toHaveLength(1);
+      expect(at.task(1)?.forged).toMatchObject({ opened: there12 });
+      expect(at.task(1)?.forged).not.toHaveProperty('opened.routed');
+    });
+
+    it('rechecks and reopens only the reviewed branch after a Sentinel correction', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      route(at);
+      const before = tip(at);
+      await releasing(at, live(true));
+      const head = there(at)!;
+      const tool = gh();
+      const ai = acts(
+        { edit: (dir) => fs.writeFileSync(path.join(dir, 'extra.txt'), 'fixed') },
+        { value: fine },
+      );
+      const revisePull = () =>
+        repairPull(
+          'thing',
+          1,
+          { head, found: ['Preserve the empty state.'], allowed: () => true },
+          {
+            root: at.root,
+            ...roomy,
+            open: tool.open,
+            ask: ai.ask,
+            models: readers,
+            check: checks().check,
+          },
+        );
+      const local = path.join(at.folder(1), 'own.txt');
+      fs.writeFileSync(local, 'owner work');
+      expect((await revisePull()).ok).toBe(false);
+      expect(ai.jobs).toHaveLength(0);
+      fs.unlinkSync(local);
+      expect((await revisePull()).ok).toBe(true);
+      expect(ai.jobs[0]!.prompt).toContain('Preserve the empty state.');
+      expect(ai.jobs[1]!.skill).toBe('review');
+      expect(there(at)).not.toBe(head);
+      expect(tool.got).toHaveLength(1);
+      expect(tip(at)).toBe(before);
+    });
+
+    it('blocks manual initiative work, then passes the verified deployment to Beacon and its reader', async () => {
+      const initiative = {
+        title: 'Better docs',
+        acceptance: 'The link opens the correct guide.',
+        steps: [1, 2],
+      };
+      const at = projects([old(1, { initiative }), old(2, { kind: 'content' })]);
+      signed();
+      on(at);
+      const ai = acts({ edit: add('guide.md') }, { value: fine });
+      const io = {
+        root: at.root,
+        models: readers,
+        ask: ai.ask,
+        check: checks().check,
+        open: gh().open,
+        ...roomy,
+      };
+      expect(await workBeacon('thing', 2, io)).toMatchObject({
+        ok: false,
+        detail: expect.stringContaining('task #1'),
+      });
+      expect(await goOn('thing', 2, io)).toMatchObject({
+        ok: false,
+        detail: expect.stringContaining('task #1'),
+      });
+      expect(ai.jobs).toEqual([]);
+      const page = live(true);
+      page.look = async (_url, report?: (value: string) => void) => {
+        report?.(tip(at));
+        return true;
+      };
+      await releasing(at, page);
+      fs.writeFileSync(
+        path.join(at.root, 'thing', 'release.json'),
+        JSON.stringify({ on: false, url }),
+      );
+      await workBeacon('thing', 2, io);
+      expect(ai.jobs.length).toBe(2);
+      for (const job of ai.jobs) {
+        expect(job.prompt).toContain('Step 2 of 2');
+        expect(job.prompt).toContain('Previous step #1 (deployed)');
+        expect(job.prompt).toContain('Changed files: README.md');
+        expect(job.prompt).toContain(initiative.acceptance);
+      }
+    });
+
+    it.each([0, 2, null])(
+      'only releases after a passing local workflow, result %s',
+      async (step) => {
+        const at = projects();
+        signed();
+        on(at);
+        const before = tip(at);
+        fs.writeFileSync(
+          path.join(at.root, 'thing', 'release.json'),
+          JSON.stringify({ on: true, url, workflow: 'open /\nexpect #ready' }),
+        );
+        const camera: Camera = {
+          take: async () => null,
+          jpeg: () => Buffer.alloc(0),
+          run: async (site, flow) => {
+            expect(flow.page).toBe('/');
+            expect(fs.readFileSync(path.join(site, 'index.html'), 'utf8')).toBe('new');
+            return step;
+          },
+        };
+        const check: Io['check'] = async (fill, options) => {
+          const result = await checks().check(fill);
+          if (step !== null) {
+            const repo = temp('gritship-built-');
+            fs.mkdirSync(path.join(repo, 'dist'));
+            fs.writeFileSync(path.join(repo, 'dist', 'index.html'), 'new');
+            await options?.built?.(repo);
+          }
+          return result;
+        };
+        await work('thing', 1, {
+          root: at.root,
+          models: readers,
+          ask: acts({ edit: fixLink }, { value: fine }).ask,
+          check,
+          camera,
+          look: live(true).look,
+          pause: waits().pause,
+          online: async () => true,
+          open: gh().open,
+        });
+        expect(tip(at) !== before).toBe(step === 0);
+        expect(at.task(1)?.forged).toMatchObject({
+          checks: {
+            workflow: { status: step === 0 ? 'passed' : step === null ? 'unavailable' : 'failed' },
+          },
+        });
+        if (step !== 0)
+          expect(at.task(1)?.forged).toMatchObject({
+            held: [{ stops: 'release', said: expect.stringContaining('browser workflow') }],
+          });
+      },
+    );
+
+    it('rechecks the browser requirement after the live preflight', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      const before = tip(at);
+      const page = live(true);
+      page.look = async () => {
+        fs.writeFileSync(
+          path.join(at.root, 'thing', 'release.json'),
+          JSON.stringify({ on: true, url, workflow: 'open /\nexpect #ready' }),
+        );
+        return true;
+      };
+      await releasing(at, page);
+      expect(tip(at)).toBe(before);
+      expect(at.task(1)?.forged).toMatchObject({
+        released: { ok: false, detail: expect.stringContaining('browser workflow') },
+      });
+    });
+
+    it('records the last revision served, even if an earlier poll had the expected commit', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      const before = tip(at);
+      const page = live(true);
+      const look = page.look;
+      page.look = async (address, report?: (value: string) => void) => {
+        report?.(page.asked.length === LOOKS ? before : tip(at));
+        return look(address);
+      };
+      await releasing(at, page);
+      expect(tip(at)).not.toBe(before);
+      expect(at.task(1)?.forged).toMatchObject({
+        released: { test: 'held', deployment: { revision: before } },
+      });
+    });
+
+    it('confirms the latest delayed build once without another push', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      await releasing(at, live(true));
+      const commit = tip(at);
+      const later = (sha: string, now = new Date()) =>
+        confirmLate('thing', at.root, now, async (_address, report) => {
+          report?.(sha);
+          return true;
+        });
+      expect(await later('c'.repeat(40))).toBe(false);
+      expect(await later(commit, new Date(Date.now() + 86400001))).toBe(false);
+      expect(await later(commit)).toBe(true);
+      expect(await later(commit)).toBe(false);
+      expect(at.task(1)?.forged).toMatchObject({ released: { deployment: { revision: commit } } });
+      expect(tip(at)).toBe(commit);
+    });
+
     it('releases nothing and opens no pull request once the owner stopped the project', async () => {
       const at = projects();
       signed();
@@ -4244,6 +4520,26 @@ describe('the push', () => {
         });
         return found;
       };
+
+      it('finishes a restarted watch only with a matching deployed revision', async () => {
+        const at = projects();
+        signed();
+        on(at);
+        await closed(at);
+        const commit = tip(at);
+        await rewatch(undefined, {
+          root: at.root,
+          look: async (_url, report) => {
+            report?.(commit);
+            return true;
+          },
+          pause: waits().pause,
+        });
+        expect(at.task(1)?.forged).toMatchObject({
+          released: { test: 'held', deployment: { revision: commit } },
+        });
+        expect(tip(at)).toBe(commit);
+      });
 
       it('watches the live page once more when the app starts, and says that it answered', async () => {
         const at = projects();
@@ -4749,6 +5045,23 @@ describe('the push', () => {
         name(at, script);
         return at;
       };
+
+      it('does not run a live script or undo a healthy different build', async () => {
+        const at = set();
+        const before = tip(at);
+        const own = ending(bad);
+        await tried(at, own, {
+          look: async (_url, report) => {
+            report?.(before);
+            return true;
+          },
+        });
+        expect(own.got).toEqual([]);
+        expect(tip(at)).not.toBe(before);
+        expect(at.task(1)?.forged).toMatchObject({
+          released: { expectsTrial: true, deployment: { revision: before } },
+        });
+      });
 
       it('releases nothing when the page does not say which hosts a visitor gets to', async () => {
         const at = set();
@@ -5466,7 +5779,13 @@ describe('going on with the change that a task has', () => {
       const merged = gitIn(at.from, 'rev-parse', 'refs/heads/gritship/task-1');
       fs.writeFileSync(path.join(at.folder(1), 'hand.txt'), 'mine\n');
       const end = { as: 'merged', at: new Date(Date.now() + 60_000).toISOString() } as const;
-      const now = { number: 12, head: 'gritship/task-1', end };
+      const now = {
+        number: 12,
+        head: 'gritship/task-1',
+        commit: merged,
+        base: gitIn(at.from, 'branch', '--show-current'),
+        end,
+      };
       await follow('thing', at.root, () => Promise.resolve(now));
       reopen('thing', 1, at.root);
 

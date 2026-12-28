@@ -1,6 +1,7 @@
 // The pictures of a website before and after a change. This file finds the built pages, says which of
 // them differ, and which part of a page the owner sees. No AI is asked, and nothing here opens a
 // window: the app hands in the camera, which is src/main/camera.ts.
+import type { Workflow } from '../../shared/workflow';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Pictured, Pictures } from '../../shared/board';
@@ -32,6 +33,8 @@ export interface Shot {
 
 /** What draws a page of a folder of built files. Only the app can open a window. */
 export interface Camera {
+  /** Zero on success, a failed step number, or null when the page could not run. */
+  run?: (site: string, flow: Workflow) => Promise<number | null>;
   /** Null when the page could not be drawn. */
   take: (site: string, page: string) => Promise<Shot | null>;
   jpeg: (pixels: Buffer, width: number, height: number) => Buffer;

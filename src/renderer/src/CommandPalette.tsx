@@ -57,10 +57,16 @@ export function buildCommands(
         ? [
             {
               id: 'changes',
-              label: 'Changes & PRs',
+              label: 'Changes',
               sub: p,
               shortcut: '⌘3',
               href: to(p, { on: 'changes' }),
+            },
+            {
+              id: 'pulls',
+              label: 'Pull requests',
+              sub: 'Sentinel · PRs · ' + p,
+              href: to(p, { on: 'pulls' }),
             },
           ]
         : []),

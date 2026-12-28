@@ -1,8 +1,10 @@
 import type { FormEvent } from 'react';
 import type { Priority, TaskKind } from '../../shared/board';
-import { steps, waitsForYou, type Stage } from './counting';
+import { waitingForStep } from '../../shared/initiative';
+import { Initiative } from './Initiative';
+import { standing, steps, waitsForYou, type Stage } from './counting';
 import { working, type Desk, type Screen } from './desk';
-import { plain, stopped } from './forging';
+import { plain, refusal, stopped } from './forging';
 import { Icon } from './Icon';
 import { By, Columns, Elapsed, Head, nameOf, Panel, Said, Stop, Two } from './Parts';
 import {
@@ -168,14 +170,29 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
   // A change of the user is quick, and one goes on at a time.
   const locked = doing.task !== undefined;
   const busy = working(state);
+  const approval = standing(task, facts)?.kind === 'approval';
+  const dependency = waitingForStep(board?.tasks ?? [], id);
   const smith = {
     task,
     project,
     worker,
     at: active.task,
-    stop: stopped(ai, busy.reading, worker),
-    locked,
+    stop: dependency ?? stopped(ai, busy.reading, worker),
+    locked: locked || !!dependency || (approval && edit !== null),
     start: () => (worker === 'beacon' ? acts.beaconWork(id) : acts.forge(id, 'code')),
+  };
+
+  const approvalNote = () => {
+    if (locked) return 'Saving changes to the board…';
+    if (edit) return 'Save or cancel your edits before approving.';
+    if (smith.stop) return smith.stop;
+    if (active.task !== null) return refusal('busy', String(active.task), worker);
+    return (
+      `Review the proposal first. Approval starts ${who} on this task only. ` +
+      (release?.on
+        ? 'Auto-deploy is on. A change that passes all release checks can go live.'
+        : 'Your usual checks and release settings apply.')
+    );
   };
 
   // The one after this task in the list, and after the last one the first.
@@ -244,6 +261,11 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
           ...(said.helm ? [said.helm] : []),
         ]}
       />
+      {approval && (
+        <p className="note" role="status">
+          {approvalNote()}
+        </p>
+      )}
       {(task.forged?.ok || active.task === id) && (
         <Strip stages={steps(task, forge, release, beacon?.work)} />
       )}
@@ -407,6 +429,13 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                 </div>
               )}
             </Panel>
+            <Initiative
+              key={id}
+              task={task}
+              tasks={board?.tasks ?? []}
+              desk={desk}
+              locked={locked || active.task === id}
+            />
             <Work
               {...smith}
               maker={atWork}

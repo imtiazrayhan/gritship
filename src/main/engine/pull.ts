@@ -1,7 +1,7 @@
 // The pull request for a change that GritShip pushed by itself. gh, the command-line tool of
 // GitHub, makes it with the sign-in that it holds on this Mac, and GritShip never reads that
-// sign-in. This is all that GritShip has gh write: it merges nothing, closes nothing and writes
-// no comment. What gh reads for the agents is in github.ts. No AI is asked, and no AI can start
+// sign-in. Sentinel's separate, commit-bound merge is in sentinelGit.ts.
+// What gh reads for the other agents is in github.ts. No AI is asked, and no AI can start
 // gh.
 import os from 'node:os';
 import type { Opened, Unopened } from '../../shared/board';

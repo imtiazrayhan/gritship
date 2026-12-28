@@ -1,5 +1,6 @@
 // What the app's main process and its page tell each other about the reading of a project.
 // Types only: the page gets no code from here.
+import type { ProductBrief } from './product';
 import type { EngineName } from './ai';
 
 /** The agents that come with the app. */
@@ -22,8 +23,11 @@ export interface Profile {
   about: string;
   /** Who it is for. The user can correct it. */
   audience: string;
+  /** Only fields saved by the owner. A scan cannot overwrite these. */
+  brief?: ProductBrief;
   /** What the project itself supports. Older readings omit this. */
   intelligence?: {
+    suggestions?: ProductBrief;
     value: string;
     market: string;
     advantage: string;
@@ -77,3 +81,5 @@ export type Unread =
 
 export type Read =
   { ok: true; profile: Profile } | { ok: false; why: Unread; detail: string | null };
+
+export type ProfileEdit = Pick<Profile, 'about' | 'audience' | 'brief'>;

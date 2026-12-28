@@ -157,9 +157,9 @@ export function aim(folder: string, who: Named, words: string): () => void {
  * neither. A file that cannot be read gives no direction: the run goes on without them.
  * `run` is false for work on a task, which gets the directions alone.
  */
-export function told(folder: string, who: Named, run = true): string {
+export function told(folder: string, who: Named | 'all', run = true): string {
   const directions = mine(kept(folder) ?? [], who);
-  const focus = (run && aims.get(aimOf(folder, who))) || '';
+  const focus = (run && who !== 'all' && aims.get(aimOf(folder, who))) || '';
   return [
     ...(directions.length
       ? [

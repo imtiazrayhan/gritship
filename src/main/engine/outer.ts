@@ -122,13 +122,19 @@ export interface Asking {
   timeout: number;
   /** True for a host that is called wherever it is. Without it, none is. */
   known?: (host: string) => boolean;
+  revision?: (commit: string) => void;
 }
 
 /** The host of an address, as a connection wants it. */
 const hostOf = (url: URL) => url.hostname.replace(/^\[(.*)\]$/, '$1');
 
 /** Asks for one page. It follows nothing, and reads nothing of the page itself. */
-function once(url: URL, signal: AbortSignal, known: (host: string) => boolean): Promise<Said> {
+function once(
+  url: URL,
+  signal: AbortSignal,
+  known: (host: string) => boolean,
+  revision?: Asking['revision'],
+): Promise<Said> {
   const host = hostOf(url);
   const open = known(host);
   return new Promise((resolve, reject) => {
@@ -148,6 +154,7 @@ function once(url: URL, signal: AbortSignal, known: (host: string) => boolean): 
         'accept-encoding': 'gzip, deflate',
         'sec-fetch-mode': 'cors',
         'user-agent': 'node',
+        ...(revision && { 'cache-control': 'no-cache' }),
       },
       // Nothing is kept open for a next page.
       agent: false,
@@ -159,6 +166,11 @@ function once(url: URL, signal: AbortSignal, known: (host: string) => boolean): 
       const { statusCode: status = 0, headers } = response;
       response.on('error', () => {});
       response.destroy();
+      if (revision && status >= 200 && status < 300 && url.protocol === 'https:') {
+        const value = headers['x-gritship-commit'];
+        if (typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(value))
+          revision(value.toLowerCase());
+      }
       const onward = [301, 302, 303, 307, 308].includes(status) ? headers.location : undefined;
       resolve({ status, onward: onward ?? null });
     });
@@ -178,14 +190,17 @@ const STEPS = 20;
  * status of the last page. Throws when there is no answer, and when a page sends the visitor to
  * this Mac or to another computer in its network.
  */
-export async function visit(url: string, { timeout, known = () => false }: Asking) {
+export async function visit(url: string, { timeout, known = () => false, revision }: Asking) {
   const signal = AbortSignal.timeout(timeout);
   let at = new URL(url);
   for (let step = 0; step <= STEPS; step++) {
-    const { status, onward } = await once(at, signal, known);
+    const { status, onward } = await once(at, signal, known, revision);
     if (onward === null) return status;
     // A site can name the next page without its host.
-    at = new URL(onward, at);
+    const next = new URL(onward, at);
+    // A redirect must not delegate deployment confirmation to another origin.
+    if (next.origin !== at.origin) revision = undefined;
+    at = next;
   }
   throw new Error('The page sends its visitors around for ever.');
 }

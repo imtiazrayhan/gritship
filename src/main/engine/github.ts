@@ -47,7 +47,10 @@ const ASKS = {
   ],
   pull: (repo: string, which: string) => [
     ...['pr', 'view', which, '--repo', repo],
-    ...['--json', 'closedAt,headRefName,isCrossRepository,mergedAt,number,state'],
+    ...[
+      '--json',
+      'baseRefName,closedAt,headRefName,headRefOid,isCrossRepository,mergedAt,number,state',
+    ],
   ],
   deployments: (repo: string, commit: string) => [
     ...['api', '--method', 'GET'],
@@ -273,6 +276,8 @@ export interface Pull {
   number: number;
   /** Its branch in the same repo. */
   head: string;
+  commit: string;
+  base: string;
   end: Pulled | null;
 }
 
@@ -295,10 +300,18 @@ export async function pull(
   const number = numberOf(row['number']);
   const head = branchName(row['headRefName']);
   const at = dateOf(row['state'] === 'MERGED' ? row['mergedAt'] : row['closedAt']);
-  if (!number || !head) return null;
-  if (row['state'] === 'OPEN') return { number, head, end: null };
+  const commit = commitName(row.headRefOid);
+  const base = branchName(row.baseRefName);
+  if (!number || !head || !commit || !base) return null;
+  if (row['state'] === 'OPEN') return { number, head, commit, base, end: null };
   if (!at || (row['state'] !== 'MERGED' && row['state'] !== 'CLOSED')) return null;
-  return { number, head, end: { as: row['state'] === 'MERGED' ? 'merged' : 'closed', at } };
+  return {
+    number,
+    head,
+    commit,
+    base,
+    end: { as: row['state'] === 'MERGED' ? 'merged' : 'closed', at },
+  };
 }
 
 /** The most deployments of one commit that are asked about. A repo can hold several websites. */

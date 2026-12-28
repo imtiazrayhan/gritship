@@ -1,11 +1,12 @@
 // What the screen of one project says about Forge, the agent that changes code. Words only, so
 // they can be tested without a window.
+import { confirmed } from '../../shared/deployment';
 import type { AiState } from '../../shared/ai';
 import type { Checks, Filed, Forged, Reading, Task, Unread, Worker } from '../../shared/board';
 import type { Patch, Unstarted } from '../../shared/forge';
 import type { Project } from '../../shared/project';
 import type { Release, Unturned } from '../../shared/release';
-import { moment } from './planning';
+import { moment, needsApproval } from './planning';
 import { toolName, trouble } from './reading';
 
 const label = (worker: Worker) => (worker === 'beacon' ? 'Beacon' : 'Forge');
@@ -20,13 +21,14 @@ export function able(
 
 /** What the button of Forge or Beacon says. `at` is the number of the task that agent works on, or null. */
 export function offer(
-  task: Pick<Task, 'id' | 'forged'>,
+  task: Pick<Task, 'id' | 'forged' | 'outside'>,
   at: number | null,
   worker: Worker = 'forge',
 ): string {
   const who = label(worker);
   if (at === task.id) return `${who} is at work…`;
-  return task.forged?.ok ? `Re-run ${who}` : `Run ${who} on this`;
+  if (task.forged?.ok) return `Re-run ${who}`;
+  return needsApproval(task) ? `Approve and run ${who}` : `Run ${who} on this`;
 }
 
 /** The minutes of work on a task after which GritShip begins no further correction. */
@@ -54,8 +56,8 @@ export function pledge(
   worker: Worker = 'forge',
 ): string {
   const main = live
-    ? `The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, when every check passed and there is nothing in it for you to look at first, such as a new package. No person reads it before that. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.${probed(script)} When it does not release such a change, it makes a pull request for it, ${WITH_GH}.`
-    : `For a branch that it pushed by itself, GritShip also makes the pull request, ${WITH_GH}. Nothing reaches the main branch: for that you merge the pull request on GitHub.`;
+    ? `The release is switched on. When Require pull requests is on, Sentinel’s merge settings apply. Otherwise GritShip can release a change directly if checks pass and nothing requires your review, such as a new package. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.${probed(script)} When it does not release such a change, it makes a pull request for it, ${WITH_GH}.`
+    : `For a branch that it pushed by itself, GritShip also makes the pull request, ${WITH_GH}. Nothing reaches the main branch automatically. Use Assisted mode in Pull requests or merge the pull request on GitHub.`;
   const opening =
     worker === 'beacon'
       ? 'Beacon fetches the newest state of the repo and has an AI write or edit the content for this task, in a folder and on a branch of its own.'
@@ -541,7 +543,7 @@ export function pulled(
   }
   if (pull.ok) {
     return {
-      said: `Pull request ${pull.number} for this change was open on GitHub on ${when}. The button at the top opens it. GritShip merges nothing. For the main branch, you merge the pull request on GitHub.`,
+      said: `Pull request ${pull.number} for this change was open on GitHub on ${when}. The button at the top opens it. Use Pull requests to review it with Sentinel.`,
       problem: false,
     };
   }
@@ -635,13 +637,26 @@ export function launched(
   }
   const pushed = `GritShip pushed the change to the main branch ${out.base} on ${when}.`;
   const hand = `To undo the release by hand, revert the commit ${out.commit.slice(0, 10)} on the main branch.`;
-  const held = `${pushed} The live page ${out.url} still answered 10 minutes later.`;
+  const status = !out.deployment
+    ? ''
+    : confirmed(out)
+      ? ' The live page reported commit ' +
+        out.commit.slice(0, 10) +
+        ' on ' +
+        moment(out.deployment.at, zone) +
+        '.'
+      : out.deployment.revision
+        ? ' The live page reported a different commit. Check the deployment before continuing.'
+        : ' Deployment unconfirmed. Set the X-GritShip-Commit response header on the live HTTPS page to the full Git commit ID.';
+  const held = `${pushed} The live page ${out.url} still answered 10 minutes later.${status}`;
   const trial = out.trial;
   const failed = trial?.end?.ran === true && trial.end.steps.some((step) => !step.ok);
+  if (out.test === 'held' && !trial && out.expectsTrial)
+    return { said: held + ' The live script did not run. Review the release.', problem: true };
   if (out.test === 'held' && !trial) {
     return {
       said: `${held} That shows that the page is up. It does not show that the change is right.`,
-      problem: false,
+      problem: !!out.deployment?.revision && !confirmed(out),
     };
   }
   if (trial && !failed) {
@@ -719,7 +734,7 @@ export function launched(
 /** What the release switch of a project does, said next to it. */
 export function mandate(release: Release): string {
   const what =
-    'a change that GritShip pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and in which there is nothing for you to look at first, such as a changed script of package.json, a new package, a test that is left out or a change of the database. Any other change waits for you.';
+    'unless you require pull requests, an eligible change can go straight to the main branch without a person reading it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and in which there is nothing for you to look at first, such as a changed script of package.json, a new package, a test that is left out or a change of the database. Any other change waits for you. The following applies to direct releases.';
   const test = (page: string) =>
     `GritShip looks at ${page} before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right.`;
   return release.on && release.url
@@ -750,6 +765,8 @@ export function unturned(why: Unturned): string {
       return 'This is not the address of a page on the web. Type one such as www.your-product.com.';
     case 'down':
       return 'The page gave no answer, or it answered with an error or asked for a sign-in. The switch stays as it was: GritShip tests a release on a page that answers.';
+    case 'workflow':
+      return 'Use a local path, then click, fill or expect. End with an expectation.';
     case 'script':
       return 'This is not the name of a script. Type one as it stands in the package.json of the repo, such as test:live. It has at most 64 letters, digits and the signs : _ . - and does not begin with a dash.';
   }
