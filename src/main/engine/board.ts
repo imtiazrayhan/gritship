@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import type { Answered } from '../../shared/activity';
+import type { Choice, FeatureDecision, Proposal } from '../../shared/feature';
 import type {
   Board,
   Changed,
@@ -70,6 +71,7 @@ import { write } from './atomic';
 import { told as directed } from './direct';
 import { LEFT_OUT, withScope } from './exec';
 import { data, visible } from './fence';
+import { decisionsOf } from './feature';
 import { investigate, pending, preventionBrief, preventionOf, sourceOf } from './prevention';
 import { investigationBrief, type Investigation } from './investigation';
 import { regressionId } from './regression';
@@ -399,6 +401,7 @@ export const isDate = (value: unknown): value is string =>
 interface Saved {
   tasks: Task[];
   last: Ran | null;
+  features?: FeatureDecision[];
 }
 
 /** Every reason for no list. The compiler asks here for a name that is new. */
@@ -995,8 +998,13 @@ function savedOf(raw: string): Saved | null {
       linked.add(id);
     }
   }
-  // How the last run ended is of no worth without its tasks, so a bad one is only left out.
-  return { tasks, last: ranOf(saved['last']) };
+  // Dropping a decision could let the same proposal be approved a second time.
+  const features =
+    saved.features === undefined
+      ? []
+      : decisionsOf(saved.features, new Set(tasks.map((t) => t.id)));
+  if (!features) return null;
+  return { tasks, last: ranOf(saved['last']), ...(features.length ? { features } : {}) };
 }
 
 function save(folder: string, board: Saved): void {
@@ -1529,7 +1537,7 @@ async function work(
     ...recordsOf(found.map(({ name, record }) => [name, record])),
   };
   // The board says how the last run of Radar ended, also after a run of another agent.
-  save(folder, { tasks: [...board.tasks, ...added], last: as ? board.last : ran });
+  save(folder, { ...board, tasks: [...board.tasks, ...added], last: as ? board.last : ran });
   if (!as && !strangers && project.repo) {
     try {
       revise(folder, profile.read, value['intelligence']);
@@ -1616,7 +1624,7 @@ export const going = (run: { since: string } | undefined): { running: boolean; s
 const boardOf = (folder: string, last?: Ran): Board => {
   const saved = load(folder) ?? { tasks: [], last: null };
   return {
-    tasks: saved.tasks,
+    ...saved,
     last: last ?? saved.last,
     ...going(running.get(folder)),
     room: roomOf(saved.tasks),
@@ -1673,7 +1681,7 @@ export function known(name: unknown, root = projectsRoot): Board {
 function change(
   name: unknown,
   root: string,
-  to: (tasks: Task[], project: Project) => Task[] | Changed,
+  to: (tasks: Task[], project: Project, board: Saved) => Task[] | Changed,
 ): Changed {
   const project = find(name, root);
   if (!project) return not('unknown');
@@ -1681,7 +1689,7 @@ function change(
   try {
     const board = load(folder);
     if (!board) return not('unreadable');
-    const next = to(board.tasks, project);
+    const next = to(board.tasks, project, board);
     if (!Array.isArray(next)) return next;
     save(folder, { ...board, tasks: next });
     return { ok: true, board: boardOf(folder) };
@@ -1751,6 +1759,62 @@ export function add(name: unknown, own: unknown, root = projectsRoot): Changed {
     ...tasks,
     { id: nextId(tasks), ...words, added: now(), by: 'you' },
   ]);
+}
+
+/** The decision and all its tasks must survive a quit together. Like other owner
+ * tasks, they wait for Helm to assess them before any automatic assignment. */
+export function recordFeature(
+  name: string,
+  chat: number,
+  proposal: Proposal,
+  choice: Choice,
+  root: string,
+): Changed {
+  return change(name, root, (tasks, project, board) => {
+    const { tasks: steps, ...feature } = proposal;
+    if (board.features?.some((d) => d.id === feature.id)) {
+      return not('failed', 'You already decided on this proposal.');
+    }
+    const at = now();
+    const added: Task[] = [];
+    const first = nextId(tasks);
+    if (choice === 'approve') {
+      for (const step of steps) {
+        const key = keyOf(step.title);
+        const duplicate = [...tasks, ...added].find(
+          (t) =>
+            !t.closed &&
+            (key ? keyOf(t.title) === key : t.title.toLowerCase() === step.title.toLowerCase()),
+        );
+        if (duplicate) {
+          return not(
+            'failed',
+            'A task already has the title “' + step.title + '”. Ask Helm to revise the proposal.',
+          );
+        }
+        added.push({
+          ...step,
+          id: first + added.length,
+          key,
+          why: feature.why,
+          evidence: [
+            'Approved feature · ' + feature.title,
+            'Scope · ' + feature.scope,
+            'Success criteria · ' + feature.acceptance,
+          ].join('\n'),
+          auto: false,
+          added: at,
+          by: 'you',
+        });
+      }
+    }
+    const ids = added.map((t) => t.id);
+    if (project.repo && added[0] && ids.length > 1) {
+      added[0].initiative = { title: feature.title, acceptance: feature.acceptance, steps: ids };
+    }
+    board.features = [...(board.features ?? []), { ...feature, chat, at, tasks: ids }];
+    return [...tasks, ...added];
+  });
 }
 
 /** Changes the fields of a task that the owner edited. */

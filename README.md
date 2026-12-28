@@ -110,7 +110,7 @@ Choose **All projects** in the same menu to see how many items need your attenti
 
 In a repository’s **Settings → Project**, expand **Product brief**. Record the core workflow, features, business model, customer friction, constraints and reasons for decisions. A scan can suggest facts with sources. Use a suggestion or write your own words, then save. Later scans refresh the suggestions and preserve saved facts. Clear a field and save to remove it.
 
-The brief stays in the local profile and goes to your AI provider as context for Helm’s board work, Radar, Forge and Beacon on the repository. It grants no permissions. GritShip omits it from web searches, custom agents and jobs based on incoming issues or mail. Leave out personal details and secrets.
+The brief stays in the local profile and goes to your AI provider as context for Helm’s chats and board work, Radar, Forge and Beacon on the repository. It grants no permissions. GritShip omits it from web searches, custom agents and jobs based on incoming issues or mail. Leave out personal details and secrets.
 
 ## The agents
 
@@ -118,7 +118,7 @@ Helm leads the team. Projects with a GitHub repository can also turn on Sentinel
 
 | Agent | What it does |
 | --- | --- |
-| Helm | Decides which agent works next, and gives Forge code tasks and Beacon content tasks |
+| Helm | Helps you choose and plan features, decides which agent works next, and gives Forge code tasks and Beacon content tasks |
 | Radar | Reads the product and the known security faults of its packages and, when enabled, its failed runs and Dependabot alerts on GitHub and the speed of its live page, and turns them into tasks |
 | Forge | Builds a code task, checks it, releases it, and tests the live site |
 | Beacon | Finds search improvements for pages that already exist, proposes pages that the product lacks, and writes or edits content for content tasks |
@@ -129,7 +129,15 @@ In **Drafts**, choose **Send with Gmail** or **Send with Resend** to review the 
 
 You can also set up your own agents and connect the services they need. You give an agent a name and an assignment, and it adds tasks. Two services work, GitHub and Gmail. Others are not built yet.
 
-Use the chat at the top of the overview to write to Helm, Radar, Forge, Beacon, Signal or an agent of your own. The agent answers from your code or your site, with tools that only read. A message can also start work: a run of the agent, a new task, a comment under a task, Forge on a code task, Beacon on a content task, or a direction that the agent, or each agent of the project, keeps for all its later work. What GritShip keeps or writes is your message, word for word, and never the words of the AI. [Chat](https://www.gritship.com/docs/chat) in the docs says what each message can lead to.
+Use the [chat](https://www.gritship.com/docs/chat) at the top of Overview to write to any agent. The agent can read your code or site. You can ask it to run, start work on a task, add a task, comment or save a direction. Direct requests to add a task, comment or direction use your own words.
+
+## Plan a feature with Helm
+
+In **Overview**, select **Helm → Plan a feature**. Ask “Should we build team invitations or advanced analytics first?” Helm can compare the options against your project and 30-day plan, question assumptions and suggest a small first version. Choose an option or ask for a proposal.
+
+Open **Review proposal** to see the reasoning, scope, success criteria and up to five tasks. Ask for changes in the chat, decline the draft or approve the latest version. Only approval adds the proposed tasks. In a repository, multiple tasks form an ordered initiative. Helm can assign eligible work on a later round under your Autopilot settings.
+
+Open **Helm → Feature decisions** to revisit decisions, discussions and tasks. Helm receives the ten most recent decisions in future chats. Start a new chat for direct commands.
 
 ## How Helm finds work
 

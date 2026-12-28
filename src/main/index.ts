@@ -47,6 +47,7 @@ import {
 import {
   allow,
   answered,
+  decideFeature,
   known as chatsOf,
   remove as forget,
   send as sendChat,
@@ -712,6 +713,7 @@ function start(): void {
   // message of the owner, and the number of a chat or of an agent is only compared with the
   // ones on the disk. A run that a message starts is started as Helm starts it.
   answer('chat:send', (name, to, text) => sendChat(name, to, text, alone.helm));
+  answer('chat:decide', (name, id, proposal, choice) => decideFeature(name, id, proposal, choice));
   answer('chat:answered', (name, id) => answered(name, id));
   answer('chat:allow', (name, id, at) => allow(name, id, at, alone.helm));
   answer('chat:forget', (name, id) => forget(name, id));

@@ -47,6 +47,50 @@ const answer = (id: number, when: string): Entry => ({
 const board = { ...screen().state.facts.board!, tasks: [task(9), task(12), task(14)] };
 
 describe('the screen of Helm', () => {
+  it('keeps the reasons for a feature decision with links to its discussion and tasks', () => {
+    const feature = {
+      title: 'Team invitations',
+      id: 'a',
+      chat: 7,
+      at: at('13:03'),
+      tasks: [9, 12],
+      scope: 'One invite at a time.',
+      why: 'Teams need to share access.',
+      acceptance: 'An invite can be accepted once.',
+    };
+    const html = drawn({
+      board: {
+        ...board,
+        features: [feature, { ...feature, id: 'b', tasks: [], title: 'Bulk invitations' }],
+      },
+      chats: {
+        ...screen().state.facts.chats!,
+        chats: [
+          {
+            id: 7,
+            who: 'helm',
+            answering: false,
+            messages: [
+              {
+                by: 'agent',
+                at: at('13:02'),
+                text: 'Review it.',
+                proposal: { ...feature, tasks: [] },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(html).toContain('Feature decisions');
+    expect(html).toContain('Approved');
+    expect(html).toContain('Declined');
+    expect(html).toContain(feature.why);
+    expect(html).toContain('href="#/p/thing/chats/7"');
+    expect(html).toContain('href="#/p/thing/tasks/12"');
+    expect(html.indexOf('Bulk invitations')).toBeLessThan(html.indexOf('Team invitations'));
+  });
+
   it('has the three numbers of Helm', () => {
     expect(numbers(drawn({ helm: { ...helm, waits: [12, 9] } }))).toEqual([
       ['Next look', 'In 6 minutes', 'Every 10 minutes'],

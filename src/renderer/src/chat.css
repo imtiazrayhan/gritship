@@ -192,3 +192,99 @@ main .bar textarea {
   flex: 1;
   min-width: 0;
 }
+
+/* ---- Feature planning with Helm */
+
+.write > div:has(.plan-feature) {
+  flex-wrap: wrap;
+}
+
+.plan-feature[aria-pressed='true'] {
+  color: var(--blue);
+  background: var(--blue-fill);
+}
+
+.feature-card {
+  max-width: 76ch;
+  margin-top: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--over);
+}
+
+.feature-card .row {
+  align-items: center;
+}
+
+.feature-card > .row:last-of-type {
+  margin-top: 12px;
+}
+
+.feature-card > p {
+  color: var(--muted);
+}
+
+.feature-review {
+  width: min(600px, calc(100vw - 48px));
+}
+
+.feature-review > .row {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.feature-review h2 {
+  flex: 1;
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.feature-review h2:focus {
+  outline: none;
+}
+
+.feature-spec {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0 20px;
+}
+
+.feature-spec dt {
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.feature-review ol {
+  margin: 10px 0 16px;
+  padding: 0 16px;
+  border-radius: 8px;
+  background: var(--over);
+}
+
+.feature-review li {
+  padding: 12px 0;
+}
+
+.feature-review > .note {
+  margin-bottom: 16px;
+}
+
+.feature-history .shut > summary {
+  flex-wrap: wrap;
+  width: 100%;
+  padding: 8px 0;
+  color: var(--ink);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.feature-history .shut + .shut {
+  border-top: 1px solid var(--rule);
+}
+
+.feature-history .hint {
+  margin-left: auto;
+}

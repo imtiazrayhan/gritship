@@ -4,12 +4,15 @@
 import type { EngineName } from './ai';
 import type { Author, Worker } from './board';
 import type { Unstarted } from './forge';
+import type { Proposal } from './feature';
 
 /** The agent of a chat: one of GritShip's five, or one of the owner's own with the name that it had then. */
 export type Partner = 'helm' | 'radar' | 'forge' | 'beacon' | 'signal' | Author;
 
 /** An agent as a request names it: one of the owner's own by its number. */
 export type Named = Exclude<Partner, Author> | number;
+
+export type Destination = ({ chat: number } | { who: Named }) & { planning?: true };
 
 /**
  * Why something that a message asked for was not done. When Forge did not begin, the reason is
@@ -100,6 +103,8 @@ export type Message =
       text: string;
       /** The engine that answered. */
       model?: EngineName;
+      /** A draft for review in a Helm chat. No work starts from a draft. */
+      proposal?: Proposal;
       led?: Led;
       /** Why there is no answer. */
       failed?: { why: Unanswered; detail: string | null };
@@ -107,6 +112,8 @@ export type Message =
 
 /** One chat of the owner with one agent. */
 export interface Chat {
+  /** A Helm conversation where messages can only discuss and draft features. */
+  planning?: true;
   /** Counted up within the project, from 1. */
   id: number;
   who: Partner;

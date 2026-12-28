@@ -101,6 +101,73 @@ describe('ChatScreen', () => {
   });
 
   describe('what a message led to', () => {
+    const proposal = {
+      id: 'latest',
+      title: 'Weekly exports',
+      why: 'Share the last week without sharing an account.',
+      scope: 'Only the previous week.',
+      acceptance: 'The file matches all seven days.',
+      tasks: [
+        {
+          title: 'Export CSV',
+          priority: 'p2',
+          kind: 'code',
+          todo: 'Add a button.',
+          done: 'The CSV has seven rows.',
+        },
+        {
+          title: 'Explain CSV',
+          priority: 'p3',
+          kind: 'content',
+          todo: 'Write a guide.',
+          done: 'It names the button.',
+        },
+      ],
+    };
+    const planned = chat(
+      [
+        you('13:02', 'Plan exports.'),
+        agent('13:03', 'Here.', { proposal: { ...proposal, id: 'first' } }),
+        you('13:04', 'One week only.'),
+        agent('13:05', 'Revised.', { proposal }),
+      ],
+      { who: 'helm', planning: true },
+    );
+
+    it('offers feature planning only with Helm, and reviews only the newest draft', () => {
+      expect(drawn(chat([you('13:00', 'How?')], { who: 'helm' }))).toContain('Plan a feature');
+      expect(drawn(chat([you('13:00', 'How?')]))).not.toContain('Plan a feature');
+      const html = drawn(planned);
+      expect(html).toContain('Feature planning');
+      expect(html).toContain('Earlier draft');
+      expect(html).toContain('Review proposal · 2 tasks');
+      expect(html.match(/Approve and add 2 tasks/g)).toHaveLength(1);
+      expect(html).toContain('>Decline</button>');
+      for (const detail of [
+        proposal.scope,
+        proposal.why,
+        proposal.acceptance,
+        ...proposal.tasks.flatMap((step) => [step.title, step.todo, step.done]),
+      ]) {
+        expect(html).toContain(detail);
+      }
+      expect(drawn({ ...planned, answering: true })).toContain(
+        'disabled="">Approve and add 2 tasks',
+      );
+    });
+
+    it('links approved work, and leaves no decision buttons after either choice', () => {
+      const decided = (tasks: number[]) =>
+        drawn(planned, { board: { tasks: [], features: [{ id: 'latest', tasks }] } });
+      const approved = decided([9, 22]);
+      expect(approved).toContain('Approved');
+      expect(approved).toContain('href="#/p/thing/tasks/9"');
+      expect(approved).toContain('href="#/p/thing/tasks/22"');
+      expect(approved).not.toContain('Approve and add');
+      expect(decided([])).toContain('Declined');
+      expect(decided([])).not.toContain('Approve and add');
+    });
+
     it('says what was done, with the way to the task', () => {
       expect(came(led({ did: 'kept' }))).toEqual(['Kept as a direction for Radar']);
       expect(came(led({ did: 'noted', task: 9 }))).toEqual([
