@@ -30,7 +30,13 @@ export function SignalScreen({ desk, state, ai }: Screen) {
       state={state}
       who="signal"
       name="Signal"
-      sub="Finds potential contacts and drafts outreach emails for review."
+      sub={
+        helm?.autonomy?.sender
+          ? 'Scheduled runs can send new drafts from ' +
+            helm.autonomy.sender.address +
+            '. Manual runs only draft emails.'
+          : 'Finds potential contacts and drafts outreach emails for review.'
+      }
       numbers={signal ? numbers(signal, dayOf(new Date())) : []}
       beforeFirstRun={ready && !signal?.last && signal?.readable === true}
       said={now ? aloud(now) : fault ? { text: fault, problem: true } : null}

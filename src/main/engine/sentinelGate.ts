@@ -8,6 +8,8 @@ import { atWork, branchOf } from './forge';
 import { load as activity } from './log';
 import { stateOf } from './release';
 import type { RecordOfPull } from './sentinelState';
+import { autonomyOf } from './autonomy';
+import { fallback } from './sentinelPolicy';
 import { workflowHold } from './workflow';
 
 export function linked(pr: PullRequest, tasks: readonly Task[]) {
@@ -69,6 +71,7 @@ export function preview(
     ((pr.merge !== 'clean' || pr.ci !== 'passed') && !outdated(saved)) ||
     release.workflow ||
     !task?.auto ||
+    task.approval ||
     task.outside ||
     task.closed ||
     !made?.ok ||
@@ -129,6 +132,7 @@ function manages(folder: string, task: Task, pr: PullRequest): Entry['managed'] 
   const made = task.forged;
   if (
     !task.auto ||
+    task.approval ||
     task.outside ||
     task.closed ||
     !made?.ok ||
@@ -229,24 +233,29 @@ export function entry(
     if (!managed) manual.push('This task was not cleared for automatic release.');
     else if (needsChecks || reread)
       manual.push('Automatic merging waits for checks and review on the proposed merge.');
-    if (!policy.requirePull || !release.on || !release.url || release.script)
+    if (
+      !release.on ||
+      release.script ||
+      ((!policy.requirePull || !release.url) && !fallback(folder))
+    )
       manual.push('Automatic merges require PR routing and auto-deploy without a live script.');
   }
   const correction =
     review && (review.findings.length || pr.ci === 'failed' || pr.merge === 'conflicts');
+  const exhausted = attempts >= 2 && autonomyOf(folder)?.mode !== 'full';
   const editable = !!(
     task?.auto &&
     !task.outside &&
     made?.ok &&
     !made.cleared &&
     !blockers.length &&
-    attempts < 2 &&
+    !exhausted &&
     pr.approval !== 'changes'
   );
   const canUpdate = update && editable && !review.findings.length && pr.approval !== 'unknown';
   const canFix = !!(correction && editable && !update);
   if (update) blockers.push('Update the branch with the repaired base before merging.');
-  if ((correction || update) && attempts >= 2)
+  if ((correction || update) && exhausted)
     blockers.push('Two corrections attempted. Review the remaining findings.');
   else if (review?.findings.length) blockers.push('Resolve the review findings before merging.');
   if (pr.ci !== 'passed')

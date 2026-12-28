@@ -70,7 +70,7 @@ export interface Bridge {
      * Makes a project from a link. For a repo this clones it, which can take minutes. The project
      * starts on its own. A verified live URL enables auto-deploy for a new repo.
      */
-    add(link: string, liveUrl?: string): Promise<Added>;
+    add(link: string, liveUrl?: string, choice?: Helm['autonomy']): Promise<Added>;
     /** What is known of a project, and whether an AI reads it now. No AI is asked. */
     known(name: string): Promise<Known>;
     /**
@@ -154,6 +154,8 @@ export interface Bridge {
     /** Switches on or off that Helm has Signal run for a project by itself, while Helm is on too. */
     signal(name: string, on: boolean): Promise<Helm>;
     budget(name: string, on: boolean): Promise<Helm>;
+    social(name: string): Promise<Helm>;
+    autonomy(name: string, choice: NonNullable<Helm['autonomy']> | 'standard'): Promise<Helm>;
     /**
      * Sets the hours in which Helm starts nothing by itself for a project, or takes them away with
      * null. What goes on already goes on, and what the user starts always runs.

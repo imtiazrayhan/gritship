@@ -11,7 +11,7 @@ import { Every, Give, Going, Itself, LookNow, Rounds } from './Lead';
 import { ahead, busy, caution, errand, rhythm, routine, TIMERS, upcoming } from './steering';
 
 const pace = {
-  every: 10,
+  every: 5,
   stale: 24,
   quiet: 6,
   few: 5,

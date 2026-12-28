@@ -60,7 +60,7 @@ A coder without a shell does the task from your words alone. A vague task costs 
 - evidence: the file and the line, and what the code does there.
 - todo: the change as behaviour, the files that it touches, and the pattern of the repository to follow: "check it the way api/avatar.ts does". Say what to leave alone when that is easy to get wrong.
 - done: something that can be checked: "a POST without a token gets 401, and a test covers it". Never "works".
-- auto: true only when the whole change is in the repository, is small, and the checks of the project can show it. A choice about how the product should behave is the owner's: file it with auto false, and say what has to be decided.
+- auto: true only when the whole change is in the repository, is small, and the checks of the project can show it. For routine choices the owner delegated in this request, follow the product brief and existing behavior. For other decisions, set auto to false and explain what needs deciding.
 
 ## Two more files
 

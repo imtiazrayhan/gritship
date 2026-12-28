@@ -67,6 +67,28 @@ const drawn = (
       id={id}
     />,
   );
+it('offers the latest local social post to copy and a manual way to write another', () => {
+  const html = drawn(known([]), 'waiting', null, {
+    facts: {
+      signal: known([]),
+      helm: { autonomy: { mode: 'full' }, posts: [{ at, text: 'A useful product tip.' }] },
+    },
+  });
+  expect(html).toContain('A useful product tip.');
+  expect(html).toContain('Copy post');
+  expect(html).toContain('Write a post');
+  expect(html).toContain('Helm drafts a post each day');
+});
+
+it('keeps earlier posts available to copy after returning to Standard autopilot', () => {
+  const html = drawn(known([]), 'waiting', null, {
+    facts: { signal: known([]), helm: { posts: [{ at, text: 'An earlier tip.' }] } },
+  });
+  expect(html).toContain('An earlier tip.');
+  expect(html).toContain('Copy post');
+  expect(html).not.toContain('Helm drafts a post each day');
+});
+
 /** The rows of the list, each as its address, whether it is the open one, and its text. */
 const rows = (html: string) =>
   [...html.matchAll(/<li>(.*?)<\/li>/g)].map(([, row = '']) => ({

@@ -81,6 +81,15 @@ describe('standing', () => {
     expect(standing(task(1, { forged: made({ released: live() }) }), none)).toBeNull();
   });
 
+  it('keeps repairs on the board without counting them as owner approvals', () => {
+    const one = task(1, { forged: made({ checks: broken }) });
+    const two = task(2, { auto: true, approval: true });
+    const now = facts([one, two], { helm: { waits: [], retries: [1] } as never });
+    expect(standing(one, now)?.text).toBe('Retry scheduled');
+    expect(waitsForYou(now)).toEqual([two]);
+    expect(standing(two, now)?.kind).toBe('approval');
+  });
+
   it('says what a task waits for, or what failed', () => {
     const asks = [{ at: at(20), text: 'Which?', by: 'helm' as const, asks: true as const }];
     const of = (more: Partial<Task>) => standing(task(1, more), none);

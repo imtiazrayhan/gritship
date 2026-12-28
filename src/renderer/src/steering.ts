@@ -260,6 +260,7 @@ export function errand(on: boolean, pace: Pace, worker: Worker = 'forge'): strin
  * the release is switched on for it, or null, and `script` the script that tests the live site then.
  */
 export function caution(live: string | null, script?: string): Line {
+  if (live === '') return { text: further({ on: true, url: null }), problem: true };
   return live
     ? {
         text: `Auto-deploy is on. Require pull requests sends changes through the PR queue. Otherwise a change can go live without your approval when every check passes and nothing needs your review. For direct releases, GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.${probed(script)}`,
@@ -555,11 +556,13 @@ export const WRITES = 'Take content tasks from Helm';
 export const share = (worker: Worker = 'forge'): string =>
   `Each round, Helm picks the most important ${worker === 'beacon' ? 'content task' : 'task'} ${AGENT[worker]} can do alone.`;
 
-/** What Forge does with a change while the release switch is on. Without a live page it cannot be turned on. */
+/** What Forge does with a change while the release switch is on. */
 export const further = ({ on, url }: Release): string =>
-  on || url
-    ? 'Eligible changes can reach the main branch automatically. Require pull requests prevents direct releases.'
-    : 'Eligible changes can reach the main branch automatically. Require pull requests prevents direct releases. To switch it on, name the live page first.';
+  on && !url
+    ? 'Eligible changes can reach the main branch automatically without a live check or rollback.'
+    : on || url
+      ? 'Eligible changes can reach the main branch automatically. Require pull requests prevents direct releases.'
+      : 'Eligible changes can reach the main branch automatically. Require pull requests prevents direct releases. To switch it on, name the live page first.';
 
 /** What Helm does while the switch for Radar, Beacon or Signal is on: a title, and a line under it. */
 export function cadence(which: Timer, pace: Pace): { title: string; words: string } {

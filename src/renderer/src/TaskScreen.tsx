@@ -460,7 +460,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
               {...smith}
               maker={atWork}
               step={active.step}
-              live={release?.on ? release.url : null}
+              live={release?.on ? (release.url ?? '') : null}
               script={release?.script}
               check={() => acts.forge(id, 'checks')}
               mend={() => acts.forge(id, 'fix')}

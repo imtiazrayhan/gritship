@@ -1,6 +1,7 @@
 // What the screen of one project says about its tasks, about a run of Radar, the agent that
 // finds the work, and about what the user does with a task. Words only, so they can be tested
 // without a window.
+import { labels } from '../../shared/autonomy';
 import type { Doer } from '../../shared/activity';
 import type { Agent } from '../../shared/agents';
 import type { AiState } from '../../shared/ai';
@@ -169,12 +170,22 @@ export const makerOf = (task: Pick<Task, 'kind' | 'agent' | 'outside' | 'forged'
   task.forged?.worker ?? (task.forged?.ok ? 'forge' : workerOf(task));
 
 /** A missed start leaves the proposal waiting for the same one-time decision. */
-export function needsApproval({ outside, forged }: Pick<Task, 'outside' | 'forged'>) {
-  return !!outside?.able && (!forged || (!forged.ok && forged.why === 'later'));
+export function needsApproval({
+  outside,
+  forged,
+  approval,
+}: Pick<Task, 'outside' | 'forged' | 'approval'>) {
+  return !!(approval || outside?.able) && (!forged || (!forged.ok && forged.why === 'later'));
 }
 
 /** Who a task waits for. */
-export function doer(task: Pick<Task, 'auto' | 'by' | 'outside' | 'kind' | 'agent'>): string {
+export function doer(
+  task: Pick<Task, 'auto' | 'by' | 'outside' | 'kind' | 'agent' | 'approval' | 'area'>,
+): string {
+  if (task.approval)
+    return task.area
+      ? labels[task.area] + ' · You chose to approve this work first.'
+      : 'Unclassified work needs your approval.';
   const agent = workerOf(task) === 'beacon' ? 'Beacon' : 'Forge';
   if (task.outside) {
     const read =

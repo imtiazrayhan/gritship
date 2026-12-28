@@ -35,6 +35,8 @@ import type {
 } from '../../shared/helm';
 import type { AgentId, Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
+import { compose, dueSocial, postsOf } from './social';
+import { automatic, workAreas, type Sender } from '../../shared/autonomy';
 import type { Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
 import { startedIn } from './agy';
@@ -77,6 +79,8 @@ import { endOf, follow, known as forgeOf, mend, work, workContent } from './forg
 import { isQuiet, quietOf } from './hours';
 import { onSleep } from './power';
 import { refresh as reviewPulls } from './sentinel';
+import { autonomyOf, parseAutonomy, sameSender, saveAutonomy } from './autonomy';
+import { known as senders } from './mail';
 import { policy } from './sentinelPolicy';
 import { stateOf as services } from './services';
 import {
@@ -91,7 +95,7 @@ import {
 } from './profile';
 import { gitRefusal, list, projectsRoot } from './project';
 import { radar, unchanged } from './radar';
-import { dayOf, known as signalOf, run as runSignal, soughtOf } from './signal';
+import { dayOf, known as signalOf, run as runSignal, send, soughtOf, type Post } from './signal';
 
 /** The tasks that Helm deals with in one job. The others wait for the next round. */
 export const AT_ONCE = 5;
@@ -100,7 +104,7 @@ export const AT_ONCE = 5;
  * worth of drafts is waiting so that new drafts do not go stale.
  */
 export const PACE: Pace = {
-  every: 10,
+  every: 5,
   stale: 24,
   quiet: 6,
   few: 5,
@@ -128,27 +132,29 @@ const PART = object({
 });
 
 /** The shape of the answer: one entry for each task that Helm was asked about. */
-const SHAPE = object({
-  tasks: {
-    type: 'array',
-    items: object({
-      id: { type: 'integer' },
-      reply: text,
-      asks: { type: 'boolean' },
-      choices: { type: 'array', items: text, maxItems: CHOICES },
-      status: same('open', 'done', 'unwanted'),
-      priority: same('p1', 'p2', 'p3'),
-      kind: same('code', 'content'),
-      title: text,
-      why: text,
-      todo: text,
-      done: text,
-      auto: same('yes', 'no'),
-      split: { type: 'array', items: PART, maxItems: 3 },
-    }),
-    maxItems: AT_ONCE,
-  },
-});
+const shape = (classify: boolean) =>
+  object({
+    tasks: {
+      type: 'array',
+      items: object({
+        id: { type: 'integer' },
+        reply: text,
+        ...(classify && { area: { type: 'string', enum: workAreas } }),
+        asks: { type: 'boolean' },
+        choices: { type: 'array', items: text, maxItems: CHOICES },
+        status: same('open', 'done', 'unwanted'),
+        priority: same('p1', 'p2', 'p3'),
+        kind: same('code', 'content'),
+        title: text,
+        why: text,
+        todo: text,
+        done: text,
+        auto: same('yes', 'no'),
+        split: { type: 'array', items: PART, maxItems: 3 },
+      }),
+      maxItems: AT_ONCE,
+    },
+  });
 
 /**
  * The answer of a model as decisions about the tasks that it was asked about. What it says of
@@ -167,6 +173,7 @@ function decided(value: unknown, asked: readonly Task[]): Decision[] {
     const parts: unknown[] = Array.isArray(entry['split']) ? (entry['split'] as unknown[]) : [];
     decisions.push({
       id: task.id,
+      area: workAreas.find((area) => area === entry.area),
       reply,
       asks: entry['asks'] === true,
       choices: choicesOf(entry['choices']),
@@ -437,7 +444,7 @@ const NEXT: Record<
     const { drafts, last, readable } = signalOf(name, root);
     if (!readable) return { ok: false, why: 'unreadable' };
     const waits = drafts.filter((draft) => !draft.closed).length;
-    return waits >= PACE.drafts
+    return waits >= PACE.drafts && !autonomyOf(path.join(root, name))?.sender
       ? { ok: false, why: 'drafts' }
       : after('signal', last, PACE.signal, tries);
   },
@@ -489,11 +496,45 @@ function repairUntil(tasks: readonly Task[], affected: Map<string, Task[]>, now:
   return until > now.getTime() ? new Date(until).toISOString() : undefined;
 }
 
+function rolledBack(task: Task) {
+  const release = task.forged?.ok && task.forged.released;
+  return release && release.ok && release.undo?.ok;
+}
+
+/** Retry only work Helm started. Owner edits, discarded changes, published
+ * branches and unsafe work folders must never become local retries. */
+function retryable(task: Task, starts: readonly Start[], now?: Date) {
+  const change = task.forged;
+  if (!task.auto || task.approval || task.outside || task.closed) return false;
+  if (change?.ok) {
+    if (
+      change.cleared ||
+      (change.pushed?.ok && !rolledBack(task)) ||
+      (change.checks?.marks && change.checks.marks !== 'unread') ||
+      (!change.checks && !change.review && !rolledBack(task)) ||
+      change.unrevised ||
+      (change.pushed &&
+        !change.pushed.ok &&
+        !['offline', 'failed', 'access', 'identity'].includes(change.pushed.why))
+    )
+      return false;
+  } else if (change?.why === 'unsafe') return false;
+  const attempts = starts.filter(
+    (s) => s.task === task.id && Date.parse(s.at) >= Date.parse(task.added),
+  );
+  const last = attempts.at(-1);
+  if (!last || (!change && attempts.some((s) => s.ended))) return false;
+  if (!now) return true;
+  const minutes = Math.min(24 * 60, PACE.retry * 2 ** Math.min(6, attempts.length - 1));
+  return now.getTime() - Date.parse(last.at) >= minutes * 60_000;
+}
+
 function eligible(
   tasks: readonly Task[],
   starts: readonly Start[],
   kind: TaskKind,
   delay?: string,
+  retryAt?: Date,
 ) {
   const unheard = waiting(tasks);
   return tasks.filter(
@@ -501,16 +542,21 @@ function eligible(
       !task.closed &&
       (!delay || task.repairs || task.priority === 'p1' || task.by === 'you') &&
       task.auto &&
+      !task.approval &&
       !task.outside &&
       kindOf(task) === kind &&
-      untouched(task.forged) &&
       prerequisite(tasks, task.id) === null &&
       !unheard.includes(task) &&
       !task.notes?.findLast((note) => note.by === 'helm')?.asks &&
       // A deleted board can reuse the number of an earlier task.
-      !starts.some(
-        (one) => one.ended && one.task === task.id && Date.parse(one.at) >= Date.parse(task.added),
-      ),
+      ((untouched(task.forged) &&
+        !starts.some(
+          (one) =>
+            (retryAt || one.ended) &&
+            one.task === task.id &&
+            Date.parse(one.at) >= Date.parse(task.added),
+        )) ||
+        (retryAt && retryable(task, starts, retryAt))),
   );
 }
 
@@ -519,14 +565,21 @@ function enabled(saved: Saved, tasks: readonly Task[], field: Field) {
   return on && !stopOf(field, saved.tries, madeSince(tasks, field));
 }
 
-function discovery(project: Project, board: Scouted, saved: Saved, focus: Objective, now: Date) {
+function discovery(
+  project: Project,
+  board: Scouted,
+  saved: Saved,
+  focus: Objective,
+  now: Date,
+  full: boolean,
+) {
   const { tasks, last } = board;
   const workers = {
     code: enabled(saved, tasks, 'forge'),
     content: enabled(saved, tasks, 'content'),
   };
   if (!project.repo || !saved.on || (!workers.code && !workers.content)) return;
-  const delay = repairUntil(tasks, affectedByCheck(tasks), now);
+  const delay = full ? undefined : repairUntil(tasks, affectedByCheck(tasks), now);
   const code = eligible(tasks, saved.starts, 'code', delay);
   const content = eligible(tasks, saved.contentStarts ?? [], 'content', delay);
   const count = (workers.code ? code.length : 0) + (workers.content ? content.length : 0);
@@ -565,9 +618,31 @@ export function pick(
   kind: TaskKind = 'code',
   preferred: readonly number[] = [],
   now = new Date(),
+  full = false,
 ): Task | null {
   const affected = affectedByCheck(tasks);
-  const fit = eligible(tasks, starts, kind, repairUntil(tasks, affected, now));
+  const fit = eligible(
+    tasks,
+    starts,
+    kind,
+    full ? undefined : repairUntil(tasks, affected, now),
+    full ? now : undefined,
+  );
+  // Alternate due repairs and new work. Within repairs the longest wait wins.
+  if (full) {
+    const last = starts.at(-1);
+    const lastWasRetry = last && starts.some((s) => s.task === last.task && s !== last);
+    const due = fit.filter((t) => retryable(t, starts, now));
+    if (due.length && (!lastWasRetry || due.length === fit.length)) {
+      return due.reduce((first, next) =>
+        starts.findLastIndex((s) => s.task === first.id) <
+        starts.findLastIndex((s) => s.task === next.id)
+          ? first
+          : next,
+      );
+    }
+    for (const task of due) fit.splice(fit.indexOf(task), 1);
+  }
   // A task that no AI could work on goes behind the ones that were never tried, the oldest try
   // first. So one task that no AI can do does not hold up the others.
   const tried = (task: Task) => (task.forged ? Date.parse(task.forged.at) : 0);
@@ -612,7 +687,14 @@ function cutOff(
   if (!line || !('did' in line) || line.did !== 'began' || !('task' in line)) return null;
   const task = tasks.find((one) => one.id === line.task);
   const change = task?.forged;
-  if (!task || task.closed || !change?.ok || change.pushed || prerequisite(tasks, task.id) !== null)
+  if (
+    !task ||
+    task.closed ||
+    task.approval ||
+    !change?.ok ||
+    change.pushed ||
+    prerequisite(tasks, task.id) !== null
+  )
     return null;
   const at = Date.parse(change.at);
   const given = starts.some((one) => one.ended && one.task === task.id && Date.parse(one.at) >= at);
@@ -642,7 +724,7 @@ function selected(
 ) {
   const profile = ranked ? null : profileOf(folder);
   const preferred = ranked ?? (profile ? priorities(folder, tasks, profile, now).preferred : []);
-  return pick(tasks, starts, kind, preferred, now);
+  return pick(tasks, starts, kind, preferred, now, autonomyOf(folder)?.mode === 'full');
 }
 
 /** What Helm gives Forge or Beacon next. Work that was cut off goes before new work. */
@@ -877,6 +959,7 @@ function load(folder: string): Saved {
   const scan = saved.scan;
   const area = isRecord(scan) ? areas.find((a) => a === scan.area) : undefined;
   const quiet = quietOf(saved['quiet']);
+  const full = autonomyOf(folder)?.mode === 'full';
   return {
     ...(area && isRecord(scan) && isDate(scan.at) && count(scan.misses)
       ? { scan: { at: scan.at, area, misses: Math.min(4, scan.misses) } }
@@ -911,7 +994,9 @@ function load(folder: string): Saved {
     ...(contentStarts.length ? { contentStarts } : {}),
     tries: listOf(saved['tries'])
       .map(triesOf)
-      .filter((one) => one !== null),
+      .filter((one) => one !== null)
+      // Full autonomy keeps retry timing, but never latches an agent off.
+      .map((one) => (full && one.fault ? { who: one.who, failed: one.failed } : one)),
     ...(quiet ? { quiet } : {}),
     ...(isDate(saved['passed']) ? { passed: saved['passed'] } : {}),
     ...(saved.owed === true || saved.owed === 'all' ? { owed: saved.owed } : {}),
@@ -1090,7 +1175,9 @@ export interface Io {
   /** Has Beacon work on one content task of a project, and returns how that went. */
   beaconWork: (name: string, id: number) => Promise<Forging>;
   /** Has Signal run once for a project, and returns what is known of Signal after it. */
-  signal: (name: string) => Promise<Signal>;
+  signal: (name: string, sending?: boolean) => Promise<Signal>;
+  post?: (name: string, sender: Sender) => Post | undefined;
+  resume?: (name: string) => Promise<unknown>;
   /** Has one agent of the owner run once for a project, and returns what is known of all of them after it. */
   agent: (name: string, id: number) => Promise<Agents>;
   /** Asks GitHub what became of the pull requests of a project. */
@@ -1191,7 +1278,7 @@ async function hear(
   const asked = waits.filter(own).slice(0, alone ? 1 : AT_ONCE);
   if (!asked.length) return null;
   const saved = load(folder);
-  // A job that failed would fail again in ten minutes, and each try works on the owner's plan.
+  // A job that failed may fail again at the next look, and each try uses the owner's plan.
   // So by itself Helm waits. The owner can have it look at once. A round after that job can have
   // done something else, so the last round is not always the one that tells.
   const heard = saved.rounds.filter((one) => one.heard);
@@ -1204,6 +1291,7 @@ async function hear(
   if (jobs.waiting || !models?.length || (!force && limit(io.now()))) return null;
   takes(folder);
   try {
+    const choice = !alone && project.repo ? autonomyOf(folder) : undefined;
     // No tool and no folder: Helm works from the words on the board alone.
     const answer = await io.ask({
       prompt: [
@@ -1216,6 +1304,14 @@ async function hear(
           !alone && saved.on && saved.forge && project.repo !== null,
           !alone && saved.on && saved.beacon && saved.content && project.repo !== null,
         ),
+        choice
+          ? 'Set area to the primary purpose of the task. Use one of ' +
+            workAreas.join(', ') +
+            '. Keep each split within that purpose.'
+          : '',
+        choice?.mode === 'full'
+          ? 'Choose reasonable defaults for routine implementation details, split large tasks into independently testable changes and proceed without asking whenever the repository supports it.'
+          : '',
         // After the rules, which these words of the owner cannot change.
         guidance(priorities(folder, board.tasks.filter(own), profile, io.now()).strategy),
         !alone && project.repo ? productContext(profile) : '',
@@ -1223,7 +1319,7 @@ async function hear(
       ]
         .filter(Boolean)
         .join('\n\n'),
-      schema: SHAPE,
+      schema: shape(!!choice),
       check: (value) => unanswered(value, asked),
       model: models,
       minutes: 5,
@@ -1280,14 +1376,15 @@ async function giveTask(
         : forgeOf(project.name, io.root).task !== null;
     if (busy) return null;
     if (readingOf(project.name, io.root).reading) return null;
-    if (!force && pause(saved.rounds, io.now(), roundField)) return null;
+    if (!force && autonomyOf(folder)?.mode !== 'full' && pause(saved.rounds, io.now(), roundField))
+      return null;
     const starts = kind === 'content' ? (saved.contentStarts ?? []) : saved.starts;
     const { tasks } = boardOf(project.name, io.root);
     if (!enabled(saved, tasks, roundField)) return null;
     const cut = cutOff(folder, tasks, starts, kind);
     const profile = profileOf(folder);
     const planned = profile && priorities(folder, tasks, profile, io.now());
-    const task = cut ?? pick(tasks, starts, kind, planned?.preferred, io.now());
+    const task = cut ?? selected(folder, tasks, starts, kind, io.now(), planned?.preferred);
     return task && { tasks, cut, task, budget: planned?.strategy.budget };
   };
   // Only for a task that is there the tools are asked. That takes a moment, so all is read again.
@@ -1333,7 +1430,12 @@ async function giveTask(
     }
   };
   note(start, true);
-  const runWorker = cut ? io.mend : kind === 'content' ? io.beaconWork : io.forge;
+  const runWorker =
+    cut || (task.forged?.ok && !rolledBack(task))
+      ? io.mend
+      : kind === 'content'
+        ? io.beaconWork
+        : io.forge;
   const did = await runWorker(project.name, task.id).catch((error: unknown): Forging => ({
     ok: false,
     why: 'failed',
@@ -1364,7 +1466,13 @@ async function giveTask(
   }
   // Nobody can go on with this change. Without a start that ended, Helm would try it at each look.
   const passes = did.why === 'ai' || did.why === 'busy' || did.why === 'space';
-  note(cut && !passes ? { ...start, ended: true } : null);
+  note(
+    autonomyOf(folder)?.mode === 'full' && !halted() && did.why !== 'busy'
+      ? start
+      : cut && !passes
+        ? { ...start, ended: true }
+        : null,
+  );
   tally(did.why === 'failed' ? did.detail : null, false);
   // The owner was quicker. Helm looks again in its next round.
   if (did.why === 'busy') return null;
@@ -1510,6 +1618,52 @@ function keep(folder: string, now: Date, did: Partial<Round>, allocation?: Alloc
   save(folder, { ...saved, rounds: [round, ...saved.rounds].slice(0, KEPT) });
 }
 
+async function outreach(
+  name: string,
+  folder: string,
+  io: Io,
+  force: boolean,
+  ended: () => boolean,
+) {
+  const sender = !force && io.post ? autonomyOf(folder)?.sender : undefined;
+  const before = signalOf(name, io.root, io.now());
+  if (!sender || !io.post || !before.readable || before.running || !io.post(name, sender))
+    return (await io.signal(name)).last;
+  const { drafts, last } = await io.signal(name, true);
+  if (!last?.ok || !last.added) return last;
+  // Never drain the waiting list. Even an edit between two deliveries
+  // leaves that draft for its author to send.
+  const fresh = drafts.filter(
+    (d) => d.added === last.at && !before.drafts.some((old) => old.id === d.id),
+  );
+  for (const draft of fresh.slice(0, Math.min(last.added, before.limits.day))) {
+    const saved = load(folder);
+    if (
+      ended() ||
+      !saved.on ||
+      !saved.signal ||
+      rests(saved, io.now()) ||
+      !sameSender(autonomyOf(folder)?.sender, sender)
+    )
+      break;
+    const current = signalOf(name, io.root).drafts.find((d) => d.id === draft.id);
+    if (
+      !current ||
+      current.closed ||
+      current.tried ||
+      current.added !== draft.added ||
+      current.email !== draft.email ||
+      current.subject !== draft.subject ||
+      current.body !== draft.body
+    )
+      continue;
+    const post = io.post(name, sender);
+    if (!post) break;
+    await send(name, draft.id, sender.service, post, io.root, io.now);
+  }
+  return last;
+}
+
 async function once(project: Project, folder: string, io: Io, force: boolean): Promise<void> {
   // Helm and Radar work from what GritShip understood of the product. A reading that goes on
   // replaces those words, and sets the clone anew.
@@ -1535,7 +1689,16 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
       if (jobs.waiting || halted() || rests(load(folder), io.now())) return null;
       if ((on && !load(folder).on) || readingOf(name, io.root).reading) return null;
       tell({ now });
-      return bySelf(job).finally(() => tell({ now: null }));
+      try {
+        return await bySelf(job);
+      } catch (error) {
+        if (autonomyOf(folder)?.mode !== 'full' || halted() || error instanceof Stopped)
+          throw error;
+        console.error(`helm: ${name}: ${now}: ${reason(error)}`);
+        return null;
+      } finally {
+        tell({ now: null });
+      }
     });
   };
   /** An agent whose switch is off takes no turn: it would wait in the line to do nothing. */
@@ -1555,7 +1718,23 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   let correcting: 'forge' | 'beacon' | undefined;
   // The passive status poll never gains write access. Only a scheduled
   // round can authorize unattended work, subject to the same plan limits.
-  if (!force && project.repo && policy(folder).mode !== 'off' && services(folder).github) {
+  const route = policy(folder);
+  if (
+    !force &&
+    project.repo &&
+    route.mode !== 'off' &&
+    services(folder).github &&
+    (route.requirePull ||
+      !autonomyOf(folder) ||
+      boardOf(name, io.root).tasks.some(
+        (t) =>
+          !t.closed &&
+          t.forged?.ok &&
+          t.forged.opened?.ok &&
+          t.forged.opened.routed &&
+          !t.forged.opened.end,
+      ))
+  ) {
     await step('helm', async () => {
       const allowed = (worker?: 'forge' | 'beacon') => {
         const current = load(folder);
@@ -1601,7 +1780,14 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
           const saved = load(folder);
           if (!saved.radar || board.running || ended() || (!force && rests(saved, io.now())))
             return null;
-          const plan = discovery(project, board, saved, strategy.focus, io.now());
+          const plan = discovery(
+            project,
+            board,
+            saved,
+            strategy.focus,
+            io.now(),
+            autonomyOf(folder)?.mode === 'full',
+          );
           const due = scouting(board, saved.tries, saved.passed, plan?.summary.hours);
           return isDue(due, io.now()) ? { plan, at: board.last?.at } : null;
         };
@@ -1663,12 +1849,25 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
     } else {
       const sought = await takes('signal', async () =>
         timely(next('signal'), project, folder, io) && !(await waits(['claude']))
-          ? attempt('signal', project, folder, io, async () => (await io.signal(name)).last)
+          ? attempt('signal', project, folder, io, () => outreach(name, folder, io, force, ended))
           : null,
       );
       tell({ signal: sought });
       signal = begun(sought, signalOf(name, io.root).last);
     }
+  }
+  if (!force && dueSocial(folder, io.now())) {
+    await step('helm', async () => {
+      if ((await waits(TOOLS)) || !dueSocial(folder, io.now())) return;
+      const allowed = () => {
+        const choice = autonomyOf(folder);
+        return !ended() && load(folder).on && !!choice && automatic(choice, 'social');
+      };
+      // A writing failure should never hold up the workers in a custom project.
+      await compose(folder, profile, io, allowed).catch((error: unknown) =>
+        console.error('social: ' + reason(error)),
+      );
+    });
   }
   const agents = await lead(project, folder, io, step, waits);
   // Last, so Forge (code) and Beacon (content) get the board as Helm and the scanners left it.
@@ -1745,7 +1944,14 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
   const { tasks, last } = board;
   const profile = profileOf(folder);
   const planned = profile ? priorities(folder, tasks, profile, now) : null;
-  const scan = discovery(project, board, saved, planned?.strategy.focus ?? 'Build', now)?.summary;
+  const scan = discovery(
+    project,
+    board,
+    saved,
+    planned?.strategy.focus ?? 'Build',
+    now,
+    autonomyOf(folder)?.mode === 'full',
+  )?.summary;
   const sentinel = project.repo && policy(folder);
   // Forge or Beacon may be working on a task already, and until its change is there it looks untouched.
   const at = forgeOf(project.name, root).task;
@@ -1771,7 +1977,9 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
       )
     : null;
   const contentToday = todayOf(contentStarts, now);
-  const contentAgain = pause(rounds, now, 'content');
+  const autonomy = autonomyOf(folder);
+  const posts = postsOf(folder);
+  const contentAgain = autonomy?.mode === 'full' ? null : pause(rounds, now, 'content');
   const first = firsts.get(folder);
   const open = asked(project, folder, root);
   /** The fault for which Helm gives an agent no task now, when there is one. */
@@ -1791,6 +1999,22 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
   const giving = left ? { saves: left } : {};
   return {
     on,
+    ...(autonomy && { autonomy }),
+    ...((autonomy || posts.length) && { posts }),
+    ...(on &&
+      autonomy?.mode === 'full' && {
+        retries: tasks
+          .filter((task) => {
+            const code = kindOf(task) === 'code';
+            return (
+              (code ? forge : beacon && content) &&
+              retryable(task, code ? starts : contentStarts) &&
+              !task.notes?.findLast((note) => note.by === 'helm')?.asks &&
+              prerequisite(tasks, task.id) === null
+            );
+          })
+          .map((t) => t.id),
+      }),
     ...(planned ? { strategy: planned.strategy } : {}),
     busy: going.has(folder),
     looks: on && upcoming !== null ? new Date(upcoming).toISOString() : null,
@@ -1814,7 +2038,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
       on: forge,
       next: next?.id ?? null,
       today: todayOf(starts, now),
-      again: pause(rounds, now, 'forge'),
+      again: autonomy?.mode === 'full' ? null : pause(rounds, now, 'forge'),
       ...stopped('forge'),
       ...giving,
     },
@@ -1863,7 +2087,7 @@ function whole(io: Partial<Io>): Io {
     radar: (project, investigation) => radar(project, { root, investigation }),
     beacon: (project) => runBeacon(project, { root }),
     beaconWork: (project, id) => workContent(project, id, { root }),
-    signal: (project) => runSignal(project, { root }),
+    signal: (project, sending) => runSignal(project, { root, sending }),
     agent: (project, id) => runAgent(project, id, { root }),
     pulls: (project) => follow(project, root),
     sentinel: (project, automatic, correcting) =>
@@ -1896,6 +2120,24 @@ export async function round(name: unknown, io: Partial<Io> = {}, force = true): 
   }
   await now;
   return helmOf(folder, project, root, at.now());
+}
+
+export async function writePost(name: unknown, io: Partial<Io> = {}) {
+  const at = whole(io);
+  const project = find(name, at.root);
+  if (!project) return nothing();
+  const folder = path.join(at.root, project.name);
+  const profile = profileOf(folder);
+  if (!profile) throw new Error('Read the project before writing a post.');
+  await withScope(project.name, () =>
+    compose(
+      folder,
+      profile,
+      at,
+      () => !jobs.waiting && !halted() && find(name, at.root)?.added === project.added,
+    ),
+  );
+  return helmOf(folder, project, at.root, at.now());
 }
 
 /** What is known of Helm for a project now. It asks no AI. */
@@ -1945,6 +2187,21 @@ function set(
   }
   if (what === 'forge') delete saved.asks;
   save(folder, saved);
+  return helmOf(folder, project, root, new Date());
+}
+
+export function setAutonomy(name: unknown, value: unknown, root = projectsRoot): Helm {
+  const project = find(name, root);
+  const choice = value === 'standard' ? value : parseAutonomy(value);
+  if (!project || !choice) throw new Error('Choose valid automation settings.');
+  if (
+    choice !== 'standard' &&
+    choice.sender &&
+    !senders(path.dirname(root), project.name).some((s) => sameSender(choice.sender, s))
+  )
+    throw new Error('Choose a connected sender.');
+  const folder = path.join(root, project.name);
+  saveAutonomy(folder, choice);
   return helmOf(folder, project, root, new Date());
 }
 
@@ -2073,7 +2330,23 @@ export async function tick(io: Partial<Io> = {}): Promise<void> {
     const folder = path.join(root, name);
     try {
       const saved = load(folder);
-      if (saved.on && !going.has(folder) && !rests(saved, now())) {
+      if (
+        saved.owed &&
+        io.resume &&
+        !firsts.has(folder) &&
+        !rests(saved, now()) &&
+        autonomyOf(folder)?.mode === 'full'
+      ) {
+        await inTurn(folder, async () => {
+          if (
+            !jobs.waiting &&
+            owes(folder) &&
+            !firsts.has(folder) &&
+            autonomyOf(folder)?.mode === 'full'
+          )
+            await io.resume?.(name);
+        });
+      } else if (saved.on && !going.has(folder) && !rests(saved, now())) {
         io.pulse?.(name);
         await round(name, io, false);
       }

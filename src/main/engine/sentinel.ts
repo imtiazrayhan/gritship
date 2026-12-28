@@ -16,7 +16,8 @@ import { projectsRoot } from './project';
 import { fine, stateOf as release } from './release';
 import { entry, linked, preview } from './sentinelGate';
 import { github, numbered, type Remote } from './sentinelGit';
-import { policy, savePolicy } from './sentinelPolicy';
+import { autonomyOf } from './autonomy';
+import { fallback, policy, savePolicy } from './sentinelPolicy';
 import { review } from './sentinelReview';
 import { load, log, matches, save, valid, type RecordOfPull } from './sentinelState';
 import { stateOf } from './services';
@@ -149,6 +150,14 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
   const look = io.look ?? ((url, revision) => fine(url, undefined, undefined, revision));
   const mode = policy(folder).mode;
   const tasks = () => board(name, root).tasks;
+  const continuous = () => !!io.automatic && autonomyOf(folder)?.mode === 'full';
+  const defer = (item: RecordOfPull) => {
+    if (!continuous()) return;
+    const minutes = Math.min(1440, 30 * 2 ** Math.min(6, Math.max(0, item.attempts - 1)));
+    item.retryAfter = new Date(Date.now() + minutes * 60_000).toISOString();
+  };
+  const waiting = (item: RecordOfPull) =>
+    continuous() && !!item.retryAfter && Date.parse(item.retryAfter) > Date.now();
   const active = (worker?: Worker) =>
     mode !== 'off' &&
     !jobs.waiting &&
@@ -217,6 +226,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         item.review,
       );
     } catch (error) {
+      defer(item);
       item.problem = reason(error);
       log(state, pr, item.problem);
     }
@@ -242,7 +252,11 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       throw new Error('Review only mode cannot merge or request corrections.');
     const before = release(folder);
     const routing = policy(folder).requirePull;
-    if (automatic && kind === 'merge' && (!before.url || !(await look(before.url))))
+    if (
+      automatic &&
+      kind === 'merge' &&
+      (before.url ? !(await look(before.url)) : !fallback(folder))
+    )
       throw new Error('The live page did not answer. Automatic merge paused.');
     const { item, pr } = await fresh(old);
     if (pr.draft || item.held) throw new Error('Resume the PR or mark it ready before continuing.');
@@ -263,6 +277,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         throw new Error('This change cannot be corrected automatically.');
       busy.set(folder, 'Requesting changes on #' + pr.number);
       item.attempts++;
+      defer(item);
       io.correcting?.(task.worker);
       log(
         state,
@@ -302,6 +317,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
             const current = release(folder);
             return (
               policy(folder).requirePull === routing &&
+              !tasks().find((t) => t.id === task.id)?.approval &&
               current.on === before.on &&
               current.url === before.url &&
               current.script === before.script
@@ -378,15 +394,21 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     return next && active(next.worker) ? next : undefined;
   }
 
+  function due(item: RecordOfPull, next: NonNullable<ReturnType<typeof candidate>>) {
+    const tried = next.focused ? item.focused : item.retried === next.key;
+    return !tried || (continuous() && !waiting(item));
+  }
+
   async function retry(old: RecordOfPull) {
     const { item, pr } = await fresh(old);
     const start = candidate(item);
     if (!start) throw new Error('This proposed merge is no longer eligible for a recheck.');
-    if (io.automatic && (start.focused ? item.focused : item.retried === start.key)) return;
+    if (io.automatic && !due(item, start)) return;
     busy.set(folder, 'Rechecking #' + pr.number);
     // Checkpoint before starting the sandbox. A failed run must not spin every round.
     if (start.focused) item.focused = 'attempted';
     else item.retried = start.key;
+    defer(item);
     checkpoint();
     const result = await (io.recheck ?? checkPull)(
       name,
@@ -510,7 +532,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         item.reviewedChecks !== checks.at;
       if (
         (!item.review || newProof || item.focused === 'passed') &&
-        !item.problem &&
+        (!item.problem || (continuous() && !waiting(item) && made)) &&
         !item.held &&
         !item.pr.draft
       ) {
@@ -543,9 +565,12 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       for (const item of state.pulls) {
         const now = describe(item);
         if (!now.task || !active(now.task.worker)) continue;
-        if (now.automaticFix) return perform(item, now.canUpdate ? 'update' : 'fix');
+        if (now.automaticFix) {
+          if (!waiting(item)) return perform(item, now.canUpdate ? 'update' : 'fix');
+          continue;
+        }
         const next = candidate(item);
-        if (next && (next.focused ? !item.focused : item.retried !== next.key)) return retry(item);
+        if (next && due(item, next)) return retry(item);
         if (!now.manual.length && !now.blockers.length) return perform(item, 'merge');
       }
     }

@@ -36,7 +36,7 @@ export const ran = (when: string, added: number, summary: string): Ran => ({
 export const helm: Helm = {
   on: true,
   busy: false,
-  looks: at('13:47'),
+  looks: at('13:45'),
   waits: [],
   rounds: [],
   radar: { on: true, next: { ok: true, at: at('10:05', 26) } },
@@ -45,7 +45,7 @@ export const helm: Helm = {
   agents: [],
   forge: { on: true, next: 3, today: 2, again: null },
   pace: {
-    every: 10,
+    every: 5,
     stale: 24,
     quiet: 6,
     few: 5,

@@ -191,7 +191,7 @@ describe('Switch', () => {
       <Switch
         label="Helm works by itself for this project"
         title="Work by itself"
-        words="Helm looks at the project every 10 minutes."
+        words="Helm looks at the project every 5 minutes."
         on={on}
         locked={locked}
         turn={() => {}}
@@ -212,7 +212,7 @@ describe('Switch', () => {
   it('has its short line in the open, in a class that no test takes for a note', () => {
     const html = drawn(true);
 
-    expect(html).toContain('<p class="hint">Helm looks at the project every 10 minutes.</p>');
+    expect(html).toContain('<p class="hint">Helm looks at the project every 5 minutes.</p>');
     expect(html).not.toMatch(/<p class="(?:note|about)/);
     expect(html.indexOf('class="hint"')).toBeLessThan(html.indexOf('<details'));
   });

@@ -286,6 +286,15 @@ describe('one task', () => {
     expect(acts.reopen).toHaveBeenCalledWith(9);
   });
 
+  it('approves a manual work area for one task without changing the project defaults', () => {
+    const html = drawn({ auto: true, approval: true, area: 'features' });
+    expect(html).toContain('Needs approval');
+    expect(html).toContain('New features');
+    press('Approve and run Forge');
+    expect(acts.forge).toHaveBeenCalledExactlyOnceWith(9, 'code');
+    expect(acts.editTask).not.toHaveBeenCalled();
+  });
+
   const proposal = { auto: false, outside: { able: true } };
   it('approves just the code task and starts Forge without closing it or changing autopilot', () => {
     const html = drawn(proposal);

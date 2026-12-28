@@ -16,6 +16,7 @@ import { noteReady, noteWeek } from './connect';
 import {
   agree,
   known as helmOf,
+  setAutonomy,
   tick,
   turn,
   turnBeacon,
@@ -23,6 +24,7 @@ import {
   turnForge,
   turnRadar,
 } from './helm';
+import { known as mailOf } from './mail';
 import { load as profileOf } from './profile';
 import { add as addOnly, list } from './project';
 import { known as releaseOf, turn as turnRelease } from './release';
@@ -1050,6 +1052,135 @@ describe('the defaults of a new project', () => {
     turn('thing', true, root);
     await tick({ ...io.helm, root });
     expect(order).toEqual(firstJobs);
+  });
+
+  it('retries a failed first scan in full mode until startup succeeds', async () => {
+    const { root, io, over, order, bad } = world();
+    bad.set('read thing', new Error('temporarily unavailable'));
+    await add(REPO, io, undefined, { mode: 'full' });
+    await over('thing');
+    expect(helmOf('thing', root).on).toBe(false);
+    bad.delete('read thing');
+    await tick({
+      ...io.helm,
+      root,
+      pulls: async () => {},
+      resume: (name: string) => read(name, io),
+    });
+    await over('thing');
+    expect(order.filter((x) => x === 'read thing')).toHaveLength(2);
+    expect(helmOf('thing', root).on).toBe(true);
+  });
+  it('connects only an explicitly chosen Resend account to the new project', async () => {
+    const { root, io, over, file } = world();
+    const home = path.dirname(root);
+    const sender = {
+      service: 'resend' as const,
+      address: 'team@example.org',
+      added: new Date().toISOString(),
+    };
+    const choice = { mode: 'custom', automatic: ['outreach'], sender };
+    expect(await add(REPO, io, undefined, choice)).toMatchObject({ ok: false });
+    fs.writeFileSync(
+      path.join(home, 'mail.json'),
+      JSON.stringify({ resend: { ...sender, name: 'Team', secret: 'encrypted-example' } }),
+      { mode: 0o600 },
+    );
+    expect(await add(REPO, io, undefined, choice)).toMatchObject({ ok: true });
+    await over('thing');
+    expect(mailOf(home, 'thing')).toMatchObject([sender]);
+    expect(file('thing', 'autonomy.json')).toEqual(choice);
+    expect(helmOf('thing', root).autonomy).toEqual(choice);
+    setAutonomy('thing', 'standard', root);
+    expect(helmOf('thing', root).autonomy).toBeUndefined();
+    expect(mailOf(home, 'thing')).toMatchObject([sender]);
+  });
+
+  it('restores standard release and task rules after a custom project with a verified URL', async () => {
+    const { root, io, over, has } = world();
+    await add(REPO, { ...io, look: async () => true }, 'product.example', {
+      mode: 'custom',
+      automatic: [],
+    });
+    await over('thing');
+    expect(releaseOf('thing', root).on).toBe(false);
+    expect(boardOf('thing', root).tasks[0]?.approval).toBe(true);
+    expect(setAutonomy('thing', 'standard', root).autonomy).toBeUndefined();
+    expect(has('thing', 'autonomy.json')).toBe(false);
+    expect(releaseOf('thing', root).on).toBe(true);
+    expect(boardOf('thing', root).tasks[0]?.approval).toBeUndefined();
+    await turnRelease('thing', false, '', { root });
+    setAutonomy('thing', { mode: 'full' }, root);
+    expect(releaseOf('thing', root).on).toBe(true);
+    setAutonomy('thing', 'standard', root);
+    expect(releaseOf('thing', root).on).toBe(false);
+  });
+
+  it('removes permission to release without a URL only on an explicit return to standard', async () => {
+    const { root, io, over } = world();
+    await add(REPO, io, undefined, { mode: 'full' });
+    await over('thing');
+    for (const bad of [undefined, null, { mode: 'standard', automatic: ['releases'] }])
+      expect(() => setAutonomy('thing', bad, root)).toThrow(/automation/);
+    expect(helmOf('thing', root).autonomy?.mode).toBe('full');
+    expect(releaseOf('thing', root).on).toBe(true);
+    setAutonomy('thing', 'standard', root);
+    expect(helmOf('thing', root).autonomy).toBeUndefined();
+    expect(releaseOf('thing', root).on).toBe(false);
+  });
+
+  it('never silently drops a malformed live check from an automatic release', async () => {
+    const { root, io } = world();
+    const result = await add(REPO, io, 'http://127.0.0.1', { mode: 'full' });
+    expect(result).toMatchObject({ ok: false, why: 'failed' });
+    expect(list(root)).toEqual([]);
+  });
+
+  it('applies approval choices before discovery, even with a verified site', async () => {
+    const { root, io, over, order } = world();
+    const choice = { mode: 'custom', automatic: ['documentation'] };
+    await add(REPO, { ...io, look: async () => true }, 'product.example', choice);
+    await over('thing');
+    expect(order).toEqual(firstJobs.slice(0, -1));
+    expect(boardOf('thing', root).tasks[0]).toMatchObject({ approval: true });
+    expect(helmOf('thing', root)).toMatchObject({ autonomy: choice, forge: { next: null } });
+    expect(releaseOf('thing', root)).toEqual({ on: false, url: 'https://product.example/' });
+    expect(servicesOf('thing', root).speed).toBe(true);
+    await read('thing', io);
+    expect(helmOf('thing', root).autonomy).toEqual(choice);
+  });
+
+  it('can authorize releases to main without a live URL and revoke them later', async () => {
+    const { root, io, over, order } = world();
+    await add(REPO, io, undefined, { mode: 'full' });
+    await over('thing');
+    expect(order).toContain('forge thing');
+    expect(helmOf('thing', root).autonomy).toEqual({ mode: 'full' });
+    expect(releaseOf('thing', root)).toEqual({ on: true, url: null });
+    await turnRelease('thing', false, '', { root });
+    expect(releaseOf('thing', root).on).toBe(false);
+    expect(helmOf('thing', root).autonomy?.mode).toBe('custom');
+  });
+
+  it('rejects malformed automation choices before cloning or reading', async () => {
+    const { root, io, order } = world();
+    for (const bad of [
+      null,
+      { mode: 'all' },
+      { mode: 'full', automatic: [] },
+      { mode: 'custom', automatic: ['unknown'] },
+      { mode: 'custom', automatic: ['growth', 'growth'] },
+      { mode: 'full', releases: false },
+      {
+        mode: 'custom',
+        automatic: ['growth'],
+        sender: { service: 'resend', address: 'x@example.org', added: new Date().toISOString() },
+      },
+    ]) {
+      expect(await add(REPO, io, undefined, bad)).toMatchObject({ ok: false, why: 'failed' });
+    }
+    expect(list(root)).toEqual([]);
+    expect(order).toEqual([]);
   });
 
   it('starts GitHub for a repo and leaves release and speed off without a URL', async () => {

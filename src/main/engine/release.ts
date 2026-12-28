@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { LiveIssue, Project } from '../../shared/project';
 import type { Release, Turned, Unturned } from '../../shared/release';
+import { automatic, toggle } from '../../shared/autonomy';
+import { autonomyOf, saveAutonomy } from './autonomy';
 import { parseWorkflow } from '../../shared/workflow';
 import { isRecord } from './ask';
 import { write } from './atomic';
@@ -50,8 +52,9 @@ export function stateOf(folder: string): Release {
   let saved: unknown;
   try {
     saved = JSON.parse(fs.readFileSync(fileOf(folder), 'utf8'));
-  } catch {
-    return OFF;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT' && autonomyOf(folder)) saved = OFF;
+    else return OFF;
   }
   if (!isRecord(saved)) return OFF;
   // The address is asked for by this Mac, so one from the file is checked like one that was typed.
@@ -67,9 +70,12 @@ export function stateOf(folder: string): Release {
             : 'Invalid workflow',
       }
     : {};
-  // On without a page: a release could not be tested, so nothing is released.
+  const choice = autonomyOf(folder);
+  // Only an explicit project choice authorizes a push without a site to monitor.
   return {
-    on: saved['on'] === true && url !== null,
+    on: choice
+      ? automatic(choice, 'releases') && (!!url || (saved.url === null && !script))
+      : saved['on'] === true && url !== null,
     url,
     ...workflow,
     ...(script ? { script } : {}),
@@ -136,10 +142,14 @@ export async function prepareRelease(
   url: unknown,
   look = fineOutside,
 ): Promise<LiveIssue | undefined> {
-  if (url === undefined || (typeof url === 'string' && !url.trim())) return;
+  if (url === undefined || (typeof url === 'string' && !url.trim())) {
+    if (autonomyOf(folder)) save(folder, OFF);
+    return;
+  }
   const to = target(url);
   if (to.kind !== 'site' || innerName(to.host)) return 'link';
   const on = await look(to.url);
+  // Keep the verified setting for a later return to standard. An explicit policy overrides it.
   save(folder, { on, url: to.url });
   return on ? undefined : 'down';
 }
@@ -246,7 +256,7 @@ export interface Io {
 /** The release switch of a project. Off for a project that is not there. */
 export function known(name: unknown, root = projectsRoot): Release {
   const project = find(name, root);
-  return project ? stateOf(path.join(root, project.name)) : OFF;
+  return project?.repo ? stateOf(path.join(root, project.name)) : OFF;
 }
 
 /**
@@ -276,6 +286,9 @@ export async function turn(
   };
   const release = await next();
   if (typeof release === 'string') return not(release);
+  const choice = autonomyOf(folder);
+  if (choice && automatic(choice, 'releases') !== release.on)
+    saveAutonomy(folder, toggle(choice, 'releases'));
   save(folder, release);
   return { ok: true, release };
 }

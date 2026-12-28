@@ -148,7 +148,14 @@ describe('the channels between the page and the app', () => {
       "answer('mail:connect', (form, project) => connectMail(form, { ...vault, project }));",
     );
     expect(main).toMatch(
-      /answer\('signal:send', \(name, id, service\) =>\s+send\(name, id, service, \(\.\.\.email\) => post\(\.\.\.email, \{ \.\.\.vault, project: name \}\)\),?\s+\);/,
+      /const sendFrom =\s*\(name: unknown\): Post =>\s*\(\.\.\.email\) =>\s*post\(\.\.\.email, \{ \.\.\.vault, project: name \}\);/,
+    );
+    expect(main).toContain(
+      "answer('signal:send', (name, id, service) => send(name, id, service, sendFrom(name)));",
+    );
+    expect(main.match(/\bsendFrom\b/g)).toHaveLength(3);
+    expect(main).toMatch(
+      /mailOf\(undefined, name\)\.some\(\(s\) => sameSender\(sender, s\)\) \? sendFrom\(name\) : undefined;/,
     );
     expect(main).toMatch(
       /const startAgent = \(name: unknown, id: unknown\) =>\s+runAgent\(name, id, \{ inbox: \(terms\) => readMail\(terms, vault\) \}\);/,
@@ -184,7 +191,7 @@ describe('the channels between the page and the app', () => {
       /answer\('helm:round', \(name\) =>\s+round\(name, \{ agent: startAgent, radar: startRadar, beacon: startBeacon \}\),?\s+\);/,
     );
     expect(main).toMatch(
-      /watch\(\s*\(\) =>\s*void tick\(\{\s*agent: startAgent,\s*radar: startRadar,\s*beacon: startBeacon,\s*pulse: startPulse,?\s*\}\),\s*strain,?\s*\);/,
+      /watch\(\s*\(\) =>\s*void tick\(\{\s*\.\.\.alone\.helm,\s*pulse: startPulse,\s*resume: \(name\) => read\(name, alone\),?\s*\}\),\s*strain,?\s*\);/,
     );
     // Without this call Helm hears nothing of the sleep of the Mac, and `strain` nothing of its heat.
     expect(main).toMatch(/follow\(powerMonitor\);\s+watch\(/);
@@ -199,12 +206,14 @@ describe('the channels between the page and the app', () => {
   // needs the same three. `add` and `read` of the engine's other files start nothing.
   it('starts a new project from the main process, with what each round of Helm gets', () => {
     expect(main).toMatch(/import \{ add, known, read \} from '\.\/engine\/start';/);
-    expect(main).toContain(
-      'const alone = { helm: { agent: startAgent, radar: startRadar, beacon: startBeacon } };',
+    expect(main).toMatch(
+      /const alone = \{\s*helm: \{\s*agent: startAgent, radar: startRadar, beacon: startBeacon, post: selectedSender,?\s*\},?\s*\};/,
     );
-    expect(main).toContain("answer('projects:add', (link, liveUrl) => add(link, alone, liveUrl));");
+    expect(main).toContain(
+      "answer('projects:add', (link, liveUrl, choice) => add(link, alone, liveUrl, choice));",
+    );
     expect(read('preload/index.ts')).toContain(
-      "add: (link, liveUrl) => ipcRenderer.invoke('projects:add', link, liveUrl),",
+      "add: (link, liveUrl, choice) => ipcRenderer.invoke('projects:add', link, liveUrl, choice),",
     );
     expect(main).toContain(
       "answer('projects:read', (name, going) => read(name, alone, going === true));",

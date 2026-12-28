@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { automatic } from '../../shared/autonomy';
 import type { Screen } from './desk';
 import './drafts.css';
 import { Badge, Columns, Head, Panel, Rows, Said, Tabs, Two } from './Parts';
@@ -19,7 +20,9 @@ export function DraftsScreen({
   id,
 }: Screen & { tab: (typeof DRAFTS)[number]; id: number | null }) {
   const { acts, project } = desk;
-  const { signal, mail } = state.facts;
+  const { signal, mail, helm } = state.facts;
+  const [copied, setCopied] = useState('');
+  const posts = helm?.posts ?? [];
   const drafts = signal?.drafts ?? [];
   const ran = signal?.last ?? null;
   const { waiting, closed } = split(drafts);
@@ -74,13 +77,69 @@ export function DraftsScreen({
           <p className="body note">{signal?.readable ? none(tab) : reason('unreadable', null)}</p>
         )}
       </Panel>
-      <Preface connections={mail ?? []} />
+      {!helm?.autonomy?.sender && <Preface connections={mail ?? []} />}
     </>
   );
 
   return (
     <>
-      <Head title="Drafts" sub="Signal writes a draft for each person. You send it." />
+      <Head
+        title="Drafts"
+        sub={
+          state.facts.helm?.autonomy?.sender
+            ? 'Signal sends new scheduled drafts from ' +
+              state.facts.helm.autonomy.sender.address +
+              ' while connected. Review any drafts left here.'
+            : 'Signal writes a draft for each person. You send it.'
+        }
+      />
+      {(helm?.autonomy || posts.length > 0) && (
+        <Panel
+          title="Social media posts"
+          right={
+            <button
+              type="button"
+              className="button"
+              disabled={!!state.doing.helm}
+              onClick={acts.social}
+            >
+              {state.doing.helm === 'social' ? 'Writing…' : 'Write a post'}
+            </button>
+          }
+        >
+          <div className="body">
+            <p className="hint">
+              {helm?.autonomy && automatic(helm.autonomy, 'social')
+                ? 'Helm drafts a post each day. '
+                : ''}
+              Copy a post to publish it on your social account.
+            </p>
+            {posts.map(({ at, text }, index) => (
+              <details key={at} open={index === 0}>
+                <summary>
+                  {new Date(at).toLocaleDateString()} · {text.slice(0, 48)}
+                  {text.length > 48 ? '…' : ''}
+                </summary>
+                <p>{text}</p>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() =>
+                    void navigator.clipboard.writeText(text).then(
+                      () => setCopied(at),
+                      () => setCopied('failed'),
+                    )
+                  }
+                >
+                  {copied === at ? 'Copied' : 'Copy post'}
+                </button>
+              </details>
+            ))}
+            {copied === 'failed' && <p className="note problem">Select the text to copy it.</p>}
+            <Said line={state.said.helm} />
+          </div>
+        </Panel>
+      )}
       <Tabs
         items={DRAFTS.map((view) => ({
           text: VIEWS[view],

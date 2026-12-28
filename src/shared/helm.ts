@@ -210,6 +210,9 @@ export type Strain = 'heat' | 'battery' | 'memory';
 
 /** What is known of Helm for one project. */
 export interface Helm {
+  autonomy?: import('./autonomy').Autonomy;
+  retries?: number[];
+  posts?: { at: string; text: string }[];
   /** Routing switches for the PRs on the board. Reading Overview never polls GitHub. */
   sentinel?: import('./sentinel').Policy & { github: boolean };
   /** Counts include eligible work for a disabled worker so Overview can explain the switch. */

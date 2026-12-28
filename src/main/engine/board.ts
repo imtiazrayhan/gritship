@@ -3,7 +3,9 @@
 // nothing else. What it answers is outside text: it is checked, cut to size and kept as tasks.
 // None of it is run. The owner closes tasks, writes under them and adds tasks of their own,
 // and Helm puts on the board what it decided about those.
-import { initiativeOf, maxSteps } from '../../shared/initiative';
+import { initiativeOf, maxSteps, prerequisite } from '../../shared/initiative';
+import { workAreas, automatic, labels, type Autonomy } from '../../shared/autonomy';
+import { autonomyOf } from './autonomy';
 import { workflowOf } from './workflow';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -184,6 +186,8 @@ const SAVED: Schema = {
   properties: {
     ...SAID,
     initiative: {},
+    area: { type: 'string', enum: workAreas },
+    rolledBack: { type: 'array', items: text },
     defect: { type: 'boolean' },
     id: { type: 'integer' },
     added: text,
@@ -323,7 +327,17 @@ export function printed(value: unknown, max: number): string {
 
 export type Said = Pick<
   Task,
-  'defect' | 'key' | 'title' | 'priority' | 'kind' | 'auto' | 'why' | 'evidence' | 'todo' | 'done'
+  | 'area'
+  | 'defect'
+  | 'key'
+  | 'title'
+  | 'priority'
+  | 'kind'
+  | 'auto'
+  | 'why'
+  | 'evidence'
+  | 'todo'
+  | 'done'
 >;
 
 /**
@@ -359,7 +373,9 @@ export function said(value: Record<string, unknown>): Said | null {
   const priority = PRIORITIES.find((rank) => rank === value['priority']);
   if (!priority) return null;
   const kind = KINDS.find((one) => one === value['kind']);
+  const area = workAreas.find((key) => key === value.area);
   return {
+    ...(area && { area }),
     // A key that holds no letter is no name. The title names the task then.
     key: keyOf(line(value['key'], 200)) || keyOf(title),
     title,
@@ -746,12 +762,16 @@ export const failing = (checks: Checks | null | undefined): boolean =>
 function releasedOf(value: unknown): Released | null {
   if (!isRecord(value) || !isDate(value['at'])) return null;
   const { at } = value;
-  const url = pageName(value['url']);
-  if (!url) return null;
+  const url =
+    value.url === '' && (value.ok === false || value.test === 'unmonitored')
+      ? ''
+      : pageName(value['url']);
+  if (url === null) return null;
   if (value['ok'] === true) {
     const commit = commitName(value['commit']);
     const base = branchName(value['base']);
     if (!commit || !base) return null;
+    if (!url) return { ok: true, at, commit, base, url, test: 'unmonitored' };
     const test = value['test'] === 'held' || value['test'] === 'broke' ? value['test'] : null;
     // The page is watched a second time only after a watch that did not end.
     const seen = test === null ? seenOf(value['seen']) : null;
@@ -985,6 +1005,9 @@ function savedOf(raw: string): Saved | null {
       if (notes.length) task.notes = notes;
     }
     // How the work of Forge ended is worth less than the task, so a bad record is only left out.
+    if (Array.isArray(one.rolledBack)) {
+      task.rolledBack = (one.rolledBack as unknown[]).map(commitName).filter((x) => x !== null);
+    }
     const did = forgedOf(one['forged']);
     if (did) task.forged = did;
     tasks.push(task);
@@ -1218,8 +1241,30 @@ const no = (why: Unrun, detail: string | null = null): Ran => ({
   detail,
 });
 
-const roomOf = (tasks: readonly Task[]) =>
-  Math.max(0, Math.min(PER_RUN, OPEN - tasks.filter((task) => !task.closed).length));
+function needsApproval(task: Task, choice: Autonomy) {
+  if (!task.auto || choice.mode === 'full') return false;
+  const area = task.repairs ? 'bugs' : (task.area ?? (task.defect ? 'bugs' : undefined));
+  return !area || !automatic(choice, area);
+}
+
+function roomOf(folder: string, tasks: readonly Task[]) {
+  // A full unattended project can accumulate failed attempts and pending PRs. Keep
+  // the cards and limit new discovery by the queue still waiting for a first try.
+  const choice = autonomyOf(folder);
+  const works = choice && workAreas.some((key) => automatic(choice, key));
+  const pending = tasks.filter(
+    (task) =>
+      !task.closed &&
+      (!works ||
+        (task.auto &&
+          !task.forged &&
+          !task.outside &&
+          !needsApproval(task, choice) &&
+          !task.notes?.findLast((n) => n.by === 'helm')?.asks &&
+          prerequisite(tasks, task.id) === null)),
+  );
+  return Math.max(0, Math.min(PER_RUN, OPEN - pending.length));
+}
 
 const nextId = (tasks: readonly Task[]) => Math.max(0, ...tasks.map((task) => task.id)) + 1;
 
@@ -1309,12 +1354,13 @@ export function request(
   const source = !as && !strangers && project.repo ? pending(tasks) : undefined;
   const observations = !as && !strangers && project.repo ? research(folder, tasks) : undefined;
   const focus = !as && !strangers && project.repo ? investigation : undefined;
+  const choice = !as && !strangers && project.repo ? autonomyOf(folder) : undefined;
   const prompt = [
     (as?.brief ?? radarBrief.bind(null, !!observations?.flag))(
       project,
       profile,
       told,
-      roomFor(tasks, as),
+      roomFor(folder, tasks, as),
       hosts,
       today,
       found,
@@ -1322,6 +1368,17 @@ export function request(
     // Only Radar investigates product metrics. Never share them with a web or custom job.
     observations?.prompt ?? '',
     focus ? investigationBrief(focus, told) : '',
+    choice
+      ? [
+          'Classify each task by its primary user outcome in area. Choose exactly one of ' +
+            workAreas.map((key) => key + ' (' + labels[key] + ')').join(', ') +
+            '. Separate unrelated work. Keep auto about technical feasibility only.',
+          'Find small new features grounded in the product brief, security fixes, faster workflows, better first use, documentation, useful new search pages, retention and conversion improvements. Include a way to test the change. Prefer independently shippable tasks. Use only repository evidence.',
+          'The owner delegates routine product decisions for the following areas only: ' +
+            (workAreas.filter((area) => automatic(choice, area)).join(', ') || 'none') +
+            '. Prefer those opportunities. Classify accurately even when an area needs approval. Choose small reversible implementations. Leave access, spending and actions outside the repository to the owner.',
+        ].join(' ')
+      : '',
     source ? preventionBrief(source) : '',
     !as && !strangers ? browserGuidance(project, folder) : '',
     !as && !strangers && project.repo
@@ -1346,14 +1403,15 @@ export function request(
     strangers,
     hosts,
     focus,
+    classify: !!choice,
     ...(source && { source }),
     ...(observations?.flag && { experiment: observations.flag }),
   };
 }
 
 /** The tasks that one run of an agent may add. */
-const roomFor = (tasks: readonly Task[], as?: Filer) =>
-  Math.min(roomOf(tasks), as?.most ?? PER_RUN);
+const roomFor = (folder: string, tasks: readonly Task[], as?: Filer) =>
+  Math.min(roomOf(folder, tasks), as?.most ?? PER_RUN);
 
 /** Link only the findings accepted from this very run. An omitted prerequisite
  * (for instance, a duplicate on the board) must not start a later step alone. */
@@ -1408,7 +1466,7 @@ async function work(
   );
   const before = load(folder);
   if (!before) throw new Error('The file board.json of this project cannot be read.');
-  const { prompt, strangers, hosts, source, experiment, focus } = request(
+  const { prompt, strangers, hosts, source, experiment, focus, classify } = request(
     project,
     folder,
     profile,
@@ -1428,7 +1486,11 @@ async function work(
               ...SHAPE.properties,
               tasks: {
                 type: 'array',
-                items: object({ ...SAID, defect: { type: 'boolean' } }),
+                items: object({
+                  ...SAID,
+                  defect: { type: 'boolean' },
+                  ...(classify && { area: { type: 'string', enum: workAreas } }),
+                }),
                 maxItems: PER_RUN,
               },
               intelligence: intelligenceShape,
@@ -1505,10 +1567,11 @@ async function work(
   const finding =
     same && review?.finding ? said({ ...review.finding, kind: 'code', defect: true }) : null;
   if (finding) wanted.unshift(finding);
-  const added = choose(wanted, held, roomFor(board.tasks, as)).map((task): Task => ({
+  const added = choose(wanted, held, roomFor(folder, board.tasks, as)).map((task): Task => ({
     id: next++,
     ...task,
     ...(as?.kind ? { kind: as.kind } : {}),
+    ...(as?.agent === 'growth' && autonomyOf(folder) && { area: 'seo' as const }),
     ...could(task.auto, strangers),
     added: at,
     by: answer.by,
@@ -1574,7 +1637,7 @@ export async function once(
     const board = load(folder);
     // Before an AI is asked: a run whose tasks cannot be kept would spend the plan for nothing.
     if (!board) return no('failed', 'The file board.json of this project cannot be read.');
-    if (roomOf(board.tasks) === 0) return no('full', String(OPEN));
+    if (roomOf(folder, board.tasks) === 0) return no('full', String(OPEN));
     if (project.repo && !as?.web && !fs.existsSync(path.join(folder, 'repo'))) {
       return no('failed', 'The clone of the repo is not in the folder.');
     }
@@ -1623,11 +1686,19 @@ export const going = (run: { since: string } | undefined): { running: boolean; s
 
 const boardOf = (folder: string, last?: Ran): Board => {
   const saved = load(folder) ?? { tasks: [], last: null };
+  const choice = autonomyOf(folder);
+  const tasks =
+    choice?.mode === 'custom'
+      ? saved.tasks.map((task) => {
+          return needsApproval(task, choice) ? { ...task, approval: true as const } : task;
+        })
+      : saved.tasks;
   return {
     ...saved,
+    tasks,
     last: last ?? saved.last,
     ...going(running.get(folder)),
-    room: roomOf(saved.tasks),
+    room: roomOf(folder, saved.tasks),
     limits: LIMITS,
   };
 };
@@ -1796,6 +1867,7 @@ export function recordFeature(
           ...step,
           id: first + added.length,
           key,
+          area: 'features',
           why: feature.why,
           evidence: [
             'Approved feature · ' + feature.title,
@@ -1928,12 +2000,28 @@ export function released(
   result: Released,
   root = projectsRoot,
 ): Changed {
-  return change(name, root, (tasks) =>
-    one(tasks, id, (task) =>
-      task.forged?.ok && task.forged.at === at
-        ? { ...task, forged: { ...task.forged, released: result } }
-        : not('gone'),
-    ),
+  return change(name, root, (tasks, project) =>
+    one(tasks, id, (task) => {
+      const change = task.forged;
+      if (!change?.ok || change.at !== at) return not('gone');
+      const next: Task = { ...task, forged: { ...change, released: result } };
+      if (!result.ok || task.closed) return next;
+      const choice = autonomyOf(path.join(root, project.name));
+      if (!choice) return next;
+      if (result.undo) {
+        const review = change.review;
+        const last = review?.read && review.then === 'fixed' ? review.again : review;
+        if (choice.mode === 'full' && result.undo.ok && last?.read && last.tree)
+          next.rolledBack = [...new Set([...(task.rolledBack ?? []), last.tree])];
+        return next;
+      }
+      const healthy =
+        result.test === 'held' &&
+        (!result.deployment?.revision || result.deployment.revision === result.commit) &&
+        (!result.expectsTrial || (result.trial?.end?.ran && !failing(result.trial.end)));
+      if (result.test === 'unmonitored' || healthy) next.closed = { as: 'done', at: result.at };
+      return next;
+    }),
   );
 }
 
@@ -2188,6 +2276,7 @@ export function waiting(tasks: readonly Task[]): Task[] {
 
 /** What Helm decided about one task. Every text in it was checked and cut to size. */
 export interface Decision {
+  area?: Task['area'];
   id: number;
   /** What Helm says to the owner under the task. Without it nothing is done. */
   reply: string;
@@ -2257,6 +2346,7 @@ export function settle(
       const strangers = task.outside !== undefined;
       const settledTask: Task = {
         ...task,
+        ...(!task.area && decision.area && !strangers && { area: decision.area }),
         title: decision.title || task.title,
         why: decision.why || task.why,
         todo: decision.todo || task.todo,
@@ -2292,6 +2382,7 @@ export function settle(
         next.push({
           id: nextId(next),
           ...part,
+          ...(settledTask.area && { area: settledTask.area }),
           // The words of a part come from those of the task.
           ...could(part.auto && project.repo !== null, strangers),
           added: at,

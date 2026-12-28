@@ -5,6 +5,7 @@ import type { Project } from '../../shared/project';
 import type { Release } from '../../shared/release';
 import type { Desk, Screen } from './desk';
 import { briefKeys, briefLabels, briefLimit, type ProductBrief } from '../../shared/product';
+import { AutomationSettings } from './Automation';
 import { Facts } from './Facts';
 import { OutcomesPanel } from './OutcomesPanel';
 import { PulsePanel } from './PulsePanel';
@@ -377,6 +378,16 @@ export function SettingsScreen({
       {/* Switching tabs must leave unsaved edits in their fields. */}
       <div className="settings-layout">
         <div className="settings-project" hidden={!!current}>
+          {helm && (
+            <AutomationSettings
+              key={JSON.stringify(helm.autonomy)}
+              desk={desk}
+              current={helm.autonomy}
+              mail={mail ?? []}
+              locked={doing.helm !== undefined}
+            />
+          )}
+          {said.helm?.problem && <Said line={said.helm} />}
           <Panel title="What GritShip understood">
             <div className="body">
               {found && (

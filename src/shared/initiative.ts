@@ -25,7 +25,10 @@ export function verified(task: Task) {
     return null;
   const release = made.released;
   if (release?.ok) {
-    if (made.pushed.commit !== release.commit || !confirmed(release)) return null;
+    if (made.pushed.commit !== release.commit) return null;
+    if (release.test === 'unmonitored' && !release.url && !release.undo && !release.expectsTrial)
+      return 'merged';
+    if (!confirmed(release)) return null;
     if ((release.expectsTrial || release.trial) && !passed(release.trial?.end)) return null;
     return 'deployed';
   }

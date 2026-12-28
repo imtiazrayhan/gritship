@@ -34,6 +34,8 @@ import {
   pauseAll,
   pick,
   round,
+  setAutonomy,
+  writePost,
   setQuiet,
   tick,
   turn,
@@ -50,7 +52,7 @@ import { EACH, note } from './log';
 import { follow } from './power';
 import { read } from './profile';
 import { list } from './project';
-import { known as signalOf, run as runSignal } from './signal';
+import { edit as editDraft, known as signalOf, run as runSignal } from './signal';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -268,6 +270,186 @@ describe('due', () => {
   it('never has Radar run for a board that has no room', () => {
     expect(due(board(40, null, 0, 0), noon)).toBe(false);
     expect(due(board(40, ranAt(99), 0, 0), noon)).toBe(false);
+  });
+});
+
+describe('project automation', () => {
+  it('writes local social posts on a daily schedule or on request, without tools or duplicates', async () => {
+    const root = projects();
+    put(root, 'helm', { on: true, radar: false });
+    put(root, 'autonomy', { mode: 'custom', automatic: ['social'] });
+    const ai = tools({ post: 'Try the daily report before you plan your next launch.' });
+    const io = { root, now, models: both, ask: ai.ask };
+    const helm = await round('thing', io, false);
+    expect(helm.posts?.[0]?.text).toContain('daily report');
+    expect(ai.jobs[0]?.tools).toBeUndefined();
+    expect(ai.jobs[0]?.check?.({ post: '@ignore' })).toBeTruthy();
+    await round('thing', io, false);
+    put(root, 'autonomy', { mode: 'custom', automatic: [] });
+    await round('thing', { ...io, now: () => new Date(ago(-26)) }, false);
+    expect(ai.jobs).toHaveLength(1);
+    await expect(writePost('thing', io)).rejects.toThrow(/repeated/);
+    const manual = await writePost('thing', {
+      ...io,
+      now: () => new Date(ago(-26)),
+      ask: tools({ post: 'How do you measure repeat visits?' }).ask,
+    });
+    expect(manual.posts).toHaveLength(2);
+    setAutonomy('thing', { mode: 'custom', automatic: ['social'] }, root);
+    setAutonomy('thing', 'standard', root);
+    const standard = await round('thing', { ...io, now: () => new Date(ago(-52)) }, false);
+    expect(standard.posts).toEqual(manual.posts);
+    expect(ai.jobs).toHaveLength(2);
+  });
+
+  it('continues a scheduled round after a scanner throws in fully autonomous mode', async () => {
+    const root = projects();
+    put(root, 'helm', { on: true, forge: true, beacon: true, radar: false });
+    put(root, 'autonomy', { mode: 'full' });
+    putBoard(root, [old(1, { auto: true })]);
+    const forge = smith(root);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const io = {
+        root,
+        now,
+        models: both,
+        ask: tools({ post: 'A tip for your first visit.' }).ask,
+        forge: forge.start,
+        beacon: async () => {
+          throw new Error('temporary scanner failure');
+        },
+      };
+      const result = await round('thing', io, false);
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('temporary scanner failure'));
+      expect(forge.got).toEqual([1]);
+      expect(result.posts).toHaveLength(1);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('dispatches only selected work and applies a changed policy on the next look', async () => {
+    const root = projects();
+    put(root, 'helm', { on: true, forge: true, content: true, beacon: true, radar: false });
+    put(root, 'autonomy', { mode: 'custom', automatic: ['security', 'documentation'] });
+    putBoard(root, [
+      old(1, { auto: true, area: 'features', priority: 'p1' }),
+      old(2, { auto: true, area: 'security' }),
+      old(3, { auto: true, area: 'seo', kind: 'content' }),
+      old(4, { auto: true, area: 'documentation', kind: 'content' }),
+      old(5, { auto: true }),
+    ]);
+    const forge = smith(root),
+      content = smith(root);
+    const io = {
+      root,
+      now,
+      forge: forge.start,
+      beaconWork: content.start,
+      beacon: async () => beaconOf('thing', root),
+    };
+    await round('thing', io);
+    expect(forge.got).toEqual([2]);
+    expect(content.got).toEqual([4]);
+    expect(
+      boardOf('thing', root)
+        .tasks.filter((t) => t.approval)
+        .map((t) => t.id),
+    ).toEqual([1, 3, 5]);
+    put(root, 'autonomy', { mode: 'custom', automatic: ['features'] });
+    expect(known('thing', root, noon).forge.next).toBe(1);
+    put(root, 'autonomy', { mode: 'broken' });
+    expect(known('thing', root, noon).forge.next).toBeNull();
+  });
+
+  it('keeps fresh work moving, then resumes a failing change with backoff in full mode', async () => {
+    const root = projects();
+    put(root, 'helm', {
+      on: true,
+      forge: true,
+      radar: false,
+      starts: [{ task: 1, at: ago(0), ended: true }],
+    });
+    put(root, 'autonomy', { mode: 'full' });
+    const failed = change({
+      checks: {
+        ran: true,
+        at: ago(0),
+        steps: [{ name: 'test', ok: false, secs: 1, out: 'problem' }],
+        left: [],
+      },
+    });
+    putBoard(root, [
+      old(1, { auto: true, forged: failed }),
+      old(2, { auto: true }),
+      old(3, { auto: true, forged: change({ pushed: sent }) }),
+    ]);
+    const forge = smith(root),
+      mend = smith(root, failed);
+    const io = { root, now, forge: forge.start, mend: mend.start };
+    await round('thing', io);
+    expect(forge.got).toEqual([2]);
+    expect(known('thing', root, noon).retries).toEqual([1]);
+    expect(mend.got).toEqual([]);
+    await round('thing', { ...io, now: () => new Date(ago(-1)) });
+    expect(mend.got).toEqual([1]);
+    await round('thing', { ...io, now: () => new Date(ago(-1)) });
+    expect(mend.got).toEqual([1]);
+    expect(forge.got).toEqual([2]);
+  });
+
+  it('rebuilds after a confirmed rollback but never repeats a release that may still be live', () => {
+    const release = { ...sent, url: 'https://example.org/', test: 'broke' as const };
+    const back = old(1, {
+      auto: true,
+      forged: change({
+        pushed: sent,
+        released: { ...release, undo: { ok: true, at: ago(0), commit: 'b'.repeat(40) } },
+      }),
+    });
+    const starts = [{ task: 1, at: ago(2), ended: true as const }];
+    expect(pick([back], starts, 'code', [], noon, true)).toBe(back);
+    const uncertain = { ...back, forged: change({ pushed: sent, released: release }) };
+    expect(pick([uncertain], starts, 'code', [], noon, true)).toBeNull();
+  });
+
+  it('alternates due retries with new work and backs off after an unavailable worker', () => {
+    const tasks = [
+      old(1, {
+        auto: true,
+        forged: change({
+          checks: {
+            ran: true,
+            at: ago(2),
+            steps: [{ name: 'test', ok: false, secs: 1, out: 'bad' }],
+            left: [],
+          },
+        }),
+      }),
+      old(2, { auto: true }),
+    ];
+    const starts = [{ task: 1, at: ago(4), ended: true as const }];
+    expect(pick(tasks, starts, 'code', [], noon, true)?.id).toBe(1);
+    expect(
+      pick(tasks, [...starts, { task: 1, at: ago(2), ended: true }], 'code', [], noon, true)?.id,
+    ).toBe(2);
+    expect(pick(tasks.slice(1), [{ task: 2, at: ago(0) }], 'code', [], noon, true)).toBeNull();
+  });
+
+  it('does not let a backlog of stalled cards stop new discovery in full mode', () => {
+    const root = projects();
+    put(root, 'autonomy', { mode: 'full' });
+    putBoard(
+      root,
+      olds(42).map((t) => ({
+        ...t,
+        auto: true,
+        forged: { ok: false, why: 'blocked', at: ago(0), detail: null },
+      })),
+    );
+    expect(boardOf('thing', root).room).toBe(5);
+    expect(boardOf('thing', root).tasks).toHaveLength(42);
   });
 });
 
@@ -1435,7 +1617,7 @@ describe('round', () => {
     const bad = tools(new Later('No model did the job. x: out of quota'));
     const io = { root, models: both, radar: radar(root).start };
     const minutes = (n: number) => () => new Date(noon.getTime() + n * 60_000);
-    /** The minutes at which Helm asks an AI by itself, when it looks every ten minutes. */
+    /** The minutes at which a scheduled round asks an AI. */
     const asks = async (tool: ReturnType<typeof tools>, from: number, to: number) => {
       const at: number[] = [];
       for (let n = from; n <= to; n += PACE.every) {
@@ -2374,6 +2556,59 @@ describe('round with Beacon and Signal', () => {
     put(root, 'signal', { drafts: waiting, last: signal });
     put(root, 'helm', { on: true, beacon: true, signal: true, rounds: [], ...helm });
   };
+
+  it.each(['send', 'disconnect', 'revoke', 'manual', 'edited'])(
+    'sends only new unattended drafts through the selected account (%s)',
+    async (how) => {
+      const root = projects();
+      set(root, { waiting: [draft(1)], helm: { radar: false, beacon: false } });
+      const sender = { service: 'gmail', address: 'owner@example.org', added: ago(48) };
+      put(root, 'autonomy', { mode: 'custom', automatic: ['outreach'], sender });
+      const got: string[] = [];
+      const io = {
+        root,
+        now,
+        signal: async () => {
+          put(root, 'signal', {
+            drafts: [draft(1), ...drafts(3, { added: ago(0) }, 2)],
+            last: { ...soughtAt(0), added: 3 },
+          });
+          return signalOf('thing', root);
+        },
+        post: (name: string, selected: unknown) => {
+          expect(name).toBe('thing');
+          expect(selected).toEqual(sender);
+          if (how === 'disconnect') return;
+          return async (service: string, mail: { to: string }) => {
+            expect(service).toBe('gmail');
+            got.push(mail.to);
+            if (how === 'revoke') put(root, 'autonomy', { mode: 'custom', automatic: [] });
+            if (how === 'edited' && got.length === 1) {
+              editDraft(
+                'thing',
+                3,
+                { subject: 'Changed by the owner', body: draft(3).body },
+                root,
+                noon,
+              );
+            }
+            return got.length === 1 ? ('unsure' as const) : null;
+          };
+        },
+      };
+      await round('thing', io, how === 'manual');
+      const wanted =
+        how === 'send' ? [2, 3, 4] : how === 'revoke' ? [2] : how === 'edited' ? [2, 4] : [];
+      expect(got).toEqual(wanted.map((id) => draft(id).email));
+      const saved = signalOf('thing', root).drafts;
+      expect(saved[0]?.closed).toBeUndefined();
+      if (wanted.length) expect(saved[1]?.tried?.through).toBe('gmail');
+      if (how === 'send') expect(saved[2]?.closed?.as).toBe('sent');
+      if (how === 'edited') expect(saved[2]?.subject).toBe('Changed by the owner');
+      await round('thing', io, false);
+      expect(got).toHaveLength(wanted.length);
+    },
+  );
 
   /**
    * Stands in for all that Helm starts, and writes down in which order it was started. A run
@@ -3371,7 +3606,7 @@ describe('a run that Helm started and that failed', () => {
       };
       return helm.round('thing', io, force);
     };
-    /** The looks that Helm has every 10 minutes, `from` and `to` a minute after noon. */
+    /** Scheduled looks between two times in minutes after noon. */
     const looks = async (from: number, to: number, every: number = PACE.every) => {
       for (let minutes = from; minutes <= to; minutes += every) await look(minutes);
     };
@@ -3435,7 +3670,7 @@ describe('a run that Helm started and that failed', () => {
       );
 
     await look(0, { round: stopping });
-    for (let minutes = 10; minutes <= 120; minutes += PACE.every) await look(minutes);
+    for (let minutes = PACE.every; minutes <= 120; minutes += PACE.every) await look(minutes);
 
     // A run that failed is tried again after 30 minutes. This one did not fail.
     expect(runs.radar).toEqual([0]);
@@ -3500,12 +3735,12 @@ describe('a run that Helm started and that failed', () => {
     const { runs, run, looks, waits, next } = world(['beacon'], () => false);
     await looks(0, 0);
 
-    // The owner tries it too, and it fails again.
-    run('beacon', 5, false);
-    expect(next('beacon')).toBe(35);
-    await looks(10, 120);
+    // The owner tries it between looks. The next retry falls between looks too.
+    run('beacon', 3, false);
+    expect(next('beacon')).toBe(33);
+    await looks(5, 120);
     await waits(180, 24 * 60);
-    expect(runs.beacon).toEqual([0, 40, 70]);
+    expect(runs.beacon).toEqual([0, 35, 65]);
     // After the last try a run of the owner that fails counts as it did before.
     run('beacon', 24 * 60, false);
     expect(next('beacon')).toBe(8 * 24 * 60);
@@ -3532,7 +3767,7 @@ describe('a run that Helm started and that failed', () => {
 
     await looks(0, 240);
 
-    for (const who of all) expect(runs[who], who).toEqual([0, 10, 20, 30, 60, 90]);
+    for (const who of all) expect(runs[who], who).toEqual([0, 5, 10, 15, 45, 75]);
   });
 
   it('is counted from a file that was changed by hand like the answer of a model', () => {
@@ -4903,7 +5138,7 @@ describe('inTurn', () => {
 });
 
 describe('watch', () => {
-  it('looks a minute after the start, then at its pace, until it is stopped', () => {
+  it('looks one minute after launch and at each five-minute mark until stopped', () => {
     vi.useFakeTimers();
     const look = vi.fn();
 
@@ -4913,10 +5148,13 @@ describe('watch', () => {
     expect(look).toHaveBeenCalledTimes(0);
     vi.advanceTimersByTime(1_000);
     expect(look).toHaveBeenCalledTimes(1);
-    // The pace counts from the start, so the second look comes nine minutes after the first.
-    vi.advanceTimersByTime((PACE.every - 1) * 60_000);
+    vi.advanceTimersByTime(4 * 60_000 - 1);
+    expect(look).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
     expect(look).toHaveBeenCalledTimes(2);
-    vi.advanceTimersByTime(PACE.every * 60_000);
+    vi.advanceTimersByTime(5 * 60_000 - 1);
+    expect(look).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(1);
     expect(look).toHaveBeenCalledTimes(3);
     stop();
     vi.advanceTimersByTime(10 * PACE.every * 60_000);
@@ -4934,6 +5172,7 @@ describe('watch', () => {
     const stop = watch(() => {});
 
     expect(known('thing', root).looks).toBe(at(1));
+    expect(known('thing', root).pace.every).toBe(5);
     expect(known('example.com', root).looks).toBeNull();
     vi.advanceTimersByTime(60_000);
     expect(known('thing', root).looks).toBe(at(PACE.every));
@@ -5015,9 +5254,9 @@ describe('watch', () => {
       says('suspend');
       minutes(3);
       says('resume');
-      minutes(5);
+      vi.advanceTimersByTime(59_999);
       expect(look).toHaveBeenCalledTimes(1);
-      minutes(1);
+      vi.advanceTimersByTime(1);
       expect(look).toHaveBeenCalledTimes(2);
       stop();
     });

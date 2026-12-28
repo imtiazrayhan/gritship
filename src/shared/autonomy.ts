@@ -1,0 +1,49 @@
+import type { Connection } from './mail';
+
+export const workAreas = [
+  'features',
+  'bugs',
+  'security',
+  'performance',
+  'onboarding',
+  'documentation',
+  'seo',
+  'retention',
+  'growth',
+] as const;
+
+export type WorkArea = (typeof workAreas)[number];
+export const permissions = [...workAreas, 'social', 'outreach', 'releases'] as const;
+export type Permission = (typeof permissions)[number];
+
+export const labels: Record<Permission, string> = {
+  features: 'New features',
+  bugs: 'Bug fixes',
+  security: 'Security fixes',
+  performance: 'Performance improvements',
+  onboarding: 'Product onboarding',
+  documentation: 'Documentation',
+  seo: 'SEO and new pages',
+  retention: 'User retention',
+  growth: 'Growth and conversion',
+  social: 'Social media posts',
+  outreach: 'Send outreach emails',
+  releases: 'Release updates to main',
+};
+
+export type Sender = Pick<Connection, 'service' | 'address' | 'added'>;
+export type Autonomy = ({ mode: 'full' } | { mode: 'custom'; automatic: Permission[] }) & {
+  sender?: Sender;
+};
+
+export function automatic(choice: Autonomy, permission: Permission) {
+  return choice.mode === 'full' || choice.automatic.includes(permission);
+}
+
+export function toggle(choice: Autonomy, permission: Permission): Autonomy {
+  return {
+    mode: 'custom',
+    automatic: permissions.filter((key) => automatic(choice, key) !== (key === permission)),
+    ...(choice.sender && permission !== 'outreach' && { sender: choice.sender }),
+  };
+}

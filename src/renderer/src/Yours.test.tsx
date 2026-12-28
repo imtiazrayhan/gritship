@@ -74,7 +74,7 @@ const helm = (agents: Helm['agents'] = [], on = true): Helm => ({
   agents,
   forge: { on: false, next: null, today: 0, again: null },
   pace: {
-    every: 10,
+    every: 5,
     stale: 24,
     quiet: 6,
     few: 5,

@@ -1,7 +1,7 @@
 // Signal, the agent that finds people who are worth one email about the product. In one run an
-// AI searches the web, names a few people and writes one draft for each. A run sends nothing. The
-// owner sends a draft: from their own mail program, and then says so here, or through a mail
-// connection, which mail.ts holds. What the AI answers is outside text, and so is every page that
+// AI searches the web, names a few people and writes one draft for each. Helm may send new
+// drafts after a scheduled run through the connection the owner selected. Owners can also
+// send individual drafts themselves. What the AI answers is outside text, and so is every page that
 // it read: each part is checked, cut to size and kept as words. None of it is run.
 //
 // Only `edit` changes the words of a draft, to the ones that the owner typed on the screen of the
@@ -639,13 +639,16 @@ export const dayOf = (at: Date) =>
  * whatever the owner did with it since. One that is dated later than today counts as well: a
  * clock that was set back must not give a second helping.
  */
-function roomOf(drafts: readonly Draft[], now: Date): number {
+function roomOf(drafts: readonly Draft[], now: Date, sending = false): number {
   const today = drafts.filter((draft) => Date.parse(draft.added) >= dayOf(now)).length;
+  // Only a scheduled batch with a selected sender can bypass the review queue.
+  if (sending) return Math.max(0, PER_DAY - today);
   const waiting = drafts.filter((draft) => !draft.closed).length;
   return Math.max(0, Math.min(PER_DAY - today, WAITING - waiting));
 }
 
 export interface Io {
+  sending?: boolean;
   publisher?: Get;
   /** The folder that holds the projects. */
   root: string;
@@ -691,7 +694,7 @@ async function work(
         project,
         profile,
         sitesOf(before.drafts),
-        roomOf(before.drafts, start),
+        roomOf(before.drafts, start, io.sending),
         start,
         resource,
       ),
@@ -725,7 +728,9 @@ async function work(
   }
 
   // Only inspect the one resource draft that would actually reach the board.
-  const pitch = choose(wanted, before.drafts, roomOf(before.drafts, start)).find((p) => p.resource);
+  const pitch = choose(wanted, before.drafts, roomOf(before.drafts, start, io.sending)).find(
+    (p) => p.resource,
+  );
   const baseline =
     pitch?.article && pitch.resource
       ? await inspectLink(pitch.article, pitch.resource, io.publisher ?? readPublisher, io.now)
@@ -750,7 +755,7 @@ async function work(
   const end = io.now();
   const at = end.toISOString();
   let next = nextId(record.drafts);
-  const added = choose(wanted, record.drafts, roomOf(record.drafts, end)).flatMap(
+  const added = choose(wanted, record.drafts, roomOf(record.drafts, end, io.sending)).flatMap(
     (one): Draft[] => {
       const { article, ...person } = one;
       if (one.resource && (one !== pitch || baseline?.result === 'present')) return [];
@@ -829,10 +834,11 @@ async function once(project: Project, folder: string, io: Io): Promise<Sought> {
     const record = load(folder);
     if (!record) return no(io.now(), 'unreadable');
     // Said first of the two: the owner can make room in the list, and cannot make a new day.
-    if (record.drafts.filter((draft) => !draft.closed).length >= WAITING) {
+    if (!io.sending && record.drafts.filter((draft) => !draft.closed).length >= WAITING) {
       return no(io.now(), 'full', String(WAITING));
     }
-    if (roomOf(record.drafts, io.now()) === 0) return no(io.now(), 'day', String(PER_DAY));
+    if (roomOf(record.drafts, io.now(), io.sending) === 0)
+      return no(io.now(), 'day', String(PER_DAY));
   } catch (error) {
     return no(io.now(), 'failed', short(reason(error)));
   }

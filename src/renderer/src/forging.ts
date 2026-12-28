@@ -21,7 +21,7 @@ export function able(
 
 /** What the button of Forge or Beacon says. `at` is the number of the task that agent works on, or null. */
 export function offer(
-  task: Pick<Task, 'id' | 'forged' | 'outside'>,
+  task: Pick<Task, 'id' | 'forged' | 'outside' | 'approval'>,
   at: number | null,
   worker: Worker = 'forge',
 ): string {
@@ -55,9 +55,12 @@ export function pledge(
   script?: string,
   worker: Worker = 'forge',
 ): string {
-  const main = live
-    ? `The release is switched on. When Require pull requests is on, Sentinel’s merge settings apply. Otherwise GritShip can release a change directly if checks pass and nothing requires your review, such as a new package. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.${probed(script)} When it does not release such a change, it makes a pull request for it, ${WITH_GH}.`
-    : `For a branch that it pushed by itself, GritShip also makes the pull request, ${WITH_GH}. Nothing reaches the main branch automatically. Use Assisted mode in Pull requests or merge the pull request on GitHub.`;
+  const main =
+    live === ''
+      ? 'Automatic releases to main are on without a live page check or automatic rollback.'
+      : live
+        ? `The release is switched on. When Require pull requests is on, Sentinel’s merge settings apply. Otherwise GritShip can release a change directly if checks pass and nothing requires your review, such as a new package. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.${probed(script)} When it does not release such a change, it makes a pull request for it, ${WITH_GH}.`
+        : `For a branch that it pushed by itself, GritShip also makes the pull request, ${WITH_GH}. Nothing reaches the main branch automatically. Use Assisted mode in Pull requests or merge the pull request on GitHub.`;
   const opening =
     worker === 'beacon'
       ? 'Beacon fetches the newest state of the repo and has an AI write or edit the content for this task, in a folder and on a branch of its own.'
@@ -636,6 +639,11 @@ export function launched(
     return { said: `${why} The change stays on its branch, for a pull request.`, problem: true };
   }
   const pushed = `GritShip pushed the change to the main branch ${out.base} on ${when}.`;
+  if (out.test === 'unmonitored')
+    return {
+      said: pushed + ' No live URL was configured, so deployment was not verified.',
+      problem: false,
+    };
   const hand = `To undo the release by hand, revert the commit ${out.commit.slice(0, 10)} on the main branch.`;
   const status = !out.deployment
     ? ''
@@ -737,6 +745,8 @@ export function mandate(release: Release): string {
     'unless you require pull requests, an eligible change can go straight to the main branch without a person reading it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and in which there is nothing for you to look at first, such as a changed script of package.json, a new package, a test that is left out or a change of the database. Any other change waits for you. The following applies to direct releases.';
   const test = (page: string) =>
     `GritShip looks at ${page} before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right.`;
+  if (release.on && !release.url)
+    return 'Eligible changes go to main without a live page check or automatic rollback. Add a live URL in Settings to monitor releases.';
   return release.on && release.url
     ? `Forge and Beacon release by themselves for this project: ${what} ${test(release.url)} To name another page, change "Live website URL" in Settings.`
     : `With this switch on, Forge and Beacon release by themselves: ${what} ${test('the live page')} To switch it on, name the live page of the product. GritShip looks at it once, and it must answer.`;

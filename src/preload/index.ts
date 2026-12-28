@@ -44,7 +44,7 @@ const bridge: Bridge = {
   },
   projects: {
     list: () => ipcRenderer.invoke('projects:list'),
-    add: (link, liveUrl) => ipcRenderer.invoke('projects:add', link, liveUrl),
+    add: (link, liveUrl, choice) => ipcRenderer.invoke('projects:add', link, liveUrl, choice),
     known: (name) => ipcRenderer.invoke('projects:known', name),
     read: (name, going) => ipcRenderer.invoke('projects:read', name, going),
     correct: (name, words) => ipcRenderer.invoke('projects:correct', name, words),
@@ -80,6 +80,8 @@ const bridge: Bridge = {
     turn: (name, on) => ipcRenderer.invoke('helm:turn', name, on),
     forge: (name, on) => ipcRenderer.invoke('helm:forge', name, on),
     radar: (name, on) => ipcRenderer.invoke('helm:radar', name, on),
+    social: (name) => ipcRenderer.invoke('helm:social', name),
+    autonomy: (name, choice) => ipcRenderer.invoke('helm:autonomy', name, choice),
     budget: (name, on) => ipcRenderer.invoke('helm:budget', name, on),
     beacon: (name, on) => ipcRenderer.invoke('helm:beacon', name, on),
     content: (name, on) => ipcRenderer.invoke('helm:content', name, on),

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { Doer } from '../../shared/activity';
+import { automatic, type Autonomy } from '../../shared/autonomy';
+import { Automation } from './Automation';
 import type { AiState } from '../../shared/ai';
 import type { Bridge } from '../../shared/bridge';
 import type { Added, Project } from '../../shared/project';
@@ -217,6 +219,9 @@ function Add({
 }) {
   const [link, setLink] = useState('');
   const [liveUrl, setLiveUrl] = useState('');
+  const [choice, change] = useState<Autonomy>();
+  const releases = choice && automatic(choice, 'releases');
+  const sends = choice?.sender;
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState<Problem | null>(null);
   const fields = useRef<HTMLDivElement>(null);
@@ -253,12 +258,16 @@ function Add({
     const why = await enter(
       link,
       async (given) => {
-        const added = await window.gritship.projects.add(given, trimmedLive || undefined);
+        const added = choice
+          ? await window.gritship.projects.add(given, trimmedLive || undefined, choice)
+          : await window.gritship.projects.add(given, trimmedLive || undefined);
         if (added.ok && added.liveIssue) {
           const { name } = added.project;
           warning =
             added.liveIssue === 'down'
-              ? `The project "${name}" was added and its live URL was saved. Auto-deploy is off because the page did not pass verification. Try again on the Forge screen when the page is available.`
+              ? choice
+                ? `The project "${name}" was added. Its live page did not answer. ${releases ? 'GritShip will check it again before deploying.' : 'You control releases.'}`
+                : `The project "${name}" was added and its live URL was saved. Auto-deploy is off because the page did not pass verification. Try again on the Forge screen when the page is available.`
               : `The project "${name}" was added, but its live website URL was not saved. ${unturned('link')} You can type it in the Settings of the project.`;
         }
         return added;
@@ -272,6 +281,7 @@ function Add({
     if (!why) {
       setLink('');
       setLiveUrl('');
+      change(undefined);
     }
     setTrouble(why ?? (warning ? { text: warning, command: null } : null));
     setBusy(false);
@@ -288,8 +298,24 @@ function Add({
           <ul className="bullets">
             <li>{STARTS.checks}</li>
             <li>{STARTS.changes}</li>
-            <li>{STARTS.deploy}</li>
-            <li>{STARTS.mail}</li>
+            <li>
+              {!choice
+                ? STARTS.deploy
+                : releases
+                  ? 'Eligible changes go to the main branch after checks and AI review. Without a live URL there is no live check or automatic rollback.'
+                  : 'GritShip leaves pull requests for you to merge.'}
+            </li>
+            <li>
+              {sends
+                ? 'Signal can send new outreach automatically from ' + sends.address + '.'
+                : STARTS.mail}
+            </li>
+            {choice && (
+              <li>
+                Website-only projects can find work and write drafts. Editing and releasing require
+                a repository.
+              </li>
+            )}
           </ul>
         </div>
         <div className="project-fields" ref={fields}>
@@ -330,9 +356,14 @@ function Add({
                 disabled={busy}
               />
               <p id="deploy-hint" className="hint">
-                For repos, a verified URL enables auto-deploy. Leave blank to stop at pull requests.
+                {!choice
+                  ? 'For repos, a verified URL enables auto-deploy. Leave blank to stop at pull requests.'
+                  : releases
+                    ? 'Add a URL for live checks and rollback. Leave blank to release to main without them.'
+                    : 'GritShip uses this URL for page speed checks. You control releases.'}
               </p>
             </div>
+            <Automation choice={choice} change={change} locked={busy} />
             <div className="row">
               <button
                 type="submit"
@@ -350,6 +381,7 @@ function Add({
                   onClick={() => {
                     setLink('');
                     setLiveUrl('');
+                    change(undefined);
                     setTrouble(null);
                     cancel();
                   }}
