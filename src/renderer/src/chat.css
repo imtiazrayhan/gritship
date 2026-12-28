@@ -10,6 +10,50 @@
   height: 26px;
 }
 
+.chat-find,
+.chat-jump {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.chat-find label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 240px;
+  max-width: 480px;
+  padding: 0 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.chat-find label:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.chat-find input[type='search'] {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 0;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+.chat-find ~ .list mark {
+  color: var(--accent);
+  background: var(--soft-over);
+}
+
 .chartroom .write > .mentions,
 .bar .mentions {
   display: flex;
@@ -129,6 +173,44 @@ main .write textarea {
 .talk p {
   max-width: 76ch;
   margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.talk .chat-match {
+  background: var(--over);
+  box-shadow: inset 3px 0 var(--accent);
+  scroll-margin-block: 80px 140px;
+}
+
+.copy-reply {
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  margin-top: -3px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+}
+
+.copy-reply:is(:hover, :focus-visible) {
+  color: var(--accent);
+  background: var(--soft-over);
+}
+
+.chat-ref {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+}
+
+.chat-ref:hover {
+  text-decoration: underline;
 }
 
 .talk p + p {
@@ -217,7 +299,9 @@ main .write textarea {
 main .bar textarea {
   flex: 1;
   min-width: 0;
-  height: 32px;
+  field-sizing: content;
+  min-height: 32px;
+  max-height: 158px;
   padding: 6px 4px;
 }
 

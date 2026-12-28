@@ -99,7 +99,7 @@
         <li><strong>Pick who answers this time.</strong> Type <code>@</code> to see names. For example, “@Beacon @Forge how would we publish the results?” goes to those two agents in that order. Use the full name for an agent of your own. Only the first agent can act on your message.</li>
         <li><strong>Keep a direct chat.</strong> Choose one agent from the Team Chat menu before sending the first message. That agent answers every message in the conversation. Press “New chat” to start over with the team.</li>
         <li><strong>You can leave the screen.</strong> Each reply is saved as it arrives. Wait for all replies before sending the next message.</li>
-        <li><strong>Each reply uses your AI plan.</strong> Automatic selection adds one short <a href="/docs/what-a-job-can-touch">job</a> with no tools. It gets your message, excerpts of the last six messages and the names and assignment excerpts of your custom agents. If selection fails, Helm answers. Direct chats and recognized mentions skip that job.</li>
+        <li><strong>When chat uses your AI plan.</strong> Simple PR counts and status checks can skip AI. For other questions, each agent runs one job. Automatic selection adds one short <a href="/docs/what-a-job-can-touch">job</a> with no tools. It gets your message, excerpts of the last six messages and the names and assignment excerpts of your custom agents. If selection fails, Helm answers. Direct chats and recognized mentions skip that job.</li>
       </ul>
 
       <h2 id="features">Plan a feature with Helm</h2>
@@ -113,14 +113,17 @@
       <p>Open “Feature decisions” on Helm’s screen to see the reasoning, the original discussion and links to approved tasks. The <a href="/docs/tasks#strategy">30-day plan</a> considers these tasks alongside other work on the board.</p>
 
       <h2 id="answers">What the agent answers from</h2>
-      <p>GritShip starts a separate AI job for each reply. Each agent gets your message and the context below.</p>
+      <p>Try “How many PRs merged today?” in a repository. Follow up with “Which ones?” to see up to 100 PR numbers or “What about yesterday?” to change the dates. You can also ask “How many PRs are open?” or “Did PR #12 merge?” GritShip uses your Mac’s local calendar. Weeks start on Monday.</p>
+      <p>With <a href="/docs/services#commands">GitHub</a> on, GritShip checks the project’s repository. A count can include PRs created outside GritShip. If the check fails or GitHub is off, chat labels the merges it can verify from the board. A missing count does not mean zero.</p>
+      <p>When a question needs an agent, it gets your message and the following context.</p>
       <ul>
         <li><strong>The product.</strong> For a project with a repo, the AI can open the files of the repo, list them and search in them. GritShip fetches the newest state of the repo first. When that fails, the AI answers from the state that was fetched last. For a website, Claude Code can fetch pages of your site, and of no other site. It is told to fetch five at most.</li>
         <li><strong>What GritShip understood of the product</strong> in <a href="/docs/read-a-project">the reading</a>.</li>
-        <li><strong>The list of tasks.</strong> One line for each open task, and for the 15 tasks that were closed last. The AI gets the whole of a task when one of your messages in the chat names its number, for 3 tasks at most.</li>
+        <li><strong>Project status.</strong> Ask “What changed today?” for totals from the whole board, work in progress, up to 12 recent activity records and available PR information. The agents can see when Sentinel last checked which PRs need your attention.</li>
+        <li><strong>The list of tasks.</strong> One dated line for each open task and the 15 most recently closed tasks, including recorded PR numbers and merge dates. The AI gets the whole of a task when one of your messages in the chat names its number, for 3 tasks at most.</li>
         <li><strong>Its own work.</strong> How its last run ended, or for Forge the task that it works on now. An agent of your own also gets its assignment.</li>
         <li><strong>Its <a href="#directions">directions</a>.</strong></li>
-        <li><strong>The chat so far.</strong> Up to 20 previous messages from this chat. Team Chat identifies who spoke and includes earlier replies to the same question.</li>
+        <li><strong>The chat so far.</strong> Up to 20 previous messages from this chat and short excerpts from up to three relevant older exchanges. Team Chat identifies who spoke and includes earlier replies to the same question. Ask about earlier chats or decisions to include other conversations from this project. Try “What did we decide about exports?” or “Summarize chat 4.” Old requests do not grant approval to act.</li>
         <li><strong>For Helm.</strong> The 30-day plan, the current draft and the ten latest feature decisions. In a repository Helm also gets the saved product brief, unless the chat includes details of a task with outside input.</li>
       </ul>
       <p>The AI changes nothing. It has no tool that writes a file, runs a command or sends anything. It does no search on the web. The page <a href="/docs/what-a-job-can-touch">What a job can touch</a> has the limits.</p>
@@ -172,6 +175,7 @@
       <p>The directions of an agent are listed beside each chat with that agent, on the screen of the chat. One for all agents is in the list of each, and says “For all agents”. “Remove” takes a direction away, and no agent gets it again. An agent gets 10 directions at most, of 800 letters each. One for all agents takes a place at each of them. A message that is longer is not kept: half a direction can say the opposite of the whole one.</p>
 
       <h2 id="chats">Your older chats</h2>
+      <p>Search by a word, a phrase or an agent’s name. The search runs on your Mac. Pick a result to highlight the message, then choose “Jump to latest” to catch up. Use the copy button to copy a reply. References such as “PR #12”, “task 8” and “Chat 4” open the corresponding PR on GitHub, task or conversation.</p>
       <p>Open “Chats” in the sidebar to see your conversations, newest first. Each row shows the opening message, Team Chat or the direct agent’s name, and the latest message with its author. Open a chat to continue it and see the directions for participating agents. Older direct chats keep their original agent.</p>
       <p>The chats of a project are in <a href="/docs/files-on-your-mac#chat">the file <code>chat.json</code></a> on your Mac, and the directions in <a href="/docs/files-on-your-mac#directions"><code>directions.json</code></a>.</p>
 
@@ -244,7 +248,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>You cannot remove a chat, rename one or search in the chats from the app. Each answer appears when complete. The chat has no button to stop an answer. Agents can only reply to you. Chat does not trigger a Helm round or accept files and pictures.</p>
+        <p>You cannot remove or rename a chat from the app. Each answer appears when complete. The chat has no button to stop an answer. Agents can only reply to you. Chat does not trigger a Helm round or accept files and pictures.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">

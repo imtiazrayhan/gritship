@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Talk, Write } from './Chat';
 import './chat.css';
 import { saidAt, started } from './chatting';
@@ -7,21 +7,35 @@ import { Columns, Head, nameOf, Panel } from './Parts';
 import { to, whoIs } from './route';
 
 /** One chat and the directions that apply to its participants. */
-export function ChatScreen({ desk, state, id }: Screen & { id: number }) {
+export function ChatScreen({
+  desk,
+  state,
+  id,
+  message,
+}: Screen & { id: number; message?: number }) {
   const { name } = desk.project;
   const { chats } = state.facts;
   const chat = chats?.chats.find((one) => one.id === id);
   const count = chat?.messages.length ?? 0;
   const answering = chat?.answering ?? false;
+  const target = message && message <= count ? message : undefined;
+  const visited = useRef('');
   // The newest words are at the foot, next to the field. App.tsx puts a new screen at its top
   // first, so this waits for the next frame.
   useEffect(() => {
     if (!count) return;
-    const frame = requestAnimationFrame(() =>
-      window.scrollTo(0, document.documentElement.scrollHeight),
-    );
+    const frame = requestAnimationFrame(() => {
+      const key = `${name}/${id}/${target}`;
+      const match =
+        target && visited.current !== key && document.getElementById('message-' + target);
+      visited.current = key;
+      if (match) {
+        match.scrollIntoView({ block: 'center' });
+        match.focus({ preventScroll: true });
+      } else window.scrollTo(0, document.documentElement.scrollHeight);
+    });
     return () => cancelAnimationFrame(frame);
-  }, [id, count, answering]);
+  }, [name, id, target, count, answering]);
   const back = { href: to(name, { on: 'chats' }), text: 'Chats' };
   // Until the app said what chats there are.
   if (!chat) return <Head title={`Chat ${id}`} back={back} />;
@@ -53,7 +67,15 @@ export function ChatScreen({ desk, state, id }: Screen & { id: number }) {
         ratio={[2, 1]}
         wide={
           <Panel label="What was said">
-            <Talk desk={desk} state={state} chat={chat} beside />
+            {target && (
+              <div className="chat-jump">
+                <span>
+                  Message {target} of {count}
+                </span>
+                <a href={to(name, { on: 'chat', id })}>Jump to latest</a>
+              </div>
+            )}
+            <Talk desk={desk} state={state} chat={chat} match={target} beside />
           </Panel>
         }
         side={

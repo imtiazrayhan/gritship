@@ -18,6 +18,8 @@ import {
   issues,
   preview,
   pull,
+  pullStatus,
+  pullStats,
   reason,
   runs,
   RUNS,
@@ -65,6 +67,93 @@ const gh = ({ out = '', err = '', code = 0 } = {}) =>
   fs.writeFileSync(answer, JSON.stringify({ out, err, code }));
 /** Has the stand-in for gh print a list. */
 const rows = (list: unknown) => gh({ out: JSON.stringify(list) });
+
+describe('read-only PR totals for chat', () => {
+  const repo = 'https://github.com/owner/thing';
+  const start = new Date('2026-12-28T05:00:00Z');
+  const end = new Date('2026-12-29T04:59:59.999Z');
+  const one = {
+    number: 17,
+    repository_url: 'https://api.github.com/repos/Owner/thing',
+    state: 'closed',
+    created_at: '2026-12-22T10:00:00Z',
+    merged_at: '2026-12-29T04:59:59Z',
+  };
+  const page = { total_count: 1, incomplete_results: false, items: [one] };
+
+  it('uses the GitHub total, not the limited page, and fixed UTC bounds for the local day', async () => {
+    rows({
+      ...page,
+      total_count: 157,
+      items: Array.from({ length: 100 }, (_, i) => ({ ...one, number: i + 1 })),
+    });
+    const result = await pullStats(repo, 'merged', start, end, bin);
+    expect(result).toMatchObject({ ok: true, total: 157 });
+    expect(result.ok && result.items).toHaveLength(100);
+    expect(calls()[0]?.args.slice(0, 9)).toEqual([
+      'api',
+      '--method',
+      'GET',
+      'search/issues',
+      '-f',
+      'q=repo:owner/thing is:pr is:merged merged:2026-12-28T05:00:00Z..2026-12-29T04:59:59Z',
+      '-f',
+      'per_page=100',
+      '--jq',
+    ]);
+    rows({ ...page, total_count: 0, items: [] });
+    expect(await pullStats(repo, 'merged', start, end, bin)).toEqual({
+      ok: true,
+      total: 0,
+      items: [],
+    });
+  });
+
+  it('separates current open PRs from those created or merged in a period', async () => {
+    rows({ ...page, items: [{ ...one, state: 'open', merged_at: null }] });
+    expect(await pullStats(repo, 'open', start, end, bin)).toMatchObject({ ok: true, total: 1 });
+    expect(calls()[0]?.args).toContain('q=repo:owner/thing is:pr is:open');
+    rows({ ...page, items: [{ ...one, created_at: start.toISOString() }] });
+    expect(await pullStats(repo, 'opened', start, end, bin)).toEqual({
+      ok: true,
+      total: 1,
+      items: [{ number: 17, at: start.toISOString() }],
+    });
+    expect(calls()[1]?.args).toContain(
+      'q=repo:owner/thing is:pr created:2026-12-28T05:00:00Z..2026-12-29T04:59:59Z',
+    );
+  });
+
+  it('rejects a partial, wrong-repository or malformed search instead of counting it', async () => {
+    expect(await pullStats(repo + ' bad', 'merged', start, end, bin)).toMatchObject({ ok: false });
+    expect(await pullStats(repo, 'merged', end, start, bin)).toMatchObject({ ok: false });
+    expect(calls()).toEqual([]);
+    for (const change of [
+      { total_count: -1 },
+      { incomplete_results: true },
+      { items: [] },
+      { total_count: 2, items: [one, one] },
+      ...[
+        { number: 0 },
+        { state: 'open' },
+        { merged_at: null },
+        { merged_at: '2026-12-29T05:00:00Z' },
+        { repository_url: 'https://api.github.com/repos/owner/another' },
+      ].map((item) => ({ items: [{ ...one, ...item }] })),
+    ]) {
+      rows({ ...page, ...change });
+      expect(await pullStats(repo, 'merged', start, end, bin)).toMatchObject({
+        ok: false,
+        why: 'unreadable',
+      });
+    }
+    gh({ code: 4, err: 'not signed in' });
+    expect(await pullStats(repo, 'merged', start, end, bin)).toMatchObject({
+      ok: false,
+      why: 'signin',
+    });
+  });
+});
 
 /** How the stand-in was called in this test. */
 const calls = () =>
@@ -645,6 +734,18 @@ describe('the pull request of a change', () => {
     state: 'OPEN',
   };
   const seen = { number: 12, head: 'gritship/task-3', commit: open.headRefOid, base: 'main' };
+
+  it('reports the status of a PR from a fork without trusting it as a task branch', async () => {
+    rows({ ...open, isCrossRepository: true, state: 'MERGED', mergedAt: at });
+    expect(await pullStatus(REPO, 12, bin)).toEqual({
+      number: 12,
+      end: { as: 'merged', at: '2026-12-24T10:00:00.000Z' },
+    });
+    expect(await pullStatus(REPO, 13, bin)).toBeNull();
+    expect(await pull(REPO, 12, bin)).toBeNull();
+    expect(await pullStatus(REPO, -2, bin)).toBeNull();
+    expect(calls()).toHaveLength(3);
+  });
 
   it('is read with one call that changes nothing', async () => {
     rows(open);

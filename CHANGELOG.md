@@ -4,8 +4,15 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Added
+
+- Team Chat and direct chats can check GitHub for PR counts and individual PR status. Ask “How many PRs merged today?” and follow up with “Which ones?” or “What about yesterday?”
+- Project updates include dated board totals, recent activity and work in progress. Agents can recall relevant earlier exchanges and look across this project’s chats when asked.
+- Search saved chats by message or agent, jump to a match, copy a reply and open linked PRs, tasks and conversations.
+
 ### Fixed
 
+- A reference such as “PR #12” no longer counts as permission to start or comment on task 12.
 - After an in-app update, GritShip now clears the previous app's archive so the next update can download. Older versions could report a connection or verification error during cleanup.
 
 ## 0.14.0 - 2026-12-28

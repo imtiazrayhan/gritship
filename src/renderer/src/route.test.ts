@@ -27,6 +27,7 @@ const places: [Place, string][] = [
   [{ on: 'overview', agent: 4 }, '?agent=4'],
   [{ on: 'chats' }, '/chats'],
   [{ on: 'chat', id: 7 }, '/chats/7'],
+  [{ on: 'chat', id: 7, message: 3 }, '/chats/7?message=3'],
   [{ on: 'tasks', tab: 'open' }, '/tasks'],
   [{ on: 'tasks', tab: 'closed' }, '/tasks?tab=closed'],
   [{ on: 'task', id: 9 }, '/tasks/9'],

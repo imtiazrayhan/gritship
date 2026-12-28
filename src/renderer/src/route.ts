@@ -48,7 +48,7 @@ export type Place =
   | { on: 'agent'; who: Who }
   | { on: 'new-agent' }
   | { on: 'chats' }
-  | { on: 'chat'; id: number }
+  | { on: 'chat'; id: number; message?: number }
   | { on: 'settings'; tab?: SettingsTab; connect?: Measurement };
 
 export type Route =
@@ -117,7 +117,8 @@ function placeOf([first, second, third]: readonly string[], asked: URLSearchPara
     }
     case 'chats': {
       const id = numbered(second);
-      return id ? { on: 'chat', id } : { on: 'chats' };
+      const message = numbered(asked.get('message'));
+      return id ? { on: 'chat', id, ...(message ? { message } : {}) } : { on: 'chats' };
     }
     default: {
       const chat = numbered(asked.get('chat'));
@@ -164,7 +165,7 @@ function pathOf(place: Place): string {
     case 'chats':
       return '/chats';
     case 'chat':
-      return `/chats/${place.id}`;
+      return `/chats/${place.id}` + (place.message ? `?message=${place.message}` : '');
     case 'tasks':
       return place.tab === 'open' ? '/tasks' : `/tasks?tab=${place.tab}`;
     case 'task':

@@ -203,7 +203,11 @@ You can also set up your own agents and connect the services they need. You give
 
 [Team Chat](https://www.gritship.com/docs/chat) opens below the Harbor map. Ask a question and Helm picks the most relevant agent, including agents you’ve added. When a question spans several roles, up to three agents can reply in the same thread. Each sees the recent conversation and the replies before theirs.
 
-Type `@` to choose who answers a particular message. Try “@Beacon @Forge what would it take to launch a free speed checker?” Automatic selection uses one short AI request, and each reply uses a separate job on your AI plan. Mentions skip the selection request. For a direct conversation, open the **Team Chat** menu and choose one agent. Existing direct chats stay with their original agent.
+Ask “What changed today?” for a recap of the board, recent activity and work in progress. In a repository, try “How many PRs merged today?” followed by “Which ones?” or “What about yesterday?” GritShip uses your Mac’s calendar and checks GitHub when the project’s GitHub service is on. If GitHub is unavailable, chat identifies any merges recorded on the board and explains the limits of that count. Simple PR counts and status checks can skip the AI entirely.
+
+Type `@` to choose who answers a particular message. Try “@Beacon @Forge what would it take to launch a free speed checker?” For questions that need AI, automatic selection uses one short request, and each reply uses a separate job on your AI plan. Mentions skip the selection request. For a direct conversation, open the **Team Chat** menu and choose one agent. Existing direct chats stay with their original agent.
+
+Open **Chats** to search this project’s messages by text or agent. Select a result to jump to the message. You can copy a reply or follow links to PRs, tasks and chats. To revisit a decision in another thread, ask “What did we decide about exports in previous chats?” or name a chat by number.
 
 Only the first agent can act on a message. Put that agent first when mentioning several. You can ask it to run, start work on a task, add a task, comment or save a direction. Direct requests to add a task, comment or direction use your own words, including mentions.
 
