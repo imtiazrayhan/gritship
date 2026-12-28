@@ -995,6 +995,8 @@ function savedOf(raw: string): Saved | null {
     if (!isDate(added)) return null;
     if (!isEngine(by) && by !== 'you') return null;
     const task: Task = { id, ...words, added, by };
+    // A saved defect can be switched to content and back after Radar filed it as code.
+    if (task.kind === 'content' && one.defect === true) task.defect = true;
     if (one.initiative !== undefined) {
       const group = initiativeFrom(one.initiative, id);
       if (!group) return null;
