@@ -1,0 +1,86 @@
+.editorial {
+  overflow-wrap: anywhere;
+}
+
+.editorial > .shut,
+.review-week {
+  border-top: 1px solid var(--rule);
+  padding-top: 10px;
+}
+
+.editorial > .shut > summary {
+  color: var(--body);
+  font-size: 13px;
+  min-height: 26px;
+}
+
+.review-week {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.review-week time {
+  color: var(--beacon);
+  font-variant-numeric: tabular-nums;
+}
+
+.review-week strong {
+  font-weight: 550;
+}
+
+.review-week .hint {
+  margin-top: 3px;
+}
+
+.article > button {
+  width: 100%;
+  font: inherit;
+  border: 1px solid transparent;
+  background: var(--card);
+  color: var(--ink);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  text-align: left;
+  padding: 9px 12px;
+  border-radius: 7px;
+  align-items: center;
+}
+
+.article > button:hover,
+.article > button[aria-expanded='true'] {
+  background: var(--soft);
+}
+
+.article small {
+  display: block;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.article .sources {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--body);
+}
+
+.article-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 6px;
+}
+
+.article-links button {
+  color: var(--link);
+  text-align: left;
+  background: transparent;
+  padding: 0;
+  border: none;
+  font: inherit;
+}
+
+.article-links button:hover {
+  text-decoration: underline;
+}

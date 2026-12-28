@@ -342,3 +342,13 @@
   flex: none;
   accent-color: var(--link);
 }
+
+.words .research-setting {
+  align-items: center;
+}
+
+.words .research-setting input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--beacon);
+}

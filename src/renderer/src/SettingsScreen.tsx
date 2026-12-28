@@ -4,7 +4,14 @@ import type { ProfileEdit, AgentId, Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import type { Release } from '../../shared/release';
 import type { Desk, Screen } from './desk';
-import { briefKeys, briefLabels, briefLimit, type ProductBrief } from '../../shared/product';
+import {
+  briefKeys,
+  briefLabels,
+  briefLimit,
+  projectTypes,
+  isProjectType,
+  type ProductBrief,
+} from '../../shared/product';
 import { AutomationSettings } from './Automation';
 import { Facts } from './Facts';
 import { OutcomesPanel } from './OutcomesPanel';
@@ -40,24 +47,110 @@ function Understood({
   const [about, setAbout] = useState(found.about);
   const [audience, setAudience] = useState(found.audience);
   const [brief, setBrief] = useState<ProductBrief>(found.brief ?? {});
+  const [choice, setChoice] = useState<NonNullable<ProfileEdit['typeOverride']>>(
+    found.typeOverride ?? 'auto',
+  );
+  const [research, setResearch] = useState(!!found.research);
+  const [topic, setTopic] = useState(found.research ?? '');
   if (found !== from) {
     setBrief(found.brief ?? {});
+    setChoice(found.typeOverride ?? 'auto');
+    setResearch(!!found.research);
+    setTopic(found.research ?? '');
     setFrom(found);
     setAbout(found.about);
     setAudience(found.audience);
   }
   const briefChanged = briefKeys.some((k) => (brief[k] ?? '').trim() !== (found.brief?.[k] ?? ''));
+  const typeChanged = choice !== (found.typeOverride ?? 'auto');
+  const publishing =
+    project.repo && (choice === 'auto' ? found.classification?.type : choice) === 'publishing';
+  const topicChanged = publishing && (research ? topic.trim() : '') !== (found.research ?? '');
   const changed =
-    briefChanged || about.trim() !== found.about || audience.trim() !== found.audience;
+    typeChanged ||
+    topicChanged ||
+    briefChanged ||
+    about.trim() !== found.about ||
+    audience.trim() !== found.audience;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    save({ about, audience, ...(briefChanged && { brief }) });
+    save({
+      about,
+      audience,
+      ...(briefChanged && { brief }),
+      ...(typeChanged && { typeOverride: choice }),
+      ...(topicChanged && { research: research ? topic.trim() : '' }),
+    });
   };
 
   return (
     <form className="words" onSubmit={submit}>
       <p className="hint">{byline(found)} Edit the description and audience below.</p>
+      <label htmlFor="project-type">Project type</label>
+      <select
+        id="project-type"
+        value={choice}
+        disabled={busy !== undefined}
+        onChange={(event) => {
+          const value = event.target.value;
+          setChoice(isProjectType(value) ? value : 'auto');
+        }}
+      >
+        <option value="auto">
+          {found.classification
+            ? 'Automatic · ' + projectTypes[found.classification.type]
+            : 'Automatic · read again to detect'}
+        </option>
+        {Object.entries(projectTypes).map(([type, name]) => (
+          <option key={type} value={type}>
+            {name}
+          </option>
+        ))}
+      </select>
+      {found.classification && (
+        <p className="hint">Scan suggestion · {found.classification.reason}</p>
+      )}
+      {publishing && (
+        <>
+          <p className="hint">
+            Beacon shows the article archive, internal links and a four-week editorial plan. Your
+            choice survives a new reading.
+          </p>
+          <label className="row research-setting">
+            <input
+              type="checkbox"
+              checked={research}
+              disabled={busy !== undefined}
+              onChange={(event) => setResearch(event.target.checked)}
+            />{' '}
+            Research article sources
+          </label>
+          <p className="hint">
+            On Beacon runs, Claude Code can search and read public sources for a topic you choose,
+            even with automatic SEO. This replaces the usual topic search. GritShip checks cited
+            passages online. You review each proposal before writing starts.
+          </p>
+          {research && (
+            <>
+              <label htmlFor="public-topic">Public research topic</label>
+              <input
+                id="public-topic"
+                required
+                pattern=".*\S.*"
+                maxLength={180}
+                value={topic}
+                placeholder="For example, measuring newsletter engagement"
+                disabled={busy !== undefined}
+                onChange={(event) => setTopic(event.target.value)}
+              />
+              <p className="hint">
+                Use a subject you’re comfortable sharing publicly. Leave out private details.
+              </p>
+            </>
+          )}
+        </>
+      )}
       <label htmlFor="about">What the product is</label>
       <textarea
         id="about"

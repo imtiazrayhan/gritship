@@ -20,6 +20,8 @@ export interface Now {
   topics: Ran | null;
   /** The numbers that hold for the look for new pages. */
   limits: TopicLimits;
+  research?: boolean;
+  automaticSEO?: boolean;
   /** True while Beacon runs. */
   atWork: boolean;
   /** True while Radar runs. */
@@ -88,7 +90,17 @@ const NO_SEARCH = 'Only Claude Code can search the web, and Claude Code is not r
  * the product lacks. When that part would not begin, it says why. A page that Beacon proposed
  * is a task of Beacon that waits for the user, and no other task of Beacon does.
  */
-export function seeks({ ai, board, limits }: Pick<Now, 'ai' | 'board' | 'limits'>): string {
+export function seeks({
+  ai,
+  board,
+  limits,
+  research,
+  automaticSEO,
+}: Pick<Now, 'ai' | 'board' | 'limits' | 'research' | 'automaticSEO'>): string {
+  if (automaticSEO && !research)
+    return 'Automatic SEO can also propose new pages from repository evidence. Beacon skips the web search.';
+  if (research && !ai.claude.ready)
+    return 'Source research needs Claude Code. The local review can still run.';
   if (!ai.claude.ready) return `Beacon will only check existing pages. ${NO_SEARCH}`;
   const open = board.tasks.filter(
     ({ agent, outside, closed }) => agent === 'growth' && outside && !closed,
@@ -96,6 +108,8 @@ export function seeks({ ai, board, limits }: Pick<Now, 'ai' | 'board' | 'limits'
   if (open >= limits.waiting) {
     return `Beacon has ${pages(open)} awaiting review. It proposes more when fewer than ${limits.waiting} are open.`;
   }
+  if (research)
+    return `Claude Code searches and opens public sources for your approved topic without accessing files. GritShip checks cited passages. You review up to ${pages(limits.run)} before Beacon writes.`;
   return `For new pages, GritShip sends product keywords to Google or DuckDuckGo for suggestions. Claude Code searches the web on your Claude plan using the project description, without accessing files. It proposes up to ${pages(limits.run)}. Search volume is unknown. You approve each page before Beacon writes it.`;
 }
 

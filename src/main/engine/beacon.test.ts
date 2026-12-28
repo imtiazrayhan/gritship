@@ -5,9 +5,9 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Ran, Task } from '../../shared/board';
 import type { Job } from './ask';
-import { brief, known, run } from './beacon';
+import { brief, editorial, known, run } from './beacon';
 import { known as boardOf, OPEN, PER_RUN, run as radar, type Look } from './board';
-import { work as forge } from './forge';
+import { brief as writing, work as forge } from './forge';
 import { pacific, shift } from './searchConsole';
 import { find } from './profile';
 import { followSearch } from './searchFocus';
@@ -170,6 +170,159 @@ function git(refused: string | null = null) {
 }
 
 const both = () => Promise.resolve(['gemini-4-neon-medium', 'claude-sonnet-5-6']);
+
+const publicTopic = 'Interpreting weekly site activity';
+const proposal = {
+  ...title(),
+  title: 'Explain visit counts',
+  key: 'visit-counts',
+  kind: 'content',
+  source: 'https://example.org/methodology',
+  sourceDate: '2025-02-03',
+  claim: 'The counter excludes bots.',
+  passage: 'Bots are excluded from visit counts.',
+  limits: 'Applies to the 2025 report.',
+};
+const publishing = (root: string, topic?: string) => {
+  const folder = path.join(root, 'thing');
+  fs.writeFileSync(
+    path.join(folder, 'profile.json'),
+    JSON.stringify({
+      ...profile(),
+      typeOverride: 'publishing',
+      research: topic,
+      brief: { workflow: 'private workflow' },
+    }),
+  );
+  fs.writeFileSync(
+    path.join(folder, 'autonomy.json'),
+    JSON.stringify({ mode: 'custom', automatic: ['seo'] }),
+  );
+  return folder;
+};
+const suggest = async (): Promise<never> => {
+  throw new Error('This mode must skip autocomplete.');
+};
+it('only indexes publishing repos and gives the local job the refreshed review queue', async () => {
+  const root = projects();
+  expect(await editorial('thing', root)).toBeNull();
+  expect(await editorial('../thing', root)).toBeNull();
+  expect(await editorial('example.com', root)).toBeNull();
+  publishing(root);
+  const ai = tools(found([]));
+  await run('thing', {
+    root,
+    models: both,
+    ask: ai.ask,
+    suggest,
+    refresh: async (clone) => {
+      fs.writeFileSync(path.join(clone, 'src/pages/guide.md'), '# Refreshed guide');
+      fs.writeFileSync(
+        path.join(clone, 'src/pages/preview.md'),
+        '---\nprivate: true\n---\n# Unpublished notes',
+      );
+      return null;
+    },
+  });
+  const report = await editorial('thing', root);
+  expect(report?.pages.map((p) => p.title)).toContain('Refreshed guide');
+  expect(ai.jobs).toHaveLength(1);
+  expect(ai.jobs[0]?.prompt).toContain('editorial plan');
+  expect(ai.jobs[0]?.prompt).toContain('Check discovery · Refreshed guide');
+  expect(ai.jobs[0]?.prompt).not.toContain('Unpublished notes');
+});
+
+it('researches only an approved public topic alongside automatic SEO and checks visible passages before review', async () => {
+  const root = projects();
+  publishing(root, publicTopic);
+  const jobs: Job[] = [],
+    reads: string[] = [];
+  const result = await run('thing', {
+    root,
+    models: both,
+    refresh: git().refresh,
+    suggest,
+    ask: async (job) => {
+      jobs.push(job);
+      return {
+        by: 'claude',
+        value: found(
+          jobs.length === 1
+            ? []
+            : [
+                proposal,
+                { ...proposal, key: 'hidden', passage: 'A claim in a hidden paragraph.' },
+                { ...proposal, key: 'unsafe', source: 'https://localhost/admin' },
+              ],
+        ),
+      };
+    },
+    publisher: async (url, method) => {
+      reads.push(url.href);
+      expect(method).toBe('GET');
+      return {
+        status: 200,
+        whole: true,
+        headers: { 'content-type': 'text/html' },
+        body: '<p>Bots are <b>excluded</b> from visit counts.</p><p hidden>A claim in a hidden paragraph.</p>',
+      };
+    },
+  });
+  expect(jobs).toHaveLength(2);
+  expect(jobs[0]?.tools).not.toContain('WebFetch');
+  expect(jobs[1]?.tools).toEqual(['WebSearch', 'WebFetch']);
+  expect(jobs[1]?.cwd).toBeUndefined();
+  expect(jobs[1]?.prompt).toContain(publicTopic);
+  for (const privateText of [
+    profile().about,
+    profile().audience,
+    'private workflow',
+    'src/pages',
+    'editorial plan',
+  ])
+    expect(jobs[1]?.prompt).not.toContain(privateText);
+  expect(reads).toEqual([proposal.source, proposal.source]);
+  expect(result.topics).toMatchObject({
+    ok: true,
+    added: 1,
+    summary: expect.stringContaining('Skipped 2'),
+  });
+  const tasks = boardOf('thing', root).tasks;
+  expect(tasks).toMatchObject([{ kind: 'content', auto: false, outside: { able: true } }]);
+  const prompt = writing(find('thing', root)!, tasks[0]!, undefined, 'beacon');
+  for (const detail of [
+    proposal.claim,
+    proposal.limits,
+    proposal.source,
+    proposal.sourceDate,
+    proposal.passage,
+    'Passage matched',
+    'cite the supplied URL',
+  ])
+    expect(prompt).toContain(detail);
+});
+it('drops research in flight when consent is withdrawn before verifying a source', async () => {
+  const root = projects();
+  publishing(root, publicTopic);
+  let reads = 0;
+  await run('thing', {
+    root,
+    models: both,
+    refresh: git().refresh,
+    suggest,
+    ask: async (job) => {
+      const web = job.tools?.includes('WebSearch');
+      if (web) publishing(root);
+      return { by: 'claude', value: found(web ? [proposal] : []) };
+    },
+    publisher: async () => {
+      reads++;
+      throw new Error();
+    },
+  });
+  expect(reads).toBe(0);
+  expect(boardOf('thing', root).tasks).toEqual([]);
+});
 const date = expect.stringMatching(/^\d{4}-\d\d-\d\dT/) as unknown as string;
 /** How a run of Radar ended, some days ago. */
 const radars: Ran = {

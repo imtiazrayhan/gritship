@@ -162,6 +162,16 @@ In **Signal → Outreach results**, check for replies and review sent pitches, r
 
 Under **Follow-ups and do-not-contact list**, block an address across projects or change the seven-day wait. For a confirmed send, **Draft follow-up** checks the conversation and any tracked article before preparing one editable message. A reply, a bounce, a possible opt-out, a previous follow-up, an existing link or an inconclusive check stops it. Copy the draft into the original conversation in your mail app and mark **I followed up** after sending. GritShip never sends follow-ups. [How Signal checks replies](site/docs/signal/index.html#replies)
 
+## Project types and publishing
+
+The first scan suggests **Content and publishing**, **SaaS and web apps**, **E-commerce**, **Developer tools and libraries** or **Other or mixed**. Review its evidence in **Settings → Project**. You can override the suggestion and save, or return to **Automatic**. On an existing project, choose a type directly or use **Read again** to detect it. A new reading preserves the override and product brief but replaces the description and audience.
+
+For a publishing repository, Helm prioritizes helping readers find answers when there’s no more urgent work. Radar checks reading paths and accuracy. Open **Beacon → Editorial calendar** to review up to four suggested weeks of work.
+
+- **Refresh archive** reads the current local clone without spending AI usage. Search pages by title, path or file, inspect links in both directions and check overlapping routes. A Beacon scan refreshes the clone first. Generated pages and links can be missing. [Coverage and limits](site/docs/tasks/index.html#publishing)
+- **Search changes** uses [Pulse](site/docs/services/index.html#opportunities) when connected. It compares page clicks and impressions across two complete weeks. Recent confirmed releases get time to settle. Earlier results help Beacon choose what to inspect. The calendar never schedules a release.
+- **Research article sources** is off by default. In **Settings → Project**, enter a public topic and save. Claude Code can then search and read sources after a successful page check, including with automatic SEO. This replaces the usual topic search. GritShip checks that a short passage appears in the cited HTML. Review the claim and source before selecting **Approve and run Beacon**. Your existing release and outreach permissions still apply.
+
 ## Product brief
 
 In a repository’s **Settings → Project**, expand **Product brief**. Record the core workflow, features, business model, customer friction, constraints and reasons for decisions. A scan can suggest facts with sources. Use a suggestion or write your own words, then save. Later scans refresh the suggestions and preserve saved facts. Clear a field and save to remove it.

@@ -5,6 +5,12 @@ description: How Beacon tells, without any number of searches, which phrase is w
 
 # New pages
 
+## When the request says source research mode
+
+Use this section alone. Start with a reader question. Open the primary source. Check the version, dates, units, population, corrections and newer releases. A snippet is insufficient. Drop a proposal if sources conflict or the original is unavailable. Give a short passage the owner can check in context. Explain what the reader can do with the answer. The writer checks the repository for existing coverage.
+
+## Ordinary topic search
+
 Your request sets the rules for a search and for a task, and they hold. This guide says how to judge a phrase when nobody can tell you how often it is typed, where a search is wasted, and what a task for a page most often gets wrong.
 
 ## Read a phrase before you search for it

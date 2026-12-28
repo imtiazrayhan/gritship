@@ -11,11 +11,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { automatic } from '../../shared/autonomy';
 import { autonomyOf } from './autonomy';
-import type { Beacon, TopicLimits } from '../../shared/beacon';
+import type { Beacon, Editorial, TopicLimits } from '../../shared/beacon';
+import { projectType } from '../../shared/product';
+import { inventory, calendar } from './archive';
 import type { Ran, Task } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
 import type { Comparison } from '../../shared/pulse';
-import { searchTarget } from './pulse';
+import { searchTarget, editorialSearch } from './pulse';
+import { livePage } from './release';
+import { readPublisher, type Get } from './seo';
 import type { Project } from '../../shared/project';
 import { isRecord } from './ask';
 import { write } from './atomic';
@@ -35,10 +39,10 @@ import {
 import { withScope } from './exec';
 import { knownFor } from './forge';
 import { pageMap } from './pageMap';
-import { find, live, readers, type Io } from './profile';
+import { find, live, load as profileOf, readers, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
 import type { Suggest } from './suggest';
-import { brief as seeking, PER_RUN, phrases, WAITING } from './topics';
+import { brief as seeking, PER_RUN, phrases, WAITING, researchBrief, citation } from './topics';
 
 /**
  * What Beacon is asked. It gets what Radar's `brief` gets: `room` is the number of tasks that
@@ -56,6 +60,7 @@ export function brief(
   target?: Comparison & { previous?: { kind: string; event: string; clicks: number[] } },
   pages = false,
   map = '',
+  editorial?: Editorial | null,
 ): string {
   const code = project.repo !== null;
   const given = found.filter(({ text }) => text);
@@ -87,6 +92,11 @@ export function brief(
       ...(code && map
         ? [
             '- The page map is a sample. Treat routes and reader intent as guesses. Inspect the nearest existing answer first, including pages with the same heading. Verify each claim against implementation or configuration and cite the supporting lines. Resolve conflicting facts before adding copy. Never infer that a page or fact is missing from this sample alone.',
+          ]
+        : []),
+      ...(editorial
+        ? [
+            '- Use the editorial plan to choose what to inspect. It is a partial static inventory. Verify the route, generated navigation and reader need in the repository. Never infer a missing link from this sample, rewrite an article just because of age, or treat a change in clicks as proof of cause. Verify dated facts and avoid duplicating an existing answer. Prioritize one shared template fix when it solves several problems.',
           ]
         : []),
       ...(target
@@ -154,6 +164,25 @@ export function brief(
       : []),
     ...material(profile, board),
     ...(code && map ? [data('page map', map)] : []),
+    ...(editorial
+      ? [
+          data(
+            'editorial plan',
+            JSON.stringify({
+              indexed: editorial.pages.length,
+              weeks: editorial.weeks.map((week) => {
+                const page = editorial.pages.find((p) => p.file === week.file);
+                return {
+                  ...week,
+                  route: page?.route,
+                  linksIn: page?.incoming.slice(0, 3),
+                  linksOut: page?.outgoing.slice(0, 3),
+                };
+              }),
+            }),
+          ),
+        ]
+      : []),
     ...given.map(({ name, text }) => data(name, text)),
   ].join('\n\n');
 }
@@ -205,6 +234,7 @@ const LIMITS: TopicLimits = { run: PER_RUN, waiting: WAITING };
 
 /** What a run of Beacon can get beside what every run gets. */
 interface Given {
+  publisher: Get;
   /**
    * What asks a search engine what people type. The app hands it in, so that nothing else here
    * reaches a search engine. Without it a run is the check of the pages alone.
@@ -239,15 +269,37 @@ const proposed = (name: string, root: string) =>
     ({ agent, outside, closed }) => agent === 'growth' && outside && !closed,
   ).length;
 
+/** An on-demand local report. The normal status poll never traverses the clone. */
+export async function editorial(name: unknown, root = projectsRoot): Promise<Editorial | null> {
+  const project = find(name, root);
+  if (!project?.repo) return null;
+  const folder = path.join(root, project.name);
+  if (projectType(profileOf(folder)) !== 'publishing') return null;
+  const archive = await inventory(path.join(folder, 'repo'), livePage(project, folder));
+  const tasks = boardOf(project.name, root).tasks;
+  const now = new Date();
+  const search = editorialSearch(project, folder, tasks, now);
+  return { ...archive, ...search, weeks: calendar(archive.pages, search, tasks, now) };
+}
+
 /** One run: the check of the pages, and after one that went well the look for new pages. */
 async function both(
   project: Project,
   folder: string,
-  { suggest, site, ...at }: Io & Partial<Given>,
+  { suggest, site, publisher = readPublisher, ...at }: Io & Partial<Given>,
 ): Promise<Ended> {
   const target = searchTarget(project, folder, boardOf(project.name, at.root).tasks);
   const choice = autonomyOf(folder);
   const pages = !!project.repo && !!choice && automatic(choice, 'seo');
+  const initial = profileOf(folder);
+  const topic = project.repo && initial?.research;
+  let plan: Editorial | null = null;
+  const looks: Look[] = site ? [site] : [];
+  if (project.repo && projectType(initial) === 'publishing')
+    looks.push(async () => {
+      plan = await editorial(project.name, at.root);
+      return null;
+    });
   const filer: Filer = {
     ...BEACON,
     // Board builds the brief after refreshing the clone. Only this repository job gets the map.
@@ -263,16 +315,29 @@ async function both(
         target,
         pages,
         project.repo && !found?.some((item) => item.strangers && item.text)
-          ? pageMap(path.join(folder, 'repo'), target?.page)
+          ? pageMap(path.join(folder, 'repo'), target?.page, plan?.pages)
           : '',
+        found?.some((item) => item.strangers && item.text) ? null : plan,
       ),
   };
-  const last = await once(project, folder, { ...at, looks: site ? [site] : [] }, filer);
+  const last = await once(project, folder, { ...at, looks }, filer);
   // What stopped the check would stop the look as well, or the owner is busy with what it found.
-  if (!last.ok || !suggest || pages) return { last, topics: null };
+  if (!last.ok || !suggest) return { last, topics: null };
+  if (project.repo && topic !== profileOf(folder)?.research) return { last, topics: null };
+  if (pages && !topic) return { last, topics: null };
   if (proposed(project.name, at.root) >= WAITING) return { last, topics: null };
-  const looks = [phrases({ models: at.models, ask: at.ask, suggest })];
-  return { last, topics: await once(project, folder, { ...at, looks }, TOPICS) };
+  if (topic)
+    return {
+      last,
+      topics: await once(project, folder, at, {
+        ...TOPICS,
+        brief: (_project, _profile, _board, room, _hosts, today) =>
+          researchBrief(topic, room, today),
+        research: { topic, verify: (row) => citation(row, publisher) },
+      }),
+    };
+  const topics = [phrases({ models: at.models, ask: at.ask, suggest })];
+  return { last, topics: await once(project, folder, { ...at, looks: topics }, TOPICS) };
 }
 
 /**

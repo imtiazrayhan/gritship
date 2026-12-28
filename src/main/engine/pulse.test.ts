@@ -5,7 +5,8 @@ import { generateKeyPairSync } from 'node:crypto';
 import { it, expect, vi, afterEach } from 'vitest';
 import { find } from './profile';
 import { brief } from './beacon';
-import { pulse, searchTarget } from './pulse';
+import { pulse, searchTarget, editorialSearch } from './pulse';
+import type { Task } from '../../shared/board';
 import { daysOf, validProperty, shift, pacific } from './searchConsole';
 
 const roots: string[] = [];
@@ -297,6 +298,81 @@ it('keeps overall search results if the optional query breakdown fails', async (
   const report = (await app.refresh('thing', connect)).report;
   expect(report?.focus?.failed).toBe(true);
   expect(report?.current?.clicks).toBe(7);
+});
+
+it('includes page totals and only confirmed release comparisons in a publishing review', async () => {
+  const { app, connect, folder, send } = setup();
+  const project = find('thing', path.dirname(folder))!;
+  const url = 'https://example.com/guide';
+  const now = new Date('2026-12-27T12:00:00Z');
+  fs.writeFileSync(path.join(folder, 'release.json'), JSON.stringify({ url, on: false }));
+  const fit = { fits: true, why: 'Present' };
+  fs.writeFileSync(
+    path.join(folder, 'profile.json'),
+    JSON.stringify({
+      about: 'Guides',
+      audience: 'Readers',
+      typeOverride: 'publishing',
+      stack: [],
+      agents: { board: fit, coder: fit, growth: fit, outreach: fit },
+      by: 'claude',
+      read: now.toISOString(),
+      corrected: true,
+    }),
+  );
+  send.mockImplementation(async (endpoint, options) => {
+    if (endpoint.includes('oauth2')) return Response.json({ access_token: 'test' });
+    const body = JSON.parse(String(options.body));
+    if (body.dimensions[0] === 'date') return Response.json({ rows });
+    const totals = {
+      clicks: body.endDate === '2026-12-24' ? 4 : 20,
+      impressions: 200,
+      position: 5,
+    };
+    return Response.json({
+      rows: [
+        body.dimensions.length
+          ? {
+              ...totals,
+              keys: body.dimensions.length === 1 ? [url] : [url, 'private search words'],
+            }
+          : totals,
+      ],
+    });
+  });
+  const candidate = (await app.refresh('thing', connect)).report?.focus?.candidate;
+  expect(candidate).toBeTruthy();
+  const file = path.join(folder, 'pulse.json');
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const added = '2026-12-05T12:00:00Z',
+    at = '2026-12-17T12:00:00Z',
+    revision = 'a'.repeat(40);
+  saved.focus.history = [
+    { task: 1, added, kind: 'release', event: '2026-12-17', result: candidate },
+  ];
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const released = {
+    ok: true,
+    test: 'held',
+    at,
+    url,
+    commit: revision,
+    deployment: { revision, at },
+  };
+  const tasks = [
+    { id: 1, added, agent: 'growth', key: candidate!.key, forged: { ok: true, released } },
+  ] as Task[];
+  const report = editorialSearch(project, folder, tasks, now);
+  expect(report.changes).toMatchObject([
+    { page: url, before: { clicks: 20 }, after: { clicks: 4 } },
+  ]);
+  expect(report.results).toMatchObject([{ task: 1, page: url }]);
+  expect(JSON.stringify(report)).not.toContain('private search words');
+  released.deployment.revision = 'b'.repeat(40);
+  expect(editorialSearch(project, folder, tasks, now).results).toEqual([]);
+  expect(editorialSearch(project, folder, tasks, new Date('2027-01-11')).changes).toEqual([]);
+  await app.enable('thing', false);
+  expect(editorialSearch(project, folder, tasks, now)).toEqual({ changes: [], results: [] });
 });
 
 it('defaults new and unconfigured connections to on and remembers an explicit opt-out', async () => {

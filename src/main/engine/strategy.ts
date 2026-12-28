@@ -4,6 +4,7 @@ import { initiativeOf, prerequisite } from '../../shared/initiative';
 import type { Task } from '../../shared/board';
 import type { Finding, Metric, Outcomes } from '../../shared/outcomes';
 import type { Profile } from '../../shared/profile';
+import { projectType } from '../../shared/product';
 import type { Lesson, Strategy } from '../../shared/strategy';
 import type { Draft } from '../../shared/signal';
 import { allocate, type Usage } from './budget';
@@ -21,6 +22,25 @@ const byStage = {
   growth: 'Activate',
   maturity: 'Retain',
 } as const;
+const publishing: typeof guide = {
+  Build: {
+    action: 'Repair a broken page, template or link in the reading path.',
+    measure: 'Check the rendered page and the affected links.',
+  },
+  Acquire: {
+    action: 'Help readers find an existing answer before proposing a new article.',
+    measure: 'Check incoming links and compare search clicks when available.',
+  },
+  Activate: {
+    action: 'Help a reader complete the next step in a guide.',
+    measure: 'Follow the instructions from start to finish.',
+  },
+  Retain: {
+    action: 'Check a returning reader can still rely on the answer.',
+    measure: 'Verify time-sensitive facts against current sources.',
+  },
+};
+type PlanningProfile = Pick<Profile, 'intelligence' | 'brief' | 'typeOverride' | 'classification'>;
 const resultNotes = {
   winner: 'Preserve the winning activation behavior in future changes.',
   loser: 'The variant reduced activation. Investigate friction before proposing another version.',
@@ -75,7 +95,7 @@ function observed(report: Outcomes | undefined): Lesson[] {
 function choose(
   open: readonly Task[],
   findings: Finding[],
-  profile: Pick<Profile, 'intelligence'>,
+  profile: PlanningProfile,
   failed: Map<number, number>,
   goal?: Metric,
   search?: ReturnType<typeof searchPriority>,
@@ -114,6 +134,12 @@ function choose(
         '. Isolate the cause before another attempt.',
     };
   if (search) return { focus: 'Acquire', reason: search.reason, lead: search.lead };
+  if (projectType(profile) === 'publishing')
+    return {
+      focus: 'Acquire',
+      lead: 'Beacon',
+      reason: 'Review the archive for useful answers that readers may have trouble finding.',
+    };
   const stage = profile.intelligence?.stage;
   if (stage && stage !== 'unknown')
     return {
@@ -184,12 +210,13 @@ function assess(task: Task, failed: number, downstream: number, brief?: Profile[
 export function plan(
   folder: string,
   tasks: readonly Task[],
-  profile: Pick<Profile, 'intelligence' | 'brief'>,
+  profile: PlanningProfile,
   now: Date,
   drafts?: readonly Draft[],
   usage?: Usage,
 ) {
   const { lessons, failures, unavailable } = recall(folder, tasks);
+  const aimsFor = projectType(profile) === 'publishing' ? publishing : guide;
   const warnings: string[] = [];
   if (unavailable)
     warnings.push('Saved memory could not be read. Only current board records are available.');
@@ -289,8 +316,8 @@ export function plan(
             ' by ' +
             target.deadline +
             '.'
-          : guide[o].measure;
-      return { objective: o, count: matching.length, ...guide[o], measure };
+          : aimsFor[o].measure;
+      return { objective: o, count: matching.length, ...aimsFor[o], measure };
     })
     .sort(
       (a, b) => Number(b.objective === focus) - Number(a.objective === focus) || b.count - a.count,
@@ -298,7 +325,7 @@ export function plan(
   const date = (offset: number) =>
     new Date(Date.parse(start) + offset * 86400000).toISOString().slice(0, 10);
   const aims = [
-    guide[focus].action,
+    aimsFor[focus].action,
     'Test the smallest change and check for regressions.',
     'Verify shipped work and inspect the next obstacle.',
     'Compare results with the baseline and revise priorities.',
@@ -354,7 +381,11 @@ export function plan(
 export function guidance(strategy: Strategy, repository = false) {
   const counts = strategy.lessons.slice(0, 6).map((x) => x.objective + ' ' + x.result);
   return [
-    '30-day focus: ' + strategy.focus + '. ' + guide[strategy.focus].action,
+    '30-day focus: ' +
+      strategy.focus +
+      '. ' +
+      (strategy.objectives.find((o) => o.objective === strategy.focus)?.action ??
+        guide[strategy.focus].action),
     counts.length
       ? 'Recent outcomes, newest first: ' +
         counts.join(', ') +

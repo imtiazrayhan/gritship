@@ -1,6 +1,6 @@
 // What the app's main process and its page tell each other about the reading of a project.
 // Types only: the page gets no code from here.
-import type { ProductBrief } from './product';
+import type { ProductBrief, ProjectType } from './product';
 import type { EngineName } from './ai';
 
 /** The agents that come with the app. */
@@ -19,6 +19,10 @@ export interface Suggestion {
 
 /** What an AI understood of a project. */
 export interface Profile {
+  classification?: { type: ProjectType; reason: string };
+  typeOverride?: ProjectType;
+  /** Only the owner can enable public source research on a publishing repository. */
+  research?: string;
   /** What the product is. The user can correct it. */
   about: string;
   /** Who it is for. The user can correct it. */
@@ -82,4 +86,7 @@ export type Unread =
 export type Read =
   { ok: true; profile: Profile } | { ok: false; why: Unread; detail: string | null };
 
-export type ProfileEdit = Pick<Profile, 'about' | 'audience' | 'brief'>;
+export type ProfileEdit = Pick<Profile, 'about' | 'audience' | 'brief'> & {
+  typeOverride?: ProjectType | 'auto';
+  research?: string;
+};

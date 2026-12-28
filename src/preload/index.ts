@@ -62,6 +62,7 @@ const bridge: Bridge = {
     edit: (name, id, patch) => ipcRenderer.invoke('board:edit', name, id, patch),
   },
   beacon: {
+    editorial: (name) => ipcRenderer.invoke('beacon:editorial', name),
     known: (name) => ipcRenderer.invoke('beacon:known', name),
     run: (name) => ipcRenderer.invoke('beacon:run', name),
     work: (name, id) => ipcRenderer.invoke('beacon:work', name, id),

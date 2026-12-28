@@ -1,15 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Pulse, PulseResult, SearchWeek, SearchFocus } from '../../shared/pulse';
+import type { EditorialSearch } from '../../shared/beacon';
+import { confirmed } from '../../shared/deployment';
+import { projectType } from '../../shared/product';
 import { isRecord } from './ask';
 import { known as boardOf } from './board';
-import { focusOf, followSearch, growing } from './searchFocus';
+import { focusOf, followSearch, growing, pageChanges } from './searchFocus';
 import { write } from './atomic';
 import type { Vault } from './mail';
 import type { Task } from '../../shared/board';
 import type { Project } from '../../shared/project';
 import { livePage } from './release';
-import { find } from './profile';
+import { find, load as profileOf } from './profile';
 import { projectsRoot } from './project';
 import {
   credential,
@@ -245,6 +248,20 @@ export function pulse(vault: Vault, root = projectsRoot, now = () => new Date())
               boardOf(name, root).tasks,
               live ? new URL(live).hostname : undefined,
             );
+            if (
+              project?.repo &&
+              live &&
+              unchanged() &&
+              projectType(profileOf(path.dirname(file))) === 'publishing'
+            ) {
+              // Keep the existing term comparison even if the extra page breakdown fails.
+              focus.pages = await pageChanges(
+                property,
+                result.query,
+                end,
+                new URL(live).hostname,
+              ).catch(() => []);
+            }
           } catch {
             // An optional breakdown cannot erase a working site-wide reading.
             focus = { ...focus, failed: true };
@@ -294,6 +311,58 @@ function freshSearch(project: Project, folder: string, now: Date) {
     clicks: current.current.clicks,
     goal: saved.goal,
   };
+}
+
+export function editorialSearch(
+  project: Project,
+  folder: string,
+  tasks: Task[],
+  now: Date,
+): EditorialSearch {
+  const search = freshSearch(project, folder, now);
+  if (!search) return { changes: [], results: [] };
+  const { focus, host, latest } = search;
+  const changes = (focus.pages ?? []).filter(
+    (row) => row.end === latest && new URL(row.page).hostname === host,
+  );
+  const results: EditorialSearch['results'] = [];
+  for (const { kind, result, task, added, event } of focus.history ?? []) {
+    if (
+      kind !== 'release' ||
+      !result ||
+      result.end !== shift(event, 7) ||
+      result.end > latest ||
+      new URL(result.page).hostname !== host
+    )
+      continue;
+    const entry = tasks.find(
+      (t) =>
+        t.id === task &&
+        t.added === added &&
+        t.key === result.key &&
+        !t.outside &&
+        t.agent === 'growth',
+    );
+    const work = entry?.forged;
+    const release = work?.ok && work.released;
+    if (
+      !release ||
+      !release.ok ||
+      !confirmed(release) ||
+      pacific(new Date(release.deployment!.at)) !== event ||
+      new URL(release.url).hostname !== host
+    )
+      continue;
+    results.push({
+      task,
+      event,
+      page: result.page,
+      end: result.end,
+      before: result.pageBefore,
+      after: result.pageAfter,
+    });
+  }
+  return { changes, results };
 }
 
 // Only a public URL crosses into the job that reads the open web.
