@@ -7,7 +7,18 @@ import './drafts.css';
 import { Badge, Columns, Head, Panel, Rows, Said, Tabs, Two } from './Parts';
 import { Letter, Preface } from './Reach';
 import { DRAFTS, to } from './route';
-import { asks, fresh, keep, none, reason, split, titled, whom, type Held } from './signaling';
+import {
+  asks,
+  fresh,
+  keep,
+  none,
+  reason,
+  scheduled,
+  split,
+  titled,
+  whom,
+  type Held,
+} from './signaling';
 
 const VIEWS = { waiting: 'Waiting for you', sent: 'Sent', dismissed: 'Dismissed' };
 
@@ -88,10 +99,8 @@ export function DraftsScreen({
       <Head
         title="Drafts"
         sub={
-          state.facts.helm?.autonomy?.sender
-            ? 'Signal sends new scheduled drafts from ' +
-              state.facts.helm.autonomy.sender.address +
-              ' after checking the address and quotation. Review any drafts left here.'
+          helm?.autonomy?.sender
+            ? scheduled(helm.autonomy.sender.address) + ' Review any drafts left here.'
             : 'Signal writes a draft for each person. You send it.'
         }
       />

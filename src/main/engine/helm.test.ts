@@ -3064,6 +3064,7 @@ describe('round with Beacon and Signal', () => {
       const got: string[] = [];
       const io = {
         root,
+        models: both,
         now,
         signal: async () => {
           put(root, 'signal', {
@@ -3121,6 +3122,78 @@ describe('round with Beacon and Signal', () => {
       expect(got).toHaveLength(wanted.length);
     },
   );
+
+  function scheduledSearch(waiting: Draft[] = []) {
+    const root = projects();
+    set(root, { signal: null, waiting, helm: { radar: false, beacon: false } });
+    const sender = { service: 'gmail', address: 'owner@example.org', added: ago(48) };
+    put(root, 'autonomy', { mode: 'custom', automatic: ['outreach'], sender });
+    const got: string[] = [];
+    const search = (hour: number, count: number, afterPost?: Date) => {
+      let clock = new Date(2026, 11, 25, hour);
+      const at = clock.toISOString();
+      return round(
+        'thing',
+        {
+          root,
+          models: both,
+          now: () => clock,
+          signal: async (name, sending) => {
+            expect(sending).toBe(true);
+            const before = signalOf(name, root, clock).drafts;
+            const fresh = drafts(
+              count,
+              { added: at, evidence: { status: 'verified' } },
+              before.length + 1,
+            );
+            put(root, 'signal', {
+              drafts: [...before, ...fresh],
+              last: { ...soughtAt(0), at, added: count },
+            });
+            return signalOf(name, root, clock);
+          },
+          post: () => async (_, mail) => {
+            got.push(mail.to);
+            if (afterPost) clock = afterPost;
+            return got.length === 1 ? 'unsure' : null;
+          },
+        },
+        false,
+      );
+    };
+    return { root, search, got };
+  }
+
+  it('keeps finding leads after five automatic sends across runs, including uncertain deliveries', async () => {
+    const { root, search, got } = scheduledSearch();
+    await search(1, 3);
+    expect(got).toHaveLength(3);
+    await search(7, 9);
+    expect(got).toEqual(drafts(5).map((d) => d.email));
+    const full = await search(13, 8);
+    expect(got).toHaveLength(5);
+    const saved = signalOf('thing', root, new Date(2026, 11, 25, 13));
+    expect(saved.drafts).toHaveLength(20);
+    expect(saved.drafts[0]?.tried?.through).toBe('gmail');
+    expect(saved.drafts.slice(5).every((d) => !d.closed && !d.tried)).toBe(true);
+    expect(full.signal.next).toEqual({ ok: true, at: new Date(2026, 11, 26).toISOString() });
+
+    await search(19, 1);
+    expect(signalOf('thing', root).drafts).toHaveLength(20);
+    await search(24, 20);
+    expect(got.slice(5)).toEqual(drafts(5, {}, 21).map((d) => d.email));
+  });
+
+  it('keeps manual and unverified leads out of the send allowance and stops a batch at midnight', async () => {
+    const added = new Date(2026, 11, 25, 10).toISOString();
+    const { got, search } = scheduledSearch([
+      ...drafts(7, { added }),
+      ...drafts(7, { added, evidence: { status: 'missing-quote' } }, 8),
+    ]);
+    const helm = await search(23, 6, new Date(2026, 11, 26));
+    expect(got).toEqual([draft(15).email]);
+    expect(helm.signal.next).toEqual({ ok: true, at: new Date(2026, 11, 26, 5).toISOString() });
+  });
 
   /**
    * Stands in for all that Helm starts, and writes down in which order it was started. A run
@@ -3484,7 +3557,7 @@ describe('round with Beacon and Signal', () => {
     });
     expect(helm.signal).toEqual({
       on: true,
-      next: { ok: true, at: '2026-12-26T12:00:00.000Z' },
+      next: { ok: true, at: '2026-12-25T18:00:00.000Z' },
     });
   });
 
@@ -3508,13 +3581,13 @@ describe('round with Beacon and Signal', () => {
     }
   });
 
-  it('has Signal run when its last run is 24 hours old, however it ended, or when it never ran', async () => {
+  it('has Signal run when its last run is 6 hours old, however it ended, or when it never ran', async () => {
     const cases: [Sought | null, boolean][] = [
       [null, true],
-      [soughtAt(24), true],
-      [soughtAt(23.9), false],
-      [failedAt(24), true],
-      [failedAt(23.9), false],
+      [soughtAt(6), true],
+      [soughtAt(5.9), false],
+      [failedAt(6), true],
+      [failedAt(5.9), false],
     ];
 
     for (const [signal, runs] of cases) {
@@ -3527,11 +3600,11 @@ describe('round with Beacon and Signal', () => {
     }
   });
 
-  it('has Signal run only while fewer than 5 drafts wait for the owner', async () => {
+  it('has Signal run only while fewer than 20 drafts wait for the owner', async () => {
     const root = projects();
     putBoard(root, [old(1)]);
-    const closed = drafts(3, { closed: { at: ago(2), as: 'sent' } }, 11);
-    set(root, { waiting: [...drafts(5), ...closed], helm: { beacon: false } });
+    const closed = drafts(3, { closed: { at: ago(2), as: 'sent' } }, 21);
+    set(root, { waiting: [...drafts(20), ...closed], helm: { beacon: false } });
     const { order, io } = crew(root);
 
     const full = await round('thing', io, false);
@@ -3543,8 +3616,8 @@ describe('round with Beacon and Signal', () => {
     expect(full.signal).toEqual({ on: true, next: { ok: false, why: 'drafts' } });
 
     // Drafts that were sent or dismissed do not wait.
-    set(root, { waiting: [...drafts(4), ...closed], helm: { beacon: false } });
-    expect(known('thing', root).signal.next).toEqual({ ok: true, at: ago(6) });
+    set(root, { waiting: [...drafts(19), ...closed], helm: { beacon: false } });
+    expect(known('thing', root).signal.next).toEqual({ ok: true, at: ago(24) });
     await round('thing', io, false);
     expect(order).toEqual(['signal']);
   });
@@ -4043,7 +4116,7 @@ describe('a run that Helm started and that failed', () => {
   type Who = 'radar' | 'beacon' | 'signal' | 'own';
   const all: Who[] = ['radar', 'beacon', 'signal', 'own'];
   /** The hours from one run to the next, with 5 open tasks and an agent of the owner that runs daily. */
-  const PACES: Record<Who, number> = { radar: 24, beacon: 7 * 24, signal: 24, own: 24 };
+  const PACES: Record<Who, number> = { radar: 24, beacon: 7 * 24, signal: 6, own: 24 };
   const at = (minutes: number) => new Date(noon.getTime() + minutes * 60_000);
 
   /**
@@ -4152,13 +4225,13 @@ describe('a run that Helm started and that failed', () => {
       await looks(30, 50);
       due(60);
       await looks(60, 120);
-      await waits(180, 24 * 60);
+      await waits(180, Math.min(pace, 24 * 60));
       await looks(pace, pace + 50);
       expect(runs[who]).toEqual([0, 30, 60]);
       due(60 + pace);
       // The next run that is due gets its own three.
       await looks(60 + pace, 60 + pace + 120);
-      await waits(60 + pace + 180, 60 + pace + 23 * 60);
+      await waits(60 + pace + 180, pace + Math.min(pace, 24 * 60));
       expect(runs[who].slice(3)).toEqual([pace + 60, pace + 90, pace + 120]);
     },
     // Some 300 looks of Helm. On a busy Mac they take longer than the limit of Vitest.
@@ -4197,13 +4270,13 @@ describe('a run that Helm started and that failed', () => {
     );
 
     await looks(0, 120);
-    await waits(180, 23 * 60);
+    await waits(150, 23 * 60);
     await looks(23 * 60 + 10, 24 * 60 + 50);
 
     expect(runs).toEqual({
       radar: [0, 1440],
       beacon: [0, 30, 60],
-      signal: [0, 30, 1470],
+      signal: [0, 30, 390, 750, 1110, 1470],
       own: [0, 1440],
     });
   });
@@ -4212,10 +4285,10 @@ describe('a run that Helm started and that failed', () => {
     const { runs, looks, waits } = world(['signal'], (_, run) => run === 2);
 
     await looks(0, 120);
-    await waits(180, 1440);
-    await looks(1450, 30 + 1440 + 200);
+    await waits(180, 360);
+    await looks(370, 30 + 360 + 200);
 
-    expect(runs.signal).toEqual([0, 30, 1470, 1500, 1530]);
+    expect(runs.signal).toEqual([0, 30, 390, 420, 450]);
   });
 
   it.each(all)('counts on after the app was closed in between: %s', async (who) => {

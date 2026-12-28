@@ -74,7 +74,9 @@ it('explains scheduled source checks to an owner who selected a sender', () => {
       helm: { autonomy: { mode: 'full', sender: { address: 'owner@example.org' } } },
     },
   });
-  expect(html).toContain('owner@example.org after checking the address and quotation');
+  expect(html).toContain(
+    'up to 5 new emails a day from owner@example.org after checking the address and quotation',
+  );
   expect(html).toContain('Review any drafts left here.');
 });
 

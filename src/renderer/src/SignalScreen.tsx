@@ -4,7 +4,7 @@ import { working, type Screen } from './desk';
 import { Every } from './Lead';
 import { OutreachPanel } from './Outreach';
 import { Said } from './Parts';
-import { aloud, aside, barred, halt, numbers, offer, type Now } from './signaling';
+import { aloud, aside, barred, halt, numbers, offer, scheduled, type Now } from './signaling';
 
 /** The agent that finds people who are worth one email: its runs and its switch. */
 export function SignalScreen({ desk, state, ai }: Screen) {
@@ -34,9 +34,7 @@ export function SignalScreen({ desk, state, ai }: Screen) {
       name="Signal"
       sub={
         helm?.autonomy?.sender
-          ? 'Scheduled runs can send new drafts from ' +
-            helm.autonomy.sender.address +
-            ' after checking the address and quotation. Manual runs only draft emails.'
+          ? scheduled(helm.autonomy.sender.address) + ' Manual runs only draft emails.'
           : 'Finds potential contacts and drafts outreach emails for review.'
       }
       numbers={signal ? numbers(signal, dayOf(new Date()), now?.scheduledSender) : []}

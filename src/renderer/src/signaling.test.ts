@@ -135,6 +135,13 @@ describe('halt', () => {
     expect(halt(now({ signal: full }))).toBe(FULL);
   });
 
+  it('distinguishes the manual queue limit from scheduled discovery with a sender', () => {
+    const full = signal({ drafts: drafts(41), limits: { day: 20, waiting: 40 }, room: 0 });
+    expect(halt(now({ signal: full, scheduledSender: true }))).toBe(
+      'Manual searches pause at 40 waiting drafts. Send or dismiss some to make room. Scheduled searches can continue up to the daily limit.',
+    );
+  });
+
   it('has Signal wait while Radar or Beacon is at work', () => {
     expect(halt(now({ radar: true }))).toBe(FOR_RADAR);
     expect(halt(now({ beacon: true }))).toBe(FOR_BEACON);
