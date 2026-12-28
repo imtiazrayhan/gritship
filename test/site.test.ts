@@ -102,6 +102,24 @@ describe('the website', () => {
     expect(docs.length).toBeGreaterThan(1);
   });
 
+  it('loads TrimStats once on every page with first-party analytics enabled', () => {
+    const settings = [
+      'defer',
+      'data-site="pk_live_259694df3fb6a6824f6651ee"',
+      'data-mode="first-party"',
+      'data-friction="true"',
+      'data-vitals="true"',
+      'data-errors="true"',
+    ];
+    for (const page of pages) {
+      const scripts = all(read(page), /<script\b([^>]*)>/g)
+        .map((tag) => tag.trim().split(/\s+/))
+        .filter((attrs) => attrs.includes('src="https://collect.trimstats.com/t.js"'));
+      expect(scripts, page).toHaveLength(1);
+      for (const setting of settings) expect(scripts[0], page).toContain(setting);
+    }
+  });
+
   it('uses the Harbor palette and browser theme on every page', () => {
     const app = read('../src/renderer/src/app.css');
     const palette = styles.get('harbor.css') ?? '';

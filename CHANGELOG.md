@@ -9,6 +9,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - Project scans suggest one of five project types. Choose your own in **Settings → Project** and keep it across new readings.
 - Publishing repositories get reader-focused planning, a searchable article archive with internal links, and a four-week editorial calendar in Beacon. Connected Pulse data highlights weekly search changes and results after confirmed releases.
 - Publishers can opt into research on a public topic, including with automatic SEO. Beacon checks source passages and leaves proposals for owner approval.
+- The GritShip website now uses TrimStats to measure visitor friction, Web Vitals and JavaScript errors.
 
 ### Changed
 

@@ -399,6 +399,8 @@ Two things are run by hand, and one folder is kept as it is:
 
 The app’s code is in `src/`. The website in `site/` shares the Harbor palette across the landing page, docs and download form. Serve `site/` as the web root to preview it locally. The pages need no build step. The homepage map links to each teammate’s guide, and the interactive Studio example uses sample data without running agents or sending mail. `test/site.test.ts` checks the links, map, controls and shared colors.
 
+Every page in `site/` loads TrimStats in first-party mode to measure visitor friction, Web Vitals and JavaScript errors. The Mac app does not load TrimStats.
+
 The old invitation address at `/invite` links directly to the public download. Its optional form still posts to `api/invite.ts` for people who want a reply by email. The website uses the variables in [`.env.example`](.env.example) for that form. You can run and build GritShip without them.
 
 ### Agent skills
