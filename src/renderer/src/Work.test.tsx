@@ -276,3 +276,33 @@ describe('Work', () => {
     expect(buttons(html)).toContain('Revise with Forge');
   });
 });
+
+it('separates model conclusions from checks and displays the most recent reading', () => {
+  const review = {
+    at,
+    read: true,
+    found: ['Fix stale state'],
+    by: 'codex',
+    then: 'fixed',
+    detail: null,
+    criteria: [{ criterion: 'Obsolete', status: 'failed', evidence: 'Previous build' }],
+    again: {
+      read: true,
+      at,
+      by: 'codex',
+      found: [],
+      criteria: [
+        {
+          criterion: 'Survives refresh',
+          status: 'uncertain',
+          evidence: 'The browser did not run.',
+        },
+      ],
+    },
+  };
+  const html = drawn(change({ review }));
+  expect(html).toContain('Reviewer assessment · 0 of 1 supported');
+  expect(html).toContain('Survives refresh');
+  expect(html).toContain('The browser did not run.');
+  expect(html).not.toContain('Obsolete');
+});

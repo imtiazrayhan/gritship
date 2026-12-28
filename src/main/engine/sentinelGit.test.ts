@@ -209,8 +209,39 @@ describe('the GitHub requests of Sentinel', () => {
         ['reader'],
       ).prompt;
     expect(prompt(pr.base)).toContain('Passed on the proposed merge');
+    expect(prompt(pr.base)).toContain('No tests ran in build.');
     expect(prompt(pr.base)).not.toContain('private test output');
     expect(prompt(head)).not.toContain('Passed on the proposed merge');
+    expect(prompt(head)).toContain('No current check evidence');
+  });
+  it('requires one assessment per local criterion and concrete findings for failures', async () => {
+    response(graph({ pullRequest: row }));
+    const pr = await api.view(5);
+    const job = request(
+      '/missing',
+      pr,
+      'patch',
+      {
+        done: '- Link opens.\n- No tracking.',
+        initiative: { acceptance: 'Publish the site.' },
+      } as import('../../shared/board').Task,
+      ['reader'],
+    );
+    expect(job.prompt).toContain('1. Link opens.\n2. No tracking.');
+    expect(job.prompt).toContain('Publish the site.');
+    const good = { summary: 'Link changed.', findings: [], owner: false };
+    const first = { number: 1, status: 'supported', evidence: 'README.md links to /docs.' };
+    const last = { number: 2, status: 'uncertain', evidence: 'Destination is outside the diff.' };
+    expect(job.check?.(good)).toBeTruthy();
+    expect(job.check?.({ ...good, criteria: [first] })).toBeTruthy();
+    expect(job.check?.({ ...good, criteria: [first, first] })).toBeTruthy();
+    expect(job.check?.({ ...good, criteria: [first, { ...last, evidence: '  ' }] })).toBeTruthy();
+    expect(job.check?.({ ...good, criteria: [first, last] })).toBeNull();
+    const criteria = [first, { ...last, status: 'failed' }];
+    expect(job.check?.({ ...good, criteria })).toBeTruthy();
+    expect(
+      job.check?.({ ...good, criteria, findings: ['README.md includes a tracking parameter.'] }),
+    ).toBeNull();
   });
   it('escalates sensitive paths, old names, code, stale bases and redactions', async () => {
     const key = 'ghp_' + 'Q'.repeat(36);

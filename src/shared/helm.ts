@@ -210,6 +210,7 @@ export type Strain = 'heat' | 'battery' | 'memory';
 
 /** What is known of Helm for one project. */
 export interface Helm {
+  performance?: Performance;
   autonomy?: import('./autonomy').Autonomy;
   retries?: number[];
   posts?: { at: string; text: string }[];
@@ -282,4 +283,21 @@ export interface Helm {
    * while the owner is to be asked: the first round is over, and a task is open.
    */
   asks?: boolean;
+}
+
+export interface Performance {
+  accepted: number;
+  decided: number;
+  attempts: number;
+  passedFirst: number;
+  firstChecks: number;
+  repeated: number;
+  landed: number;
+  deployed: number;
+  demonstrated: number;
+  rollbacks: number;
+  releases: number;
+  comments: number;
+  weekly: { landed: number; runs?: number; tokens?: number };
+  models: { worker: import('./board').Worker; model: string; clean: number; total: number }[];
 }

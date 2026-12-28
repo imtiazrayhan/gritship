@@ -101,6 +101,7 @@ export function routine(
   pace: Pace,
   gives = false,
   writes?: boolean,
+  scheduledSender = false,
 ): string[] {
   const has = on
     ? 'While Helm is on, it has'
@@ -134,6 +135,14 @@ export function routine(
             `Whether Helm also gives Beacon content tasks to work on, the switch "${WRITES}" says. It is here while this one is on.`,
           ]),
       ...files('Beacon'),
+    ];
+  }
+  if (scheduledSender) {
+    return [
+      rule('Signal', `${pace.signal} hours`),
+      'Claude Code searches the web for potential contacts and writes a draft for each. Signal confirms the address and quotation on public pages before Helm can send a new draft through the selected account.',
+      'Drafts without confirmation wait for your review. Helm never sends older drafts or drafts you edited.',
+      'Each run works on your Claude plan and can take a few minutes.',
     ];
   }
   return [
@@ -565,7 +574,11 @@ export const further = ({ on, url }: Release): string =>
       : 'Eligible changes can reach the main branch automatically. Require pull requests prevents direct releases. To switch it on, name the live page first.';
 
 /** What Helm does while the switch for Radar, Beacon or Signal is on: a title, and a line under it. */
-export function cadence(which: Timer, pace: Pace): { title: string; words: string } {
+export function cadence(
+  which: Timer,
+  pace: Pace,
+  scheduledSender = false,
+): { title: string; words: string } {
   if (which === 'radar') {
     return {
       title: 'Find work automatically',
@@ -580,7 +593,9 @@ export function cadence(which: Timer, pace: Pace): { title: string; words: strin
   }
   return {
     title: `Run every ${pace.signal === 24 ? 'day' : `${pace.signal} hours`}`,
-    words: `Helm starts Signal when its last run is ${pace.signal} hours old and fewer than ${pace.drafts} drafts wait.`,
+    words: scheduledSender
+      ? 'Helm can send new drafts after Signal checks the address and quotation.'
+      : `Helm starts Signal when its last run is ${pace.signal} hours old and fewer than ${pace.drafts} drafts wait.`,
   };
 }
 

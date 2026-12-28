@@ -339,8 +339,8 @@ export function PulsePanel({
                   Connect Google Search Console for weekly clicks, impressions, click-through rate
                   and average position. Pulse reads daily while Helm is on. By default, Beacon’s AI
                   receives a matching page URL and performance numbers. Signal can use a growing
-                  page’s public URL to draft outreach. Search terms stay private. You can turn this
-                  off after connecting.
+                  page’s public URL to draft outreach. Scheduled sending requires a separate opt-in.
+                  Search terms stay private. You can turn this off after connecting.
                 </p>
                 <details className="shut">
                   <summary>Set up read-only access</summary>
@@ -417,7 +417,7 @@ export function PulsePanel({
                 on={!!report.focus}
                 locked={busy}
                 turn={(on) => void act(() => window.gritship.pulse.focus(name, on))}
-                words="Compare search terms and pages on this Mac. Beacon gets the matching page URL and numbers. Signal can use the URL alone to draft outreach for your review. Eligible edits can run under existing autopilot settings. Turning this off clears the comparisons and leaves board tasks in place."
+                words="Compare search terms and pages on this Mac. Beacon gets the matching page URL and numbers. Signal can use the URL alone to draft outreach. Scheduled sending requires a separate opt-in. Eligible edits can run under existing autopilot settings. Turning this off clears the comparisons and leaves board tasks in place."
               />
               {report.focus && (
                 <a href={to(name, { on: 'agent', who: 'beacon' })}>

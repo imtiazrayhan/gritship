@@ -495,3 +495,27 @@ describe('steps', () => {
     );
   });
 });
+
+it('never labels incomplete or empty checks as passed, or a push with no monitor as a confirmed release', () => {
+  const rest = { task: null, step: null };
+  const status = (checks: Checks) => steps(task(1, { forged: made({ checks }) }), rest, null)[1];
+  const empty = {
+    ran: true,
+    at: at(20),
+    left: [],
+    steps: [{ name: 'test', secs: 1, out: null, ok: true, empty: true }],
+  } as const;
+  expect(status({ ...empty, left: [], steps: [...empty.steps] })?.text).toBe('No tests ran');
+  expect(status({ ...empty, left: ['test'], steps: [] })?.text).toBe('Incomplete');
+  expect(
+    status({ ...empty, left: [], steps: [], workflow: { fingerprint: 'f', status: 'failed' } })
+      ?.text,
+  ).toBe('Failed');
+  expect(
+    steps(
+      task(1, { forged: made({ released: live({ test: 'unmonitored', url: '' }) }) }),
+      rest,
+      null,
+    )[4]?.text,
+  ).toBe('On main');
+});

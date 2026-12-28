@@ -919,7 +919,7 @@ async function answer(
       ...(own ? { assignment: own.assignment } : {}),
       record: strategy
         ? [
-            guidance(strategy),
+            guidance(strategy, !!project.repo),
             ...strategy.weeks.map(
               (w) =>
                 w.start +

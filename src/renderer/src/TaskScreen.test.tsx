@@ -684,3 +684,44 @@ describe('one task', () => {
     expect(html).toMatch(/<li class="now">.*?Change.*?Running/);
   });
 });
+
+it('shows Radar’s actual repository assessment, separately from merge and deployment', () => {
+  const review = {
+    at,
+    revision: 'a'.repeat(40),
+    state: 'unmet' as const,
+    evidence: 'The app still needs a network.',
+  };
+  const html = drawn(
+    {
+      initiative: { title: 'Offline', acceptance: 'Run without a network', steps: [9, 10], review },
+      forged: { ...forged, pushed, released: { ...pushed, url: '', test: 'unmonitored' } },
+    },
+    { others: [{ ...task, id: 10 }] },
+  );
+  expect(html).toContain('Shared goal unmet');
+  expect(html).toContain(review.evidence);
+  expect(html).toContain('Merged · deployment unconfirmed');
+  expect(html).toContain('Objective · Build');
+  expect(html).not.toContain('Deployment confirmed');
+});
+
+it('shows a pending window and then a non-causal observation for the linked task', async () => {
+  const { Evidence } = await import('./Evidence');
+  const state = {
+    start: at,
+    end: at,
+    focus: 'Build' as const,
+    reason: '',
+    weeks: [],
+    objectives: [],
+    lessons: [],
+  };
+  const metric = { task: 9, metric: 'errors' as const, title: 'Errors', baseline: 12, event: at };
+  const result = (after?: number) =>
+    renderToStaticMarkup(
+      <Evidence task={task} strategy={{ ...state, observations: [{ ...metric, after }] }} />,
+    );
+  expect(result()).toContain('at least 1 day after');
+  expect(result(3)).toContain('Baseline 12 → 3. Other changes may have affected this result.');
+});

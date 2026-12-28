@@ -29,6 +29,7 @@ it('shows setup in Settings and leaves the unconnected Overview alone', () => {
   expect(setup).toContain(
     'By default, Beacon’s AI receives a matching page URL and performance numbers.',
   );
+  expect(setup).toContain('Scheduled sending requires a separate opt-in.');
   expect(renderToStaticMarkup(<PulsePanel name="site" />)).toBe('');
 });
 it('explains the comparison and goal, withholding conclusions for missing or stale data', () => {

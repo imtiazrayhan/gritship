@@ -231,3 +231,32 @@ describe('the screen of Helm', () => {
     expect(html).toContain('Helm</h1>');
   });
 });
+
+it('distinguishes local delivery, measured usage and unknown first checks', () => {
+  const performance = {
+    accepted: 3,
+    decided: 4,
+    attempts: 5,
+    passedFirst: 0,
+    firstChecks: 0,
+    repeated: 1,
+    landed: 3,
+    deployed: 1,
+    demonstrated: 1,
+    rollbacks: 1,
+    releases: 2,
+    comments: 4,
+    weekly: { landed: 2, runs: 6, tokens: 4500 },
+    models: [{ worker: 'forge' as const, model: 'codex', clean: 5, total: 7 }],
+  };
+  const html = drawn({ helm: { ...helm, performance } });
+  expect(html).toContain('Agent performance');
+  expect(html).toContain('3 verified');
+  expect(html).toContain('First checks passed</dt><dd>—');
+  expect(html).toContain('2,250 reported tokens per verified completion');
+  expect(html).toContain('Forge · codex');
+  expect(html).toContain('5 of 7 · 71%');
+  expect(
+    drawn({ helm: { ...helm, performance: { ...performance, weekly: { landed: 0 } } } }),
+  ).toContain('estimate needs both');
+});

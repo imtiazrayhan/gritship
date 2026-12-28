@@ -17,7 +17,7 @@ Every file that you open costs the owner usage, and so does every step that you 
 
 1. Begin at the place that the task names: an existing page, a route, a docs section, or a template.
 2. Read two existing pages of the same kind and the layout or template they use. Note where the file goes, which head tags or front matter fields it needs, how titles and canonical URLs are built, and how pages appear in the menu, navigation, lists, and sitemap.
-3. Read only the files that hold the facts the page will state: prices, limits, names of settings, steps, and versions. Open a file only when the task, a search, or a line you read names it.
+3. Trace each price, limit, setting, step or version to its source in code or configuration. If existing pages disagree, check the implementation and keep each condition next to the fact. When a source is missing, omit the claim and say what remains uncertain in verify.
 4. Read the check settings once: `package.json` scripts, linters, formatters, and any site or link tests that check pages. Leave unrelated code closed.
 
 Ask for several files in one step, not one after another.

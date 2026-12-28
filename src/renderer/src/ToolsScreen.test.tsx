@@ -99,6 +99,7 @@ describe('Codex setup', () => {
       'gpt-6.1-terra',
       'Writing changes',
       'gpt-6.3-astra',
+      'Helm → Agent performance',
       '70%',
       '85%',
     ]) {

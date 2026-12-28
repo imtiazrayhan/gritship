@@ -9,7 +9,7 @@ import type { Logged } from '../../shared/activity';
 import type { Checks, Forged, Opened, Step, Task } from '../../shared/board';
 import type { End } from '../../shared/helm';
 import { known as activityOf } from './activity';
-import { Later, type Answer, type Job } from './ask';
+import { fits, Later, type Answer, type Job } from './ask';
 import { known as beaconOf } from './beacon';
 import { close, comment, FILES, known as boardOf, released, reopen } from './board';
 import { check as shipped, tools as nodeTools } from './check';
@@ -2123,6 +2123,116 @@ describe('the second reading', () => {
       '<data name="checks">\nNo check of the project ran on the change.\n</data>',
     );
     expect(at.task(1)?.forged).toMatchObject({ review: read() });
+  });
+
+  it('reports skipped tests and unfinished checks without crediting an empty suite', async () => {
+    const at = projects();
+    const ai = acts({ edit: fixLink }, { value: fine });
+    const outstanding = 'npm test -- src/engine/user-notification.test.ts';
+    const empty: Checks = {
+      ran: true,
+      at: passed.at,
+      steps: [
+        { name: 'lint', ok: true, secs: 1, out: null },
+        { name: 'test', ok: true, empty: true, secs: 1, out: null },
+      ],
+      left: ['build', outstanding],
+    };
+    await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: ai.ask,
+      check: inTurn(empty).check,
+    });
+    const prompt = ai.jobs[1]?.prompt;
+    expect(prompt).toContain('passed on the change: lint.');
+    expect(prompt).toContain('No tests ran in test.');
+    expect(prompt).toContain('Checks that did not run: build, ' + outstanding + '.');
+    expect(at.task(1)?.forged).toMatchObject({ checks: { left: ['build', outstanding] } });
+    expect(at.task(1)?.forged).toMatchObject({
+      held: expect.arrayContaining([
+        expect.objectContaining({ said: expect.stringMatching(/build/) }),
+      ]),
+    });
+  });
+
+  it('requests a named test on the initial change and holds release when only general checks ran', async () => {
+    const done = 'npm test -- src/link.test.ts passes.';
+    const at = projects([old(1, { done })]);
+    const ai = acts({ edit: fixLink }, { value: fine });
+    const check = vi.fn(inTurn(passed).check);
+    await work('thing', 1, { root: at.root, models: readers, ask: ai.ask, check });
+    expect(check.mock.calls[0]?.[1]).toMatchObject({ report: true, verify: done });
+    expect(ai.jobs[1]?.prompt).toContain('Checks that did not run: npm test -- src/link.test.ts.');
+    expect(at.task(1)?.forged).toMatchObject({
+      held: [
+        expect.objectContaining({
+          stops: 'release',
+          said: expect.stringContaining('src/link.test.ts'),
+        }),
+      ],
+    });
+  });
+
+  it('keeps evidence for every criterion across a reload and holds uncertainty for the owner', async () => {
+    const at = projects([old(1, { done: '- Link opens.\n- No tracking.' })]);
+    signed();
+    const supported = { number: 1, status: 'supported', evidence: 'README.md links to /docs.' };
+    const uncertain = { number: 2, status: 'uncertain', evidence: 'Server is outside the repo.' };
+    const ai = acts({ edit: fixLink }, { value: { ...fine, criteria: [supported, uncertain] } });
+    await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: ai.ask,
+      check: inTurn(passed).check,
+    });
+    for (const job of ai.jobs) expect(job.prompt).toContain('1. Link opens.\n2. No tracking.');
+    const job = ai.jobs[1]!;
+    expect(fits(job.schema, fine)).toBeTruthy();
+    expect(job.check?.({ ...fine, criteria: [supported] })).toBeTruthy();
+    expect(job.check?.({ ...fine, criteria: [supported, supported] })).toBeTruthy();
+    expect(
+      job.check?.({ ...fine, criteria: [supported, { ...uncertain, status: 'failed' }] }),
+    ).toBeTruthy();
+    expect(at.task(1)?.forged).toMatchObject({
+      review: {
+        criteria: [
+          { criterion: 'Link opens.', status: 'supported', evidence: supported.evidence },
+          { criterion: 'No tracking.', status: 'uncertain', evidence: uncertain.evidence },
+        ],
+      },
+      held: expect.arrayContaining([
+        expect.objectContaining({ said: expect.stringMatching(/criterion/i) }),
+      ]),
+    });
+    expect(at.task(1)?.forged).not.toHaveProperty('pushed');
+  });
+
+  it('uses the latest assessment after a correction and retains the earlier evidence', async () => {
+    const at = projects();
+    signed();
+    const row = { number: 1, status: 'failed', evidence: 'README.md still points to /docs.' };
+    const later = { ...row, status: 'supported', evidence: 'README.md now points to /help.' };
+    const ai = acts(
+      { edit: fixLink },
+      { value: { ...wrong, criteria: [row] } },
+      { edit: mend },
+      { value: { ...fine, criteria: [later] } },
+    );
+    await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: ai.ask,
+      check: inTurn(passed).check,
+    });
+    expect(at.task(1)?.forged).toMatchObject({
+      review: {
+        criteria: [{ status: 'failed', evidence: row.evidence }],
+        then: 'fixed',
+        again: { criteria: [{ status: 'supported', evidence: later.evidence }] },
+      },
+      pushed: { ok: true },
+    });
   });
 
   it('sends what it found back to the AI that wrote the change, once, and has the corrected change read', async () => {
@@ -7708,6 +7818,49 @@ describe('regression protection', () => {
     steps: [{ name: 'test', ok: true, out: null, secs: 1, regressions: [file] }],
     left: [],
   };
+  it('checks the stored file and blob after the merged PR work folder is cleared', async () => {
+    const commit = 'a'.repeat(40);
+    const at = projects([
+      old(1, {
+        defect: true,
+        closed: { at: passed.at, as: 'done' },
+        forged: {
+          ok: true,
+          at: passed.at,
+          by: 'claude',
+          branch: branchOf(1),
+          folder: 'work/task-1',
+          files: [{ path: file, added: 1, removed: 0 }],
+          more: 0,
+          checks: green,
+          regression: { file, blob: 'b'.repeat(40) },
+          pushed: { ok: true, at: passed.at, commit, base: 'main' },
+          opened: { ok: true, at: passed.at, number: 1, end: { as: 'merged', at: passed.at } },
+          cleared: passed.at,
+        },
+      }),
+      old(2),
+    ]);
+    const check = vi.fn(checks(green).check);
+    await work('thing', 2, {
+      root: at.root,
+      models,
+      check,
+      ask: tools((dir) => {
+        fixLink(dir);
+        fs.writeFileSync(path.join(dir, file), 'different test');
+      }).ask,
+    });
+    expect(check.mock.calls[0]?.[1]?.report).toBe(true);
+    expect(at.task(2)?.forged).toMatchObject({
+      held: expect.arrayContaining([
+        expect.objectContaining({
+          stops: 'release',
+          said: expect.stringContaining('previously released'),
+        }),
+      ]),
+    });
+  });
   it('copies only the staged test over a clean base and retains the proof for later releases', async () => {
     const at = projects([old(1, { kind: 'code', defect: true }), old(2), old(3), old(4)]);
     const ai = tools((dir) => {

@@ -12,6 +12,7 @@ export function SignalScreen({ desk, state, ai }: Screen) {
   const fault = state.said.signal ?? null;
   const now: Now | null = signal && {
     signal,
+    scheduledSender: !!helm?.autonomy?.sender,
     ai,
     atWork: works.signal,
     radar: works.radar,
@@ -34,10 +35,10 @@ export function SignalScreen({ desk, state, ai }: Screen) {
         helm?.autonomy?.sender
           ? 'Scheduled runs can send new drafts from ' +
             helm.autonomy.sender.address +
-            '. Manual runs only draft emails.'
+            ' after checking the address and quotation. Manual runs only draft emails.'
           : 'Finds potential contacts and drafts outreach emails for review.'
       }
-      numbers={signal ? numbers(signal, dayOf(new Date())) : []}
+      numbers={signal ? numbers(signal, dayOf(new Date()), now?.scheduledSender) : []}
       beforeFirstRun={ready && !signal?.last && signal?.readable === true}
       said={now ? aloud(now) : fault ? { text: fault, problem: true } : null}
       more={now ? aside(now) : []}

@@ -207,13 +207,14 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         focused,
       );
       check();
-      item.review = { ...result, owner: result.owner || diff.owner };
+      const owner = result.owner || !!result.criteria?.some((row) => row.status === 'uncertain');
+      item.review = { ...result, owner: owner || diff.owner };
       if (focused) item.focused = 'reviewed';
       if (diff.owner && !diff.behindOnly) item.sensitive = true;
       const proof = task?.forged?.ok && task.forged.checks;
       if (proof && proof.ran && proof.against?.head === pr.head && proof.against.base === pr.base)
         item.reviewedChecks = proof.at;
-      if (diff.behindOnly && !result.owner) item.behindOnly = true;
+      if (diff.behindOnly && !owner) item.behindOnly = true;
       log(
         state,
         pr,

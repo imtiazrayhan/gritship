@@ -235,3 +235,18 @@ describe('the changes of Forge', () => {
     expect(stopped([broke])).toBe('The release failed on task 4');
   });
 });
+
+it('keeps empty, incomplete and failed workflow results visible in the changes list', () => {
+  const ran = {
+    ran: true as const,
+    at,
+    left: [],
+    steps: [{ name: 'test', ok: true, secs: 1, out: null, empty: true as const }],
+  };
+  expect(passed(ran)).toEqual(['No tests ran', true]);
+  expect(passed({ ...ran, steps: [], left: ['build'] })).toEqual(['Incomplete', true]);
+  expect(passed({ ...ran, steps: [], workflow: { fingerprint: 'w', status: 'failed' } })).toEqual([
+    'Workflow failed',
+    true,
+  ]);
+});

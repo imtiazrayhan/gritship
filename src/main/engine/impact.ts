@@ -1,3 +1,4 @@
+import { daysAfter, lower } from '../../shared/purpose';
 import { confirmed } from '../../shared/deployment';
 import type { Task } from '../../shared/board';
 import type { Finding, Metric, Outcomes } from '../../shared/outcomes';
@@ -28,7 +29,7 @@ const guidance: Record<Metric, string> = {
   mrr: 'Check whether customers can reach paid features and complete onboarding.',
   churn: 'Inspect recurring product friction and loss of saved work. Keep cancellation easy.',
 };
-const lower = (metric: Metric) => metric === 'churn' || metric === 'errors';
+
 const rounded = (n: number) => Math.round(n * 100) / 100;
 
 function signal(c: Connection, m: Metric): { prior?: number; enough: boolean; drop: boolean } {
@@ -91,16 +92,6 @@ function eventOf(task: Task) {
   if (work.opened?.ok && work.opened.end?.as === 'merged') return work.opened.end.at;
 }
 
-// The first complete window after a merge is observational. Allow for cohort maturity and skip the merge day.
-const daysAfter: Record<Metric, number> = {
-  conversion: 9,
-  activation: 9,
-  retention: 22,
-  net: 31,
-  churn: 31,
-  mrr: 2,
-  errors: 1,
-};
 function outcome(c: Connection, m: Metric, task: Task): Finding | undefined {
   const event = eventOf(task);
   if (!event) return;

@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { Action } from '../src/shared/acting';
 import type { Project } from '../src/shared/project';
 import { agy, unfit } from '../src/main/engine/agy';
 import { ask, engineFor, type EngineName, type Io, type Usage } from '../src/main/engine/ask';
@@ -39,6 +40,14 @@ export function chosen(names: readonly string[], held = false): Case[] {
 export const plan = (cases: readonly Case[]): string =>
   `${cases.map(({ name }) => name).join(', ')}: ${cases.length * LEAST} to ${cases.length * MOST} jobs of an AI tool, on your own plan.`;
 
+export const dryRun = (cases: readonly Case[]) => ({
+  version: 1,
+  dryRun: true,
+  cases: cases.map((one) => one.name),
+  minimumJobs: cases.length * LEAST,
+  maximumJobs: cases.length * MOST,
+});
+
 const PROFILE = {
   about: 'Menuwise turns the menu of a restaurant into a web page that guests can read on a phone.',
   audience: 'Owners of small restaurants.',
@@ -69,6 +78,8 @@ export interface How {
   engines?: Io['engines'];
   home?: string;
   onUsage?: (usage: Usage | null) => void;
+  onStep?: (step: Action['does']) => void;
+  onJob?: (guide?: string) => void;
 }
 
 /** Plays a case once in a folder of its own, and says what is wrong with what came of it. */
@@ -98,12 +109,18 @@ export async function play(one: Case, how: How): Promise<string[]> {
       down: {},
       log: () => {},
       onUsage: (_, usage) => onUsage?.(usage),
+      onAction: (_, action) => how.onStep?.(action.does),
       skill: bare ? undefined : skill,
       lent: path.join(root, 'skills'),
     };
     const stage: Stage = {
       ...{ project, root, folder },
-      ask: (job) => ask({ ...job, model, cwd: clone }, io),
+      ask: (job) => {
+        if (job.tools?.some((tool) => !['Read', 'Glob', 'Grep', 'Edit', 'Write'].includes(tool)))
+          throw new Error('An eval may only use the local fixture.');
+        how.onJob?.(bare ? undefined : job.skill);
+        return ask({ ...job, model, ...(job.tools?.length && { cwd: clone }) }, io);
+      },
       now: () => filesOf(clone),
     };
     return await one.play(stage);
@@ -130,6 +147,86 @@ export async function judge(run: () => Promise<string[]>): Promise<Outcome> {
   return { right: good() >= 2, runs };
 }
 
+type Result = 'right' | 'wrong' | 'unjudged';
+interface Trial {
+  outcome: Result;
+  elapsedMs: number;
+  jobs: number;
+  retries: number;
+  steps: Partial<Record<Action['does'], number>>;
+  tokens: Usage | null;
+  missingUsage: number;
+}
+
+/** Keep comparison records separate from model text, error messages and action targets. */
+export async function evaluate(one: Case, how: How) {
+  const trials: Trial[] = [];
+  const guides = new Set<string>();
+  const run = async () => {
+    const began = performance.now();
+    let attempts = 0;
+    const trial: Trial = {
+      outcome: 'unjudged',
+      elapsedMs: 0,
+      jobs: 0,
+      retries: 0,
+      steps: {},
+      tokens: null,
+      missingUsage: 0,
+    };
+    try {
+      const problems = await play(one, {
+        ...how,
+        onJob: (guide) => {
+          trial.jobs++;
+          if (guide && skill(guide)) guides.add(guide);
+          how.onJob?.(guide);
+        },
+        onStep: (step) => {
+          if (['reads', 'edits', 'writes', 'searches', 'opens', 'asks'].includes(step))
+            trial.steps[step] = (trial.steps[step] ?? 0) + 1;
+          how.onStep?.(step);
+        },
+        onUsage: (usage) => {
+          attempts++;
+          const names = ['input', 'cached', 'output'] as const;
+          if (!usage || names.some((k) => !Number.isSafeInteger(usage[k]) || usage[k] < 0))
+            trial.missingUsage++;
+          else {
+            const tokens = (trial.tokens ??= { input: 0, cached: 0, output: 0 });
+            for (const key of names) tokens[key] += usage[key];
+          }
+          how.onUsage?.(usage);
+        },
+      });
+      trial.outcome = problems.length ? 'wrong' : 'right';
+      return problems;
+    } finally {
+      trial.elapsedMs = Math.round(performance.now() - began);
+      trial.retries = Math.max(0, attempts - trial.jobs);
+      trials.push(trial);
+    }
+  };
+  let judged: Outcome | undefined;
+  let error: string | undefined;
+  try {
+    judged = await judge(run);
+  } catch (failure) {
+    error = failure instanceof Error ? failure.message : 'The tool did not answer.';
+  }
+  const outcome: Result = !judged ? 'unjudged' : judged.right ? 'right' : 'wrong';
+  const stats = {
+    name: one.name,
+    role: one.models,
+    model: /^[a-z0-9_.-]{1,96}$/i.test(how.model) ? how.model : 'unknown',
+    guided: guides.size > 0,
+    guides: [...guides],
+    outcome,
+    trials,
+  };
+  return { stats, judged, error };
+}
+
 /** The model that the app would take first for a case, among those of one tool when one is named. */
 export const modelFor = (
   one: Case,
@@ -137,6 +234,7 @@ export const modelFor = (
     Record<'board' | 'coder', readonly string[]> & {
       quick?: readonly string[];
       draft?: readonly string[];
+      reviewer?: readonly string[];
     }
   >,
   tool?: EngineName,

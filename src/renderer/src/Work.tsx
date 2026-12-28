@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { Filed, Task, Worker } from '../../shared/board';
 import type { Forge, Pair, Patch, Preview } from '../../shared/forge';
+import { Criteria } from './Evidence';
 import { Compare } from './Compare';
 import type { Project } from '../../shared/project';
 import {
@@ -262,6 +263,8 @@ export function Work({
   const fixed = mended(did);
   const kept = unrevised(did);
   const read = second(did);
+  const review = change?.review;
+  const lastReview = review?.read && review.then === 'fixed' ? review.again : review;
   const sent = shipped(did);
   const out = launched(did, releasing);
   const trial = did?.ok && did.released?.ok ? did.released.trial : undefined;
@@ -558,6 +561,7 @@ export function Work({
               read && (
                 <>
                   <p className={read.open ? 'note problem' : 'note'}>{read.said}</p>
+                  {lastReview?.read && <Criteria rows={lastReview.criteria} />}
                   {read.found.length > 0 && (
                     <ol className="found">
                       {read.found.map((one, n) => (

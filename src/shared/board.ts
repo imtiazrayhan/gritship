@@ -335,9 +335,17 @@ export type Released =
 /** Why nobody read a change. `later`: no model could read it now. `failed`: anything else. */
 export type Unread = { read: false; at: string; why: 'later' | 'failed'; detail: string | null };
 
+/** A model's assessment, separate from checks that actually ran. */
+export interface CriterionReview {
+  criterion: string;
+  status: 'supported' | 'failed' | 'uncertain';
+  evidence: string;
+}
+
 /** One reading of a change by a second model. `at` is when, as an ISO date. */
 export interface Reading {
   read: true;
+  criteria?: CriterionReview[];
   at: string;
   by: EngineName;
   /** What it found wrong, the most important first. Empty when it found nothing. */
@@ -479,10 +487,19 @@ export interface Initiative {
   title: string;
   acceptance: string;
   steps: number[];
+  /** Radar's assessment of the combined change in the repository. */
+  review?: {
+    at: string;
+    revision: string;
+    state: 'pending' | 'incomplete' | 'met' | 'unmet';
+    evidence: string;
+  };
 }
 
 /** One thing that is worth doing, in the words of the AI that found it or of the owner. */
 export interface Task {
+  /** The original checked draft. Rechecks and corrections cannot replace this result. */
+  firstCheck?: { at: string; model: string; worker: Worker; passed: boolean };
   area?: import('./autonomy').WorkArea;
   /** Derived from the current project choice, never accepted from an agent or saved task. */
   approval?: true;

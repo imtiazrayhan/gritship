@@ -7,6 +7,20 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 ### Added
 
 - Choose **Draft reply** in a Gmail or Resend conversation to ask one low-cost model for an editable answer based on recent mail and your project profile. Only **Send answer** sends the reply.
+- **Helm → Agent performance** reports task outcomes, first checks, rollbacks, owner comments and AI usage per verified completion. Tasks show behavior evidence and follow-up measurements when available.
+- Reviewers record supporting evidence or uncertainty for individual requirements. Radar saves the assessment of a completed initiative and retries unfinished checks.
+- Contributors can preview 35 opt-in agent evaluations with `node evals/run.mjs --held` and compare sanitized `--json` reports.
+
+### Changed
+
+- Helm uses the product brief, related work and downstream dependencies when ranking comparable tasks. Forge and Beacon can favor a model with a clear local lead on routine first drafts. Beacon checks for overlapping content and considers results of earlier edits.
+- Signal checks the published contact address and quoted passage before a scheduled send. Unverified drafts wait for manual review. Recent dismissals and subsequent link checks guide future searches.
+
+### Fixed
+
+- Incomplete proposals and invalid file or line citations no longer qualify repository work for automatic assignment. Fresh urgent tasks take precedence over routine retries.
+- Named checks run on drafts and corrections. Empty and incomplete runs no longer appear as passing checks. Verified pull request merges retain regression protection.
+- Radar keeps follow-ups beyond the first three and includes checked pushes to main without a live monitor.
 
 ## 0.11.1 - 2026-12-28
 

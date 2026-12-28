@@ -196,7 +196,9 @@ function Work({ models }: { models: NonNullable<AiState['models']> }) {
           </p>
           <p className="note">
             At 70% of a reported weekly limit, other ready plans get priority. At 85%, autopilot
-            leaves that plan for you. Reviews try a different tool from the writer first.
+            leaves that plan for you. Reviews try a different tool from the writer first. This table
+            shows the default order. For routine first drafts, recent results on the project can
+            move another eligible model ahead. See Helm → Agent performance.
           </p>
         </div>
       )}

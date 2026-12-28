@@ -70,21 +70,32 @@ import {
   type Schema,
 } from './ask';
 import { write } from './atomic';
+import { savedCriteria } from './criteria';
 import { told as directed } from './direct';
 import { LEFT_OUT, withScope } from './exec';
 import { data, visible } from './fence';
 import { decisionsOf } from './feature';
 import { investigate, pending, preventionBrief, preventionOf, sourceOf } from './prevention';
-import { investigationBrief, type Investigation } from './investigation';
+import {
+  assess,
+  batch,
+  clearStaleReviews,
+  followUp,
+  followUps,
+  investigationBrief,
+  savedReview,
+  type Investigation,
+} from './investigation';
 import { regressionId } from './regression';
 import { browserGuidance } from './journey';
 import { managedKey } from '../../shared/outcomes';
 import { research } from './impact';
 import { note } from './log';
 import { remember } from './memory';
+import { firstResult, readFirst } from './performance';
 import { guidance, plan } from './strategy';
 import { intelligenceShape, revise, productContext, suggestBrief } from './profile';
-import { invented } from './places';
+import { invented, locations } from './places';
 import { find, hostsOf, line, live, load as profileOf, readers, short, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
 import { redact, redacted } from './redact';
@@ -187,6 +198,7 @@ const SAVED: Schema = {
     ...SAID,
     initiative: {},
     area: { type: 'string', enum: workAreas },
+    firstCheck: {},
     rolledBack: { type: 'array', items: text },
     defect: { type: 'boolean' },
     id: { type: 'integer' },
@@ -528,7 +540,7 @@ export function checksOf(value: unknown): Checks | null {
   const marks = value['marks'] === 'unread' ? ('unread' as const) : marksOf(value['marks']);
   const marked = marks ? { marks } : {};
   const names = (list: unknown) =>
-    (Array.isArray(list) ? (list as unknown[]) : []).map((name) => line(name, 40)).filter(Boolean);
+    (Array.isArray(list) ? (list as unknown[]) : []).map((name) => line(name, 64)).filter(Boolean);
   if (value['ran'] === true) {
     const steps: Step[] = [];
     for (const one of Array.isArray(value['steps']) ? (value['steps'] as unknown[]) : []) {
@@ -647,7 +659,16 @@ function readingOf(value: unknown): Reading | Unread | null {
       .slice(0, FOUND);
     // git names a tree as it names a commit.
     const tree = commitName(value['tree']);
-    return { read: true, at, by, found, ...(tree ? { tree } : {}) };
+    const criteria = savedCriteria(value.criteria);
+    if (value.criteria !== undefined && !criteria) return null;
+    return {
+      read: true,
+      at,
+      by,
+      found,
+      ...(tree ? { tree } : {}),
+      ...(criteria ? { criteria } : {}),
+    };
   }
   if (value['read'] !== false || (why !== 'later' && why !== 'failed')) return null;
   return { read: false, at, why, detail: line(value['detail'], 300) || null };
@@ -976,6 +997,8 @@ function savedOf(raw: string): Saved | null {
     if (one.initiative !== undefined) {
       const group = initiativeFrom(one.initiative, id);
       if (!group) return null;
+      const review = isRecord(one.initiative) && savedReview(one.initiative.review);
+      if (review) group.review = review;
       task.initiative = group;
     }
     if (one['agent'] !== undefined) {
@@ -1018,6 +1041,8 @@ function savedOf(raw: string): Saved | null {
       if (notes.length) task.notes = notes;
     }
     // How the work of Forge ended is worth less than the task, so a bad record is only left out.
+    const first = readFirst(one.firstCheck);
+    if (first) task.firstCheck = first;
     if (Array.isArray(one.rolledBack)) {
       task.rolledBack = (one.rolledBack as unknown[]).map(commitName).filter((x) => x !== null);
     }
@@ -1034,6 +1059,7 @@ function savedOf(raw: string): Saved | null {
       linked.add(id);
     }
   }
+  clearStaleReviews(tasks);
   // Dropping a decision could let the same proposal be approved a second time.
   const features =
     saved.features === undefined
@@ -1044,6 +1070,7 @@ function savedOf(raw: string): Saved | null {
 }
 
 function save(folder: string, board: Saved): void {
+  clearStaleReviews(board.tasks);
   write(fileOf(folder), board);
   remember(folder, board.tasks);
 }
@@ -1217,6 +1244,7 @@ function radarBrief(
       ...(code
         ? [
             '- Start with repository evidence. Trace discovery, signup, first use and return visits where they exist. Check accessible navigation, search visibility and avoidable loading work. Never require analytics or suggest installing a service to complete this review. State the user problem as a hypothesis when impact is unknown. Give a reproducible check in done. Never claim a change in traffic, revenue or retention from source code.',
+            '- Follow one real journey from its entry point through the action and saved state to the result the user sees. Check one failure or retry along that path. Cite each observed location as file:line in evidence. Give the starting state, action and expected result in done.',
           ]
         : []),
       '- One small, separate change per task.',
@@ -1317,15 +1345,15 @@ export interface Extra {
   looks?: readonly Look[];
 }
 
-/** The paths of a clone. None when the folder cannot be read: then no finding is held against it. */
-function pathsOf(clone: string): string[] {
-  try {
-    return fs
-      .readdirSync(clone, { recursive: true, encoding: 'utf8' })
-      .filter((file) => !file.startsWith('.git/'));
-  } catch {
-    return [];
-  }
+/** A thin finding can still help the owner. It cannot be handed straight to a worker. */
+function actionable(one: Said) {
+  return [one.why, one.evidence, one.todo, one.done].every(
+    (text) =>
+      /[\p{L}\p{N}]/u.test(text) &&
+      !/^(?:tbd|todo|n\/?a|none|unknown|done|ok|fix(?: it)?|it works|works|should work)[.! ]*$/i.test(
+        text,
+      ),
+  );
 }
 
 /**
@@ -1367,6 +1395,7 @@ export function request(
   const source = !as && !strangers && project.repo ? pending(tasks) : undefined;
   const observations = !as && !strangers && project.repo ? research(folder, tasks) : undefined;
   const focus = !as && !strangers && project.repo ? investigation : undefined;
+  const queue = !as && !strangers && project.repo ? followUps(told, focus?.since) : [];
   const choice = !as && !strangers && project.repo ? autonomyOf(folder) : undefined;
   const prompt = [
     (as?.brief ?? radarBrief.bind(null, !!observations?.flag))(
@@ -1380,7 +1409,7 @@ export function request(
     ),
     // Only Radar investigates product metrics. Never share them with a web or custom job.
     observations?.prompt ?? '',
-    focus ? investigationBrief(focus, told) : '',
+    focus ? investigationBrief(focus, told, queue) : followUp(queue),
     choice
       ? [
           'Classify each task by its primary user outcome in area. Choose exactly one of ' +
@@ -1403,7 +1432,10 @@ export function request(
       : '',
     // The plan is evidence for choosing work. Only the owner writes directions.
     !web && !strangers && (!as || as.agent === 'growth')
-      ? data('project plan', guidance(plan(folder, told, profile, new Date()).strategy))
+      ? data(
+          'project plan',
+          guidance(plan(folder, told, profile, new Date()).strategy, !!project.repo),
+        )
       : '',
     // After the rules, which these words of the owner cannot change. A job on the web gets them
     // too: the owner wrote them for this agent to work by.
@@ -1416,6 +1448,7 @@ export function request(
     strangers,
     hosts,
     focus,
+    queue,
     classify: !!choice,
     ...(source && { source }),
     ...(observations?.flag && { experiment: observations.flag }),
@@ -1479,7 +1512,7 @@ async function work(
   );
   const before = load(folder);
   if (!before) throw new Error('The file board.json of this project cannot be read.');
-  const { prompt, strangers, hosts, source, experiment, focus, classify } = request(
+  const { prompt, strangers, hosts, source, experiment, focus, queue, classify } = request(
     project,
     folder,
     profile,
@@ -1514,6 +1547,17 @@ async function work(
                   steps: { type: 'array', items: text, maxItems: PER_RUN },
                 }),
               }),
+              ...(queue.length && {
+                reviews: {
+                  type: 'array',
+                  maxItems: batch,
+                  items: object({
+                    task: { type: 'integer' },
+                    state: { type: 'string', enum: ['met', 'unmet', 'incomplete'] },
+                    evidence: text,
+                  }),
+                },
+              }),
               ...(source && { prevention: preventionShape }),
             },
           }
@@ -1536,7 +1580,8 @@ async function work(
   const review = source
     ? await investigate(clone, source, value['prevention']).catch(() => undefined)
     : undefined;
-  const paths = project.repo && !web ? pathsOf(clone) : [];
+  const repo = project.repo && !web ? locations(clone) : null;
+  const paths = repo?.files ?? [];
   const wanted = (Array.isArray(value['tasks']) ? (value['tasks'] as unknown[]) : [])
     .map((one) => (isRecord(one) ? said(one) : null))
     .filter((one) => one !== null)
@@ -1554,7 +1599,14 @@ async function work(
     // What was seen on a line of a file that the repo does not have was not seen.
     .filter((one) => !paths.length || !invented(one.evidence, paths).length)
     // Whatever the agent answered: without a repo there is nothing that a coder could change.
-    .map((one) => ({ ...one, auto: one.auto && project.repo !== null }));
+    .map((one) => ({
+      ...one,
+      auto:
+        one.auto &&
+        project.repo !== null &&
+        actionable(one) &&
+        (web || !!repo?.verified(one.evidence, !!one.defect)),
+    }));
 
   // The board is read again and written in one step, so that the list is added to as it is
   // now, minutes after the run began.
@@ -1591,6 +1643,7 @@ async function work(
     ...(as ? { agent: as.agent } : {}),
   }));
   if (focus) coordinate(value['initiative'], added, focus);
+  assess(board.tasks, queue, value.reviews, at, (evidence) => !!repo?.verified(evidence, true));
   if (same && original?.forged?.ok) {
     const linked = finding && added.find((t) => t.key === finding.key);
     const covered = finding && !choose([finding], held, 1).length;
@@ -2265,13 +2318,16 @@ export function checked(
   at: string,
   checks: Checks,
   root = projectsRoot,
+  firstModel?: string,
 ): Changed {
   return change(name, root, (tasks) =>
-    one(tasks, id, (task) =>
-      task.forged?.ok && task.forged.at === at
-        ? { ...task, forged: { ...task.forged, checks } }
-        : not('gone'),
-    ),
+    one(tasks, id, (task) => {
+      const made = task.forged;
+      if (!made?.ok || made.at !== at) return not('gone');
+      const first =
+        task.firstCheck ?? firstResult(checks, made.worker ?? 'forge', firstModel, made.at);
+      return { ...task, ...(first && { firstCheck: first }), forged: { ...made, checks } };
+    }),
   );
 }
 

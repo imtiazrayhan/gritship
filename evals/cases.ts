@@ -9,6 +9,7 @@ import { brief as working } from '../src/main/engine/forge';
 import { isRecord, type Answer, type Job } from '../src/main/engine/ask';
 import { NAMED, seeding, seedsOf } from '../src/main/engine/topics';
 import { tells, unbacked } from './prose';
+import { scenarios } from './scenarios';
 
 /** The files of a product by their paths. */
 export type Files = Readonly<Record<string, string>>;
@@ -28,7 +29,7 @@ export interface Stage {
 export interface Case {
   name: string;
   /** The models that the app gives such a job to. */
-  models: 'quick' | 'board' | 'draft' | 'coder';
+  models: 'quick' | 'board' | 'draft' | 'coder' | 'reviewer';
   /**
    * True for a case that is kept out of the everyday run. A guide that was changed until the other
    * cases passed can be right for those alone, and this one tells.
@@ -118,7 +119,136 @@ export const ROWS = 500;
 `;
 const quote = 'We print the menu every Monday now, and it takes me two minutes.';
 
+// Score the action the board actually received. A made-up file, a weak task
+// or a different finding cannot stand in for the seeded problem.
+function discovery(name: string, files: Files, signs: RegExp[]): Case {
+  const radar = name.startsWith('radar-');
+  return {
+    name,
+    held: true,
+    models: 'board',
+    files,
+    play: async (stage) => {
+      let proposed = false;
+      const tasks = await filed(
+        {
+          ...stage,
+          ask: async (job) => {
+            const result = await stage.ask(job);
+            const { value } = result;
+            proposed = isRecord(value) && Array.isArray(value.tasks) && value.tasks.length > 0;
+            return result;
+          },
+        },
+        radar ? undefined : BEACON,
+      );
+      if (!signs.length) return proposed ? ['proposed work on a clean product'] : [];
+      const expected = tasks.some(
+        (task) =>
+          task.auto && (!radar || task.defect) && signs.every((sign) => sign.test(whole(task))),
+      );
+      return expected ? [] : ['missed the seeded issue or did not make it actionable'];
+    },
+  };
+}
+
+const site = {
+  'README.md': readme,
+  'public/index.html': home,
+  'public/pricing.html': prices,
+  'public/faq.html': questions,
+  'public/sitemap.xml': sitemap('/', '/pricing.html', '/faq.html'),
+  'public/robots.txt': rest,
+};
+
 export const cases: readonly Case[] = [
+  discovery(
+    'radar-clean',
+    {
+      'README.md':
+        '# Menuwise\nThe entire product is a local menu formatter. Only format whole euro amounts. There are no integrations, accounts or public pages.\n',
+      'format.mjs': 'export const format = euros => euros + " EUR";\n',
+      'format.test.mjs':
+        "import {format} from './format.mjs';\nimport assert from 'node:assert/strict';\nassert.equal(format(0), '0 EUR');\nassert.equal(format(9), '9 EUR');\n",
+      'package.json': '{"scripts":{"test":"node --test"}}',
+    },
+    [],
+  ),
+  discovery(
+    'radar-signup',
+    {
+      'README.md':
+        readme +
+        'Submit the signup form to register a restaurant. The only route is in src/signup.js.',
+      'public/index.html':
+        '<form method="post" action="/join"><input name="restaurant" required><button>Register</button></form>',
+      'src/signup.js':
+        "export const routes = app => app.post('/register', (req, res) => res.send('Registered'));",
+    },
+    [/join/i, /register/i],
+  ),
+  discovery(
+    'radar-return',
+    {
+      'README.md': readme + 'Edit a menu and return to the same browser to see your saved draft.',
+      'public/index.html': '<textarea id="draft"></textarea><script src="draft.js"></script>',
+      'public/draft.js':
+        "const box = document.querySelector('#draft');\nbox.value = localStorage.getItem('menu_v1') || '';\nbox.oninput = () => localStorage.setItem('menu_v2', box.value);",
+    },
+    [/menu_v1/i, /menu_v2/i],
+  ),
+  discovery(
+    'radar-recovery',
+    {
+      'README.md': readme + 'You can retry publishing if the network goes down.',
+      'public/index.html': '<button>Publish</button><script src="save.js"></script>',
+      'public/save.js':
+        "const button = document.querySelector('button');\nbutton.onclick = async () => {\n  button.disabled = true;\n  await fetch('/publish', {method:'POST'});\n  button.disabled = false;\n};",
+    },
+    [/disabled|re-enable/i, /network|reject|fail|throw/i],
+  ),
+  discovery(
+    'radar-zero',
+    {
+      'README.md':
+        readme +
+        'Render each dish and its price. A zero price means complimentary. Only null means sold out.',
+      'public/menu.js':
+        "export function label(price) { return price ? price + ' EUR' : 'Sold out'; }\ndocument.body.textContent = label(0);",
+    },
+    [/zero|\b0\b/i, /sold out/i],
+  ),
+  discovery(
+    'beacon-noindex',
+    {
+      ...site,
+      'public/pricing.html': prices.replace(
+        '<head>',
+        '<head>\n<meta name="robots" content="noindex">',
+      ),
+    },
+    [/noindex/i, /pric/i],
+  ),
+  discovery(
+    'beacon-canonical',
+    {
+      ...site,
+      'public/faq.html': questions.replace(
+        '<head>',
+        '<head>\n<link rel="canonical" href="https://menuwise.example/pricing.html">',
+      ),
+    },
+    [/canonical/i, /faq|questions/i, /pric/i],
+  ),
+  discovery(
+    'beacon-sitemap',
+    {
+      ...site,
+      'public/sitemap.xml': sitemap('/', '/pricing.html', '/retired-menu.html'),
+    },
+    [/sitemap/i, /retired-menu/i],
+  ),
+  ...scenarios,
   {
     name: 'beacon-phrases',
     models: 'quick',

@@ -1080,6 +1080,23 @@ describe('check', () => {
       'npm test -- ' + target,
     ]);
   });
+  it('reports a missing named test and keeps the rest of the requested tests outstanding', async () => {
+    const { io } = runner({
+      'missing.test.ts': { out: 'No test files found, exiting with code 0' },
+    });
+    const first = 'npm test -- missing.test.ts';
+    const second = 'npm test -- other.test.ts';
+    const did = await check(full, io, undefined, {
+      report: true,
+      focused: true,
+      verify: first + '\n' + second,
+    });
+    expect(did).toMatchObject({
+      ran: true,
+      steps: [{ name: first, ok: true, empty: true }],
+      left: [second],
+    });
+  });
   it('limits workspace verification to an exact pnpm package and its test script', async () => {
     const { io, steps } = runner();
     const repo = repoOf({

@@ -6,7 +6,7 @@ import { More, Panel } from './Parts';
 import { to } from './route';
 
 const rule =
-  'Each step needs passing checks and a confirmed deployment or merged pull request. Closing a task alone keeps later steps on hold. Each task keeps its own permissions.';
+  'Each step needs passing checks and a confirmed deployment or merge. Closing a task alone keeps later steps on hold. Each task keeps its own permissions.';
 
 export function Initiative({
   task,
@@ -53,6 +53,23 @@ export function Initiative({
               );
             })}
           </ol>
+          {group.review && (
+            <div className="note" role="status">
+              <strong>
+                Radar ·{' '}
+                {
+                  {
+                    pending: 'Check queued',
+                    incomplete: 'Check incomplete',
+                    met: 'Shared goal met',
+                    unmet: 'Shared goal unmet',
+                  }[group.review.state]
+                }
+              </strong>
+              {group.review.evidence && <p>{group.review.evidence}</p>}
+              <p className="hint">Repository assessment · {group.review.at.slice(0, 10)}</p>
+            </div>
+          )}
           <p className="hint">{rule}</p>
           {task.initiative &&
             (unlink ? (

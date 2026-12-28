@@ -7,11 +7,11 @@ export function initiativeOf(tasks: readonly Task[], id: number) {
   return tasks.find((one) => one.initiative?.steps.includes(id))?.initiative;
 }
 
-function passed(checks: Checks | null | undefined) {
+export function passed(checks: Checks | null | undefined): boolean {
   return (
-    checks?.ran &&
+    checks?.ran === true &&
     !checks.marks &&
-    !checks.left.length &&
+    checks.left?.length === 0 &&
     checks.steps.length > 0 &&
     checks.steps.every((step) => step.ok && !step.empty) &&
     (!checks.workflow || checks.workflow.status === 'passed')

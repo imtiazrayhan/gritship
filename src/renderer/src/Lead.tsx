@@ -266,7 +266,7 @@ export function Every({
 
   return (
     <Extra
-      {...cadence(which, helm.pace)}
+      {...cadence(which, helm.pace, !!helm.autonomy?.sender)}
       label={`Helm has ${NAMES[which]} run for this project by itself`}
       on={helm[which].on}
       turning={doing === which}
@@ -279,6 +279,7 @@ export function Every({
         helm.pace,
         gives(told),
         told.release ? writes(told) : undefined,
+        !!helm.autonomy?.sender,
       )}
     />
   );

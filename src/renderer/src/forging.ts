@@ -6,6 +6,7 @@ import type { Checks, Filed, Forged, Reading, Task, Unread, Worker } from '../..
 import type { Patch, Unstarted } from '../../shared/forge';
 import type { Project } from '../../shared/project';
 import type { Release, Unturned } from '../../shared/release';
+import { checkGap } from './counting';
 import { moment, needsApproval } from './planning';
 import { toolName, trouble } from './reading';
 
@@ -167,6 +168,10 @@ export function verdict(checks: Checks | undefined, zone?: string): string {
       const rest = checks.left.length ? ' What comes after it was not run.' : '';
       return `The check "${failed.name}" of the project failed on ${when}.${rest}${apart}`;
     }
+    const gap = checkGap(checks);
+    if (gap === 'Workflow failed') return 'The browser workflow failed.' + apart;
+    if (gap === 'No tests ran') return 'No tests ran in at least one check.' + apart;
+    if (gap) return 'The project checks are incomplete.' + apart;
     const passed = checks.steps.length - alone.length;
     if (alone.length) {
       const others =
@@ -205,7 +210,7 @@ export function verdict(checks: Checks | undefined, zone?: string): string {
 /** True when the checks say that something is wrong: one failed, or they could not be run. */
 export function amiss(checks: Checks | undefined): boolean {
   if (!checks) return false;
-  if (checks.ran) return checks.steps.some((step) => !step.ok && !step.alone);
+  if (checks.ran) return !!checkGap(checks) || checks.steps.some((step) => !step.ok && !step.alone);
   return checks.why !== 'none' && checks.why !== 'manager';
 }
 
@@ -219,20 +224,28 @@ export function rows(
   if (!checks?.ran) return [];
   return [
     ...checks.steps.map((step) =>
-      step.ok
-        ? { name: step.name, said: `passed in ${took(step.secs)}`, state: 'passed' as const }
-        : step.alone
-          ? // Set aside like a check that did not run: it says nothing about the change.
-            { name: step.name, said: 'fails without this change too', state: 'left' as const }
-          : { name: step.name, said: `failed after ${took(step.secs)}`, state: 'failed' as const },
+      step.empty
+        ? { name: step.name, said: 'no tests ran', state: 'left' as const }
+        : step.ok
+          ? { name: step.name, said: `passed in ${took(step.secs)}`, state: 'passed' as const }
+          : step.alone
+            ? // Set aside like a check that did not run: it says nothing about the change.
+              { name: step.name, said: 'fails without this change too', state: 'left' as const }
+            : {
+                name: step.name,
+                said: `failed after ${took(step.secs)}`,
+                state: 'failed' as const,
+              },
     ),
-    ...checks.steps.flatMap((step) =>
-      (step.regressions ?? []).map((file) => ({
-        name: file,
-        said: 'Regression test passed',
-        state: 'passed' as const,
-      })),
-    ),
+    ...checks.steps
+      .filter((step) => step.ok && !step.empty)
+      .flatMap((step) =>
+        (step.regressions ?? []).map((file) => ({
+          name: file,
+          said: 'Regression test passed',
+          state: 'passed' as const,
+        })),
+      ),
     ...checks.left.map((name) => ({ name, said: 'not run', state: 'left' as const })),
   ];
 }

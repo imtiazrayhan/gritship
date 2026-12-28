@@ -3,7 +3,7 @@
 import type { Checks, Task } from '../../shared/board';
 import type { Helm } from '../../shared/helm';
 import { turns, type Line, type Now as Beacons } from './beaconing';
-import { dayOf, failing } from './counting';
+import { checkGap, dayOf, failing } from './counting';
 import { called } from './owning';
 import { held, outcome, pledge } from './planning';
 import { lookedUp } from './serving';
@@ -121,6 +121,8 @@ export function passed(checks: Checks | undefined): [text: string, wrong: boolea
   if (!checks.ran) return checks.why === 'none' ? ['None', false] : ['Not run', true];
   const failed = checks.steps.find((step) => !step.ok && !step.alone)?.name;
   if (failed) return [`${failed.charAt(0).toUpperCase()}${failed.slice(1)} failed`, true];
+  const gap = checkGap(checks);
+  if (gap) return [gap, true];
   // A check that fails without the change too is no fault of the change, and is not counted.
   const passed = checks.steps.filter((step) => step.ok).length;
   return [

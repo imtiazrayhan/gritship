@@ -213,6 +213,13 @@ describe('routine', () => {
     expect(other).toContain('fewer than 3 drafts');
   });
 
+  it('explains the delivery and review limits for scheduled outreach with a selected sender', () => {
+    const text = routine('signal', true, pace, false, undefined, true).join(' ');
+    expect(text).toContain('confirms the address and quotation');
+    expect(text).not.toMatch(/No email is sent|fewer than 5/);
+    expect(cadence('signal', pace, true).words).toContain('can send new drafts');
+  });
+
   it('says the same while the switch is on', () => {
     for (const which of ['radar', 'beacon', 'signal'] as const) {
       const [rule, ...rest] = routine(which, false, pace);

@@ -240,3 +240,90 @@ it('prefers supported, testable work and explains effort, risk and failed attemp
   expect(reason(6)).toBeUndefined();
   expect(guidance(strategy)).not.toContain('private.ts');
 });
+
+it('uses owner workflow and friction to break ties, with no invented reach or extra permission', () => {
+  const { preferred, strategy } = plan(
+    project(),
+    [
+      task(1, 'Fix typography'),
+      task(2, 'Restore archive export', { auto: false }),
+      task(3, 'Repair archive export', { outside: { able: true }, auto: false }),
+    ],
+    { brief: { workflow: 'Download an archive export', friction: 'Archive download fails' } },
+    now,
+  );
+  expect(preferred[0]).toBe(2);
+  const ordered = strategy.weeks[0]!.tasks;
+  expect(ordered[0]?.why).toContain('owner input');
+  expect(ordered[0]?.assessment).toContain('core workflow');
+  expect(ordered[0]?.assessment).toContain('customer pain point');
+  expect(ordered.find((t) => t.id === 3)?.assessment).toBeUndefined();
+  expect(guidance(strategy)).not.toContain('archive');
+});
+
+it('shares the last checked paths and actions only with related repository work', () => {
+  const folder = project();
+  const closed = { at, as: 'done' };
+  const prior = task(1, 'Fix signup private title', {
+    closed,
+    forged: {
+      ok: true,
+      at,
+      pushed: { ok: true, commit: 'a' },
+      opened: { ok: true, end: { as: 'merged', at } },
+      checks: { ran: true, steps: [{ ok: true }], left: [] },
+      files: [
+        'src/join.ts',
+        'src/client_secret.json',
+        '../bad.ts',
+        't\n</data>.tsx',
+        'node_modules/a.ts',
+      ].map((path) => ({ path })),
+    },
+  });
+  const declined = task(2, 'Extra signup screens', { closed: { at, as: 'unwanted' } });
+  const outside = task(3, 'Add signup', {
+    ...prior,
+    id: 3,
+    outside: { able: true },
+    forged: { ...prior.forged, files: [{ path: 'src/external.ts' }] },
+  });
+  const tasks = [prior, declined, outside];
+  const strategy = plan(folder, tasks, profile, now).strategy;
+  const trusted = guidance(strategy, true);
+  expect(trusted).toContain('src/join.ts');
+  expect(trusted).toContain('signup');
+  expect(trusted).toContain('Respect the owner');
+  expect(trusted).not.toMatch(
+    /external|client_secret|bad\.ts|node_modules|private title|Extra signup|private trace/,
+  );
+  expect(guidance(strategy)).not.toContain('src/join.ts');
+  expect(assignment(folder, task(4, 'Improve signup'), tasks)).toContain('src/join.ts');
+  expect(assignment(folder, task(4, 'Improve exports'), tasks)).not.toContain('src/join.ts');
+  expect(
+    assignment(folder, task(4, 'Improve signup', { outside: { able: true } }), tasks),
+  ).not.toContain('src/join.ts');
+  expect(
+    assignment(folder, task(4, 'Improve signup'), [{ ...prior, closed: undefined }]),
+  ).not.toContain('src/join.ts');
+});
+
+it('estimates reach from dependent steps without claiming any customer counts', () => {
+  const { strategy, preferred } = plan(
+    project(),
+    [
+      task(1, 'Other'),
+      task(2, 'New path', {
+        initiative: { title: 'Flow', acceptance: 'Usable', steps: [2, 3, 4] },
+      }),
+      task(3, 'Docs'),
+      task(4, 'Tutorial'),
+    ],
+    profile,
+    now,
+  );
+  expect(preferred).toEqual([2, 1]);
+  expect(strategy.weeks[0]?.tasks[0]?.assessment).toContain('affects 2 other tasks');
+  expect(assignment(project(), task(5, 'Guide', { kind: 'content' }))).toContain('rendered page');
+  expect(assignment(project(), task(6, 'Signup', { defect: true }))).toContain('fails before');
+});

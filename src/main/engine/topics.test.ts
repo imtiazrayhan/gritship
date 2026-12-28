@@ -43,7 +43,9 @@ function projects() {
     fs.writeFileSync(path.join(root, name, 'profile.json'), JSON.stringify(profile()));
   };
   put('thing', { repo: 'https://github.com/owner/thing', site: 'https://www.thing.example/' });
-  fs.mkdirSync(path.join(root, 'thing', 'repo'));
+  const pages = path.join(root, 'thing', 'repo', 'src', 'pages');
+  fs.mkdirSync(pages, { recursive: true });
+  fs.writeFileSync(path.join(pages, 'prices.tsx'), '\n\n\n<title>Home</title>\n');
   put('example.com', { repo: null, site: 'https://www.example.com/shop' });
   return root;
 }
@@ -434,6 +436,28 @@ describe('brief', () => {
 });
 
 describe('a run of Beacon that looks for new pages', () => {
+  it('keeps the page map out of the discovery jobs and their searches', async () => {
+    const root = projects();
+    fs.writeFileSync(
+      path.join(root, 'thing', 'repo', 'index.html'),
+      '<h1>Repository-only heading</h1>',
+    );
+    const ai = tools({ check: checked([]) });
+    const web = engine();
+    await run('thing', {
+      root,
+      models: both,
+      ask: ai.ask,
+      refresh: git().refresh,
+      suggest: web.suggest,
+    });
+    expect(ai.kinds()).toEqual(['beacon', 'seeds', 'topics']);
+    expect(ai.jobs[0]?.prompt).toContain('Repository-only heading');
+    for (const job of ai.jobs.slice(1))
+      expect(job.prompt).not.toMatch(/Repository-only heading|name="page map"/);
+    expect(web.asked).toEqual([['split a bill', 'rent calculator']]);
+  });
+
   it('checks the pages first, then has the seeds named, the phrases looked up, and the web searched', async () => {
     const root = projects();
     const ai = tools();
