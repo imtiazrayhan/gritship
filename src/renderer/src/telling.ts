@@ -9,6 +9,7 @@ import { dayOf, filed, written, type Run } from './counting';
 import type { Facts } from './desk';
 import { currentLocale } from './locale';
 import { called, reason as owns } from './owning';
+import { nameOf } from './Parts';
 import { clock, count, reason as radars, weekday } from './planning';
 import type { Place } from './route';
 import { count as drafts, reason as signals } from './signaling';
@@ -121,6 +122,8 @@ export function line(
   { board, helm, forge, beacon, signal, log }: Facts,
   now = new Date(),
 ): { text: string; place: Place | null } {
+  if (entry.did === 'note')
+    return { text: `Note to ${nameOf(entry.to)} — ${entry.text}`, place: null };
   if (entry.did === 'ran' || entry.did === 'sought') {
     if (!entry.ran.ok) return { text: 'The run failed.', place: null };
     const { added } = entry.ran;

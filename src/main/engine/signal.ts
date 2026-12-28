@@ -42,6 +42,7 @@ import {
 import { readPublisher, type Get } from './seo';
 import { dueLink, inspectLink, skippedResources } from './backlinks';
 import { checkEvidence, outreachFeedback, publisherPage } from './signalEvidence';
+import { exchange } from './agentNotes';
 import { write } from './atomic';
 import { addressOf, contactsOf, exclusions, HOST, nameOf } from './contacts';
 import { data, going, isDate, lines, object, text } from './board';
@@ -698,6 +699,7 @@ async function work(
   const recent = skippedResources(before.drafts, start);
   const selected = distributionPage(project, folder, start, recent);
   const resource = validResource(selected) ? selected : undefined;
+  using notes = exchange(folder, 'signal', !!project.repo);
   const answer = await io.ask({
     prompt: [
       brief(
@@ -710,13 +712,14 @@ async function work(
         io.sending,
       ),
       outreachFeedback(before.drafts, start, contacts),
+      notes.prompt,
       // After the rules, which these words of the owner cannot change. The job reads the open
       // web, and the owner wrote them for an agent that does.
       told(folder, 'signal'),
     ]
       .filter(Boolean)
       .join('\n\n'),
-    schema: shape(resource, io.sending),
+    schema: notes.schema(shape(resource, io.sending)),
     check: unsearched,
     model: able,
     minutes: 15,
@@ -821,6 +824,7 @@ async function work(
     summary: line(value['summary'], 300),
   };
   save(folder, { drafts: [...record.drafts, ...added], last: ran });
+  notes.finish(value);
   return ran;
 }
 

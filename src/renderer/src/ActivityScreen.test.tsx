@@ -6,6 +6,7 @@ import type { AiState } from '../../shared/ai';
 import { ActivityScreen, matching } from './ActivityScreen';
 import type { Desk, Facts, State } from './desk';
 import type { Who } from './route';
+import { brief } from './surveying';
 
 /** A moment by the clock of this Mac, in December 2026. The 25th is a Friday. */
 const at = (day: number, clock = '12:00') =>
@@ -58,6 +59,30 @@ const days = (html: string) =>
 const many = (count: number) => Array.from({ length: count }, (_, n) => began(at(25), n + 1));
 
 describe('ActivityScreen', () => {
+  it('shows a note under both agents and finds it by its recipient, contents and outcome', () => {
+    const note: Entry = {
+      did: 'note',
+      who: 'forge',
+      to: { id: 7, name: 'Docs team' },
+      id: 'note-1',
+      at: at(25),
+      text: 'The export includes <orders>.',
+      status: 'used',
+    };
+    const notes = { log: [note] };
+    expect(days(drawn(7, notes))).toEqual([
+      [
+        'Today',
+        [null, '12:00', 'Forge', 'Note to Docs team — The export includes &lt;orders&gt;.', 'Used'],
+      ],
+    ]);
+    expect(days(drawn('forge', notes))).toEqual(days(drawn(null, notes)));
+    expect(drawn('radar', notes)).toContain('Radar did nothing in this project yet.');
+    expect(drawn('radar', notes)).not.toContain('The export includes');
+    expect(matching([note], 'forge docs export used', facts as unknown as Facts)).toEqual([note]);
+    expect(brief(note, { board: null })).toBe('Left a note for Docs team.');
+  });
+
   it('has one part for each day, and each line opens what it names', () => {
     expect(days(drawn())).toEqual([
       [

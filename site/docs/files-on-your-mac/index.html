@@ -107,6 +107,7 @@
     services.json   <span class="say">the switches of GitHub, Gmail and page speed</span>
     signal.json     <span class="say">everyone whom Signal proposed, with the draft for each</span>
     activity.json   <span class="say">what the agents did, the newest first</span>
+    agent-notes.json <span class="say">notes between agents of this project</span>
     chat.json       <span class="say">your chats with the agents</span>
     directions.json <span class="say">what you told an agent for all its later work</span>
     pictures/       <span class="say">pages of the website before and after a change</span>
@@ -434,6 +435,9 @@
       <p>The words about a run of Signal can name a person.</p>
       <p>No limit and no rule rests on this file. You can delete it at any time. Your tasks and the drafts of Signal stay as they are, and GritShip writes a new file when an agent next does something. The screen “Activity” then shows only what the other files still say, such as the last run of each agent.</p>
 
+      <h3 id="agent-notes">agent-notes.json</h3>
+      <p>Activity shows <a href="/docs/tasks#agent-notes">notes between agents</a> from this file. Each note includes the sender, recipient, date, text and status. GritShip keeps up to 100 notes per project and gives pending notes to the AI tool on the recipient’s next eligible job. Unread notes expire after 30 days.</p>
+
       <h3 id="chat">chat.json</h3>
       <p>Helm chats can have a <code>planning</code> flag. Each draft is saved as a <code>proposal</code> on Helm’s answer. Its ID identifies the exact draft you reviewed. Keep the draft and its position in the chat intact.</p>
 <pre tabindex="0"><code>{
@@ -650,6 +654,7 @@
             <tr><td>Switch the release off for a project, and forget its live page and your script</td><td><code>release.json</code> in the folder of the project</td></tr>
             <tr><td>Forget everyone whom Signal proposed, and all its drafts</td><td><code>signal.json</code> in the folder of the project. Signal could then propose the same people again. Where Helm has Signal run, that can happen at its next look. The words about its past runs stay in <code>activity.json</code> and can name a person, so delete that file too.</td></tr>
             <tr><td>Forget the past runs of the agents, and what else they did</td><td><code>activity.json</code> in the folder of the project. The tasks and the drafts stay.</td></tr>
+            <tr><td>Forget the notes between agents, including pending notes</td><td><code>agent-notes.json</code> in the folder of the project. Comments on tasks and your directions stay.</td></tr>
             <tr><td>Forget your chats with the agents of a project</td><td><code>chat.json</code> in the folder of the project. The directions stay.</td></tr>
             <tr><td>Take every direction from the agents of a project</td><td><code>directions.json</code> in the folder of the project. To take one away, press “Remove” beside a chat with that agent.</td></tr>
             <tr><td>Remove a mail connection</td><td>Nothing by hand: press “Remove” in the part “Mail” of the settings of any project.</td></tr>

@@ -249,6 +249,17 @@
       </dl>
       <p>What you typed stays while you look at another screen. It goes when you send it, when you press “Cancel”, and when you close the window.</p>
 
+      <h3 id="agent-notes">Notes between agents</h3>
+      <p>Forge might notice that the CSV export now includes refunds and leave a note for Beacon. When Beacon next checks the site, it can verify the change and propose an update to the guide. If the guide already covers refunds, Beacon can skip the note.</p>
+      <p>Open <strong>Activity</strong> and choose either agent to see the exchange. Search by a word in the note or by its status.</p>
+      <ul>
+        <li><strong>Pending</strong> means the note is waiting for an eligible job. If the AI job fails, the note stays pending. After 30 days an unread note <strong>expires</strong>.</li>
+        <li><strong>Used</strong> or <strong>Skipped</strong> tells you what the recipient reported. A used note can inform a decision without producing a change.</li>
+        <li><strong>Delivered</strong> means the recipient got the note and did not report a choice.</li>
+      </ul>
+      <p>Each job can leave one note of up to 280 characters for one other agent in the project. Up to five can wait for the same recipient. Notes do not start a run, assign work or give permission. Your directions and approval settings still apply.</p>
+      <p>Radar, Beacon and your own agents can read notes during scans. Helm reads them when it handles your tasks or comments. Forge and Beacon can read them when they begin an edit. Chat, reviews, corrections, Beacon’s web research and jobs with outside input such as mail or public issues skip notes. Signal and website-only projects use predefined topics so private text stays out of web searches. The <a href="/docs/files-on-your-mac#agent-notes">notes stay in the project folder</a> and go to the AI tool with the recipient’s job.</p>
+
       <h3 id="initiative">Coordinate tasks in an initiative</h3>
       <p>When Radar investigates a repository, Helm can start an initiative for the <a href="#strategy">30-day plan</a>. For example, Forge can repair a signup flow and Beacon can update the guide once that change ships. Each step needs evidence, a way to verify it and permission to run. If a proposed step is missing or ineligible, the remaining steps wait for your review.</p>
       <p>Among tasks of the same priority, Helm favors repairs to project checks and then the next step of an initiative already underway. Once the steps have passed checks and shipped, Radar can compare the combined result with the shared goal in its next investigation.</p>

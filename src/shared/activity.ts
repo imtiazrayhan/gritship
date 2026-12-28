@@ -84,5 +84,16 @@ export interface Gave {
 /** What activity.json holds. */
 export type Logged = Ranged | Searched | Began | Ended | Answered;
 
+/** One observation shared during ordinary work. Delivery updates the same Activity row. */
+export interface AgentNote {
+  did: 'note';
+  id: string;
+  who: Doer;
+  to: Doer;
+  at: string;
+  text: string;
+  status: 'pending' | 'delivered' | 'used' | 'skipped' | 'expired';
+}
+
 /** One thing that an agent did. `did` says which. */
-export type Entry = Logged | Gave;
+export type Entry = Logged | Gave | AgentNote;

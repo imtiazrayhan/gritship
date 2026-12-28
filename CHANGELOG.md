@@ -6,6 +6,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Added
 
+- Agents can leave short notes for teammates in the same project. **Activity** shows the note and whether the recipient used or skipped it during its own work. Notes never start extra runs or grant approval.
 - Choose **Draft reply** in a Gmail or Resend conversation to ask one low-cost model for an editable answer based on recent mail and your project profile. Only **Send answer** sends the reply.
 - Search and organize Mailbox by reply status, outreach and support. Snooze conversations, mark them done and opt into background checks and Mac notifications.
 - Summarize a conversation, add approved project facts and reply instructions, preview rewrites and insert your signature.

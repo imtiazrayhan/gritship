@@ -213,7 +213,11 @@ export function chart(all: readonly Push[], now = new Date()): { day: number; co
 export function linesOf(log: readonly Entry[] | null, who: Who, agents?: Agents | null): Entry[] {
   const added = agents?.agents.find(({ id }) => id === who)?.added;
   const since = added ? Date.parse(added) : 0;
-  return (log ?? []).filter((one) => whoIs(one.who) === who && Date.parse(one.at) >= since);
+  return (log ?? []).filter(
+    (one) =>
+      (whoIs(one.who) === who || (one.did === 'note' && whoIs(one.to) === who)) &&
+      Date.parse(one.at) >= since,
+  );
 }
 
 /** A run of an agent that adds something, as the log has it. */

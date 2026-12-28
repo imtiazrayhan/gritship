@@ -9,6 +9,7 @@ import type { Logged } from '../../shared/activity';
 import type { Checks, Forged, Opened, Step, Task } from '../../shared/board';
 import type { End } from '../../shared/helm';
 import { known as activityOf } from './activity';
+import { exchange } from './agentNotes';
 import { fits, Later, type Answer, type Job } from './ask';
 import { known as beaconOf } from './beacon';
 import { close, comment, FILES, known as boardOf, released, reopen } from './board';
@@ -636,6 +637,33 @@ describe('work', () => {
     const other = temp('gritship-copy-');
     gitIn(at.folder(1), 'checkout-index', '--all', `--prefix=${other}/`);
     expect(fs.existsSync(fired)).toBe(true);
+  });
+
+  it('shares observations on the first edit only and keeps them out of outside tasks', async () => {
+    const at = projects([old(1), old(2, { outside: { able: true }, auto: false })]);
+    const folder = path.join(at.root, 'thing');
+    const text = 'The old path occurs in README.md.';
+    using radar = exchange(folder, 'radar', true);
+    radar.finish({ agentNotes: [{ to: 'forge', text }] });
+    const ai = tools(
+      fixLink,
+      said({ agentNotes: [{ to: 'beacon', text: 'The docs link changed.' }], usedNotes: [1] }),
+    );
+    await work('thing', 2, { root: at.root, models, ask: ai.ask });
+    expect(ai.jobs[0]?.prompt).not.toContain(text);
+    expect(ai.jobs[0]?.schema.properties?.agentNotes).toBeUndefined();
+    const notes = () => activityOf('thing', at.root).filter((one) => one.did === 'note');
+    expect(notes()).toMatchObject([{ status: 'pending' }]);
+    await work('thing', 1, { root: at.root, models, ask: ai.ask });
+    expect(ai.jobs[1]?.prompt).toContain(text);
+    expect(ai.jobs[1]?.schema.properties?.agentNotes).toBeDefined();
+    expect(notes()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ who: 'radar', to: 'forge', status: 'used' }),
+        expect.objectContaining({ who: 'forge', to: 'beacon', text: 'The docs link changed.' }),
+      ]),
+    );
+    expect(at.task(1)?.notes?.some((one) => one.text === text)).toBe(false);
   });
 
   it('gives the AI what the owner told Forge in the chat, after its rules', async () => {

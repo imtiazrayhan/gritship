@@ -52,6 +52,7 @@ import {
   type Job,
   type Schema,
 } from './ask';
+import { exchange } from './agentNotes';
 import { write } from './atomic';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import { halted, Stopped, withScope } from './exec';
@@ -1337,6 +1338,7 @@ async function hear(
   takes(folder);
   try {
     const choice = !alone && project.repo ? autonomyOf(folder) : undefined;
+    using notes = exchange(folder, alone ? null : 'helm', !!project.repo);
     // No tool and no folder: Helm works from the words on the board alone.
     const answer = await io.ask({
       prompt: [
@@ -1363,11 +1365,12 @@ async function hear(
           !alone && !!project.repo,
         ),
         !alone && project.repo ? productContext(profile) : '',
+        notes.prompt,
         told(folder, 'helm'),
       ]
         .filter(Boolean)
         .join('\n\n'),
-      schema: shape(!!choice),
+      schema: notes.schema(shape(!!choice)),
       check: (value) => unanswered(value, asked),
       model: models,
       minutes: 5,
@@ -1388,8 +1391,10 @@ async function hear(
         detail: changed.why === 'unreadable' ? unreadable : changed.detail,
       };
     }
-    // The owner wrote under or changed every one of the tasks meanwhile. The next round answers.
-    return settled ? { ok: true, by: answer.by, settled, added } : null;
+    // If every task changed while Helm worked, the next round gets the notes again.
+    if (!settled) return null;
+    notes.finish(answer.value);
+    return { ok: true, by: answer.by, settled, added };
   } catch (error) {
     // The owner stopped the job. Nothing failed, so no failure is on the screen, and Helm does
     // not wait as it does after one: its next round hears the owner.

@@ -11,6 +11,7 @@ import type { Draft, Signal, Sought } from '../../shared/signal';
 import { followSearch } from './searchFocus';
 import { shift } from './searchConsole';
 import { known as activityOf } from './activity';
+import { exchange } from './agentNotes';
 import { change as reword, known as agentsOf, pace, remove, run as runAgent } from './agents';
 import { Later, type Job } from './ask';
 import { known as beaconOf, run as runBeacon } from './beacon';
@@ -1499,6 +1500,37 @@ describe('round', () => {
     ]);
     const shape = ai.jobs[0]?.schema.properties?.['tasks']?.items;
     expect(shape?.properties?.['choices']).toMatchObject({ type: 'array', maxItems: 4 });
+  });
+
+  it('keeps agent notes for the next board job without starting work or treating them as owner input', async () => {
+    const root = projects();
+    const folder = path.join(root, 'thing');
+    using beacon = exchange(folder, 'beacon', true);
+    const text = 'The trial length differs on the pricing page.';
+    beacon.finish({ agentNotes: [{ to: 'helm', text }] });
+    putBoard(root, [old(1)]);
+    const ai = tools({
+      tasks: [entry(1)],
+      usedNotes: [],
+      agentNotes: [{ to: 'radar', text: 'The trial length is unclear.' }],
+    });
+    const io = { root, models: both, ask: ai.ask, radar: radar(root).start, now };
+    await round('thing', io);
+    expect(ai.jobs).toHaveLength(0);
+    putBoard(root, [old(1, { by: 'you', outside: { able: false } })]);
+    await round('thing', io);
+    expect(ai.jobs[0]?.prompt).not.toContain(text);
+    expect(ai.jobs[0]?.schema.properties?.agentNotes).toBeUndefined();
+    putBoard(root, [old(1, { by: 'you' })]);
+    await round('thing', io);
+    expect(ai.jobs[1]?.prompt).toContain(text);
+    expect(boardOf('thing', root).tasks[0]?.notes).toMatchObject([{ by: 'helm', text: 'Noted.' }]);
+    expect(activityOf('thing', root).filter((one) => one.did === 'note')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ who: 'beacon', status: 'skipped' }),
+        expect.objectContaining({ who: 'helm', to: 'radar', status: 'pending' }),
+      ]),
+    );
   });
 
   it('gives the AI what the owner told Helm in the chat, after its rules', async () => {
