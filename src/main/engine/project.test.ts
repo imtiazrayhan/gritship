@@ -372,6 +372,19 @@ describe('add', () => {
     expect(list(root)).toHaveLength(1);
   });
 
+  it('names and leaves intact the occupied folder for a repo that starts with a dot', async () => {
+    const root = freshRoot();
+    const folder = path.join(root, 'owner-.github');
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'notes.txt'), 'mine');
+
+    const added = await add('github.com/owner/.github', { root, remotes: () => [] });
+
+    expect(added).toEqual({ ok: false, why: 'taken', detail: shown(folder) });
+    expect(fs.readdirSync(root)).toEqual(['owner-.github']);
+    expect(fs.readFileSync(path.join(folder, 'notes.txt'), 'utf8')).toBe('mine');
+  });
+
   it('says that the repo is closed to this Mac, and makes no folder', async () => {
     const root = freshRoot();
 
