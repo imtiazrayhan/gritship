@@ -102,7 +102,9 @@ function project(mode: Mode = 'assisted') {
     remote,
     review: vi.fn(async () => good),
     repair: vi.fn<typeof repairPull>(),
-    look: vi.fn(async (_url: string, _revision?: (commit: string) => void) => true),
+    look: vi
+      .fn<(url: string, revision?: (commit: string) => void) => Promise<boolean>>()
+      .mockResolvedValue(true),
   };
   const get = () => known('demo', root);
   const run = () => refresh('demo', io);
@@ -351,6 +353,40 @@ describe('Sentinel', () => {
     expect(io.repair).toHaveBeenCalledTimes(2);
     expect(io.repair.mock.calls[0]![2]).toMatchObject({ head, found: ['Broken URL.'] });
     expect(remote.merge).not.toHaveBeenCalled();
+  });
+  it('reviews a correction immediately and waits for fresh CI before a later round can merge it', async () => {
+    const { io, put, root, remote, auto } = project('autonomous');
+    const corrected: Remote = { ...pr, head: 'e'.repeat(40), ci: 'pending' };
+    io.review.mockResolvedValueOnce({ ...good, findings: ['Broken URL.'] });
+    io.repair.mockImplementationOnce(async () => {
+      const next = structuredClone(task);
+      if (!next.forged?.ok || !next.forged.pushed?.ok || !next.forged.opened?.ok)
+        throw new Error('Expected a pushed change.');
+      next.forged.pushed.commit = corrected.head;
+      next.forged.opened.routed = corrected.head;
+      put('board', { tasks: [next] });
+      remote.view.mockResolvedValue(corrected);
+      remote.list.mockResolvedValue([corrected]);
+      return { ok: true, board: board('demo', root) };
+    });
+    const result = await auto();
+    expect(result.error).toBeNull();
+    expect(result.pulls[0]).toMatchObject({
+      head: corrected.head,
+      review: good,
+      blockers: ['Waiting for CI.'],
+    });
+    expect(io.review).toHaveBeenCalledTimes(2);
+    expect(remote.diff).toHaveBeenLastCalledWith(corrected);
+    await auto();
+    expect(remote.merge).not.toHaveBeenCalled();
+    const ready: Remote = { ...corrected, ci: 'passed' };
+    remote.list.mockResolvedValue([ready]);
+    remote.view.mockResolvedValue(ready);
+    await auto();
+    expect(remote.merge).toHaveBeenCalledExactlyOnceWith(ready, 'merge');
+    expect(io.repair).toHaveBeenCalledTimes(1);
+    expect(io.review).toHaveBeenCalledTimes(2);
   });
   it('keeps failed reviews blocked and allows a deliberate retry', async () => {
     const { io, ask, auto, remote } = project('autonomous');
