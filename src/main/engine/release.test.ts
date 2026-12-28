@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { saveAutonomy } from './autonomy';
 import { stopScope, withScope } from './exec';
 import { only } from './outer';
 import {
@@ -300,6 +301,20 @@ describe('the test of the owner', () => {
     expect(known('thing', at.root).workflow).toBe('Invalid workflow');
     expect(choose('thing', '', at.root, '').ok).toBe(true);
     expect(known('thing', at.root)).toEqual({ on: true, url });
+  });
+
+  it('reports releases off with a live script and back on without it when there is no URL', () => {
+    const at = projects();
+    saveAutonomy(path.dirname(at.file), { mode: 'full' });
+    const workflow = 'open /\nexpect #ready';
+
+    const named = choose('thing', 'test:live', at.root, workflow);
+    expect(named).toEqual({ ok: true, release: known('thing', at.root) });
+    expect(named.release).toEqual({ on: false, url: null, script: 'test:live', workflow });
+
+    const cleared = choose('thing', '', at.root);
+    expect(cleared).toEqual({ ok: true, release: known('thing', at.root) });
+    expect(cleared.release).toEqual({ on: true, url: null, workflow });
   });
 
   it('is named and taken away while the switch is on, and nothing else changes', async () => {

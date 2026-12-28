@@ -295,8 +295,8 @@ export async function turn(
 
 /**
  * Names the script of the repo that tests the live site after a release, or takes it away when
- * the name is empty. The switch itself stays as it is. Whether the repo has such a script shows
- * at the release: the script is the one of the commit that was released.
+ * the name is empty. A live script requires a URL even when the owner authorized automatic
+ * releases. The script runs from the commit that was released.
  */
 export function choose(
   name: unknown,
@@ -322,7 +322,7 @@ export function choose(
     else delete release.workflow;
   }
   save(folder, release);
-  return { ok: true, release };
+  return { ok: true, release: stateOf(folder) };
 }
 
 /**
