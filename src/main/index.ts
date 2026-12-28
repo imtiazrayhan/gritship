@@ -113,6 +113,7 @@ import {
   type Vault,
 } from './engine/mail';
 import {
+  draft as draftReply,
   known as mailboxOf,
   page as talkAt,
   reply as answerTalk,
@@ -807,6 +808,9 @@ function start(): void {
   // is checked where it is read, and a conversation that does not name the project is not opened.
   answer('mailbox:known', (name) => mailboxOf(name, doors(name)));
   answer('mailbox:read', (name, service, id) => talk(name, service, id, doors(name)));
+  answer('mailbox:draft', (name, service, id, seen) =>
+    draftReply(name, service, id, seen, doors(name)),
+  );
   // The page gives the words of the owner. To whom they go is read from the conversation.
   answer('mailbox:answer', (name, service, id, to, text) =>
     answerTalk(name, service, id, to, text, doors(name)),

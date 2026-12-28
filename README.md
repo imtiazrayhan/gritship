@@ -131,6 +131,12 @@ Choose **All projects** in the same menu to see how many items need your attenti
 - **Needs approval** marks a proposal that uses outside input. Select **Review** in Tasks or open the item from Overview. Check the details and choose **Approve and run Forge** for code or **Approve and run Beacon** for content. This starts one task immediately with the project’s current release settings. **Done** only closes a task.
 - **Settings** opens on **Project**. Use **Agents** for recommendations after the first scan, **Metrics** for product outcomes and search, and **Mail & services** for email, GitHub and page speed.
 
+## Reply in Mailbox
+
+Open a Gmail or Resend conversation and write in **Your answer**, or choose **Draft reply** while the box is empty. Review and edit the text, then choose **Send answer** to send it. Clear the box to request another draft. Unsent replies stay in memory until you close the window.
+
+Only **Draft reply** shares mail from this screen with your AI provider. One low-cost model gets the subject, excerpts from up to four messages, the project name, and the saved description and audience when available. The private product brief stays out. If no low-cost model is available, you can still reply by hand. [How Mailbox handles your mail](site/docs/mail/index.html#answer)
+
 ## Product brief
 
 In a repository’s **Settings → Project**, expand **Product brief**. Record the core workflow, features, business model, customer friction, constraints and reasons for decisions. A scan can suggest facts with sources. Use a suggestion or write your own words, then save. Later scans refresh the suggestions and preserve saved facts. Clear a field and save to remove it.

@@ -183,12 +183,12 @@
       <h2 id="mailbox">The Mailbox</h2>
       <p>The sidebar of a project has the row “Mailbox”. The screen lists the conversations in your Gmail that name the product, and those in <a href="#mailbox-resend">your selected Resend inbox</a> that belong to it, each service in a part of its own. You read them there, and you can answer. It needs no switch: it works while Gmail or Resend is connected. What follows is about Gmail. The switch “Gmail” of a project is for agents only, and changes nothing here.</p>
       <ul>
-        <li><strong>It reads when you open the screen,</strong> and again when you press “Check for new mail”. Nothing reads your mail for the Mailbox at another time.</li>
+        <li><strong>It reads when you open the screen</strong> or press “Check for new mail”. GritShip checks a conversation again when you ask for a draft or send a reply.</li>
         <li><strong>The list is from the inbox.</strong> It has the conversations with a mail of the last 30 days that <a href="/docs/services#mails">names the product</a>, the newest first, 30 at most. A mail that you archived, or that is in Spam, is not found.</li>
         <li><strong>An open conversation shows its mails,</strong> the 20 newest, with your own answers. For this, GritShip also reads the mails of that one conversation that are outside the inbox, in “All Mail”. It reads no other conversation there. A conversation of which no mail names the product does not open.</li>
         <li><strong>A mail shows as plain text.</strong> Of a mail that is only a page of HTML you see its words. Nothing in it is a link, no picture is loaded, and no attachment is fetched. A long mail is cut after 20,000 letters. “Open in Gmail” opens the conversation in your browser, where all of it is.</li>
         <li><strong>It changes nothing in Gmail.</strong> It opens a folder to read only. It marks no mail as read, moves none and deletes none. So a mail that you read here stays unread in Gmail.</li>
-        <li><strong>GritShip keeps no mail.</strong> What you see is in the memory of the app while the project is open. It is written to no file, and no agent and no AI gets it.</li>
+        <li><strong>GritShip keeps mail in memory.</strong> Opening a conversation shares nothing with an AI provider. You can choose to <a href="#answer">request a draft</a> for that conversation.</li>
       </ul>
       <p>To Google goes the app password, to sign in, and the words that GritShip looks for. When GritShip could not read the mail, the screen says why, mostly with <a href="/docs/services#messages">the words that it has for a run</a>.</p>
       <h3 id="mailbox-resend">The inboxes of Resend</h3>
@@ -202,9 +202,10 @@
       </ul>
       <p>Projects sharing a sender can show mail from the same inbox. Choose a different address to keep inboxes separate. Use resend.com for attachments and formatted messages.</p>
       <h3 id="answer">Answer a mail</h3>
-      <p>Under the mails of an open conversation is the box “Your answer”. Write there, and press “Send answer”. One press sends it, and it cannot be taken back.</p>
+      <p>Open a conversation in Gmail or Resend and write in “Your answer”. To get a suggestion, choose “Draft reply” while the box is empty. Review the text and edit it as needed. Clear the box to request another draft. Only “Send answer” sends your reply. One press sends it, and it cannot be taken back.</p>
       <ul>
-        <li><strong>You write it.</strong> No AI writes an answer or changes one, and no agent, no job and no timer sends one.</li>
+        <li><strong>You choose what to share.</strong> When you press “Draft reply”, GritShip checks that the conversation still matches what you saw. One <a href="/docs/connect-an-ai#models">low-cost model</a> gets the subject, up to 4,000 characters of the latest incoming message and up to 1,000 characters each from the three most recent other messages. It also gets the project name and the saved description and audience when available. The private product brief, attachments and mail credentials stay out.</li>
+        <li><strong>You control the text.</strong> Typing while the model works keeps your own words. If no low-cost model is available, you can still write a reply. GritShip keeps unsent replies in memory until you close the window. Your AI tool <a href="/docs/files-on-your-mac#never">may keep its own record</a>.</li>
         <li><strong>The line under the box says where it goes.</strong> It goes from your Gmail address, or from the address of the inbox of Resend, to the person who wrote the newest mail of the conversation that is not yours, or to the address that this mail names for answers. A mail that you sent in Gmail from another address of the same account is yours too. GritShip reads that from the service again right before it sends. When a newer mail made it another address, nothing is sent, and the screen shows that mail first.</li>
         <li><strong>It goes into the same conversation.</strong> The subject is the one of the conversation, with “Re:” in front. Gmail and the mail program of the other person show the answer under the mail that it answers.</li>
         <li><strong>It is plain text,</strong> 10,000 letters at most, to one person. There is no attachment, no copy to somebody else, and no text of the older mails under it.</li>
@@ -328,7 +329,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>GritShip does not look whether a person answered a draft: you see an answer in <a href="#mailbox">the Mailbox</a> when it names the product. GritShip reads mail in Gmail, for an agent of your own and for the Mailbox, and in the inboxes of Resend, for the Mailbox only. An answer from the Mailbox is plain text to one person: you cannot begin a new conversation there, add an attachment, or have an AI write it. It sends only drafts of Signal and your own answers in the Mailbox, each to one person. There is no way to connect another mail service. Without Gmail or Resend, use your own mail program.</p>
+        <p>GritShip does not track replies to Signal drafts. You can see replies that name the product in <a href="#mailbox">the Mailbox</a>. You can reply in plain text to one person. To start a conversation, add an attachment or use another mail service, use your own mail program.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">

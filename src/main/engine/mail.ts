@@ -1125,7 +1125,7 @@ async function askedIn(
  * True when the owner's own words can go out as the text of an email. Nothing in them is
  * corrected: what goes out is what the owner wrote.
  */
-const writable = (text: string) =>
+export const writable = (text: string) =>
   text.trim() !== '' && !/[^\P{Cc}\n\t]|\p{Cs}/u.test(text) && [...text].length <= ANSWER;
 
 /**

@@ -222,6 +222,18 @@ describe('LEAD', () => {
 });
 
 describe('turns', () => {
+  it('shows the one low-cost model for Mailbox replies and no fallback', () => {
+    const replies = (quick: string[]) =>
+      turns({ quick, board: [], coder: [], reviewer: [] }).find(
+        (row) => row.work === 'Mailbox replies',
+      );
+    expect(replies(['codex', 'claude-haiku-5-5', 'gemini-helium-low'])).toMatchObject({
+      first: 'claude-haiku-5-5',
+      then: '',
+    });
+    expect(replies(['codex'])).toMatchObject({ first: 'Unavailable', then: '' });
+  });
+
   it('names the model that is asked first, and apart from it the ones that take over', () => {
     expect(turns({ board: ['a', 'b'], coder: ['c'], reviewer: ['d', 'e', 'f'] })).toEqual([
       { work: 'Finding work', first: 'a', then: 'b' },

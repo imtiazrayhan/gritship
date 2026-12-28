@@ -324,11 +324,11 @@ export const readers = async (
 
 /**
  * A job goes to the real tools here. agy gets one only when its version has kept to its limits.
- * `who` names the work in the log. `remember` is how a folder is put back before the next model
- * starts on it. An agent whose jobs change files brings one.
+ * `who` names the work in the log, or is null for private jobs. `remember` is how a folder is put
+ * back before the next model starts on it. An agent whose jobs change files brings one.
  */
 export const live =
-  (who: string, remember?: (cwd: string) => Promise<Restore>) =>
+  (who: string | null, remember?: (cwd: string) => Promise<Restore>) =>
   (job: Job): Promise<Answer> => {
     // The work that asks is the work of one project, and the skill of the job says whose it is.
     const project = currentScope();
@@ -342,7 +342,9 @@ export const live =
       },
       down: {},
       keep: remember,
-      log: (message) => console.log(`${who}: ${message}`),
+      log: (message) => {
+        if (who !== null) console.log(`${who}: ${message}`);
+      },
       onUsage: (engine, usage) => recordUsage({ engine, project: currentScope() ?? null, usage }),
       onAction: (_engine, action) => acts(project, job.skill, action),
       // Only Claude Code says it with a job. agy is asked at each look at the tools.

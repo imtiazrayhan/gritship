@@ -4,6 +4,10 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Added
+
+- Choose **Draft reply** in a Gmail or Resend conversation to ask one low-cost model for an editable answer based on recent mail and your project profile. Only **Send answer** sends the reply.
+
 ## 0.11.1 - 2026-12-28
 
 ### Changed

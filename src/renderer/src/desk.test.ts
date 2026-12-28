@@ -318,6 +318,69 @@ describe('openDesk', () => {
       expect(desk.now().said.mailbox).toBe(UNSHOWN);
     });
 
+    it('drafts for the open mail only and drops a late result after the account changes', async () => {
+      const opened = { ...talk, to: 'kim@example.org' };
+      const read = vi.fn(async () => opened);
+      const answer = vi.fn();
+      const late = later<{ ok: true; text: string }>();
+      const draft = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, text: 'Hi Kim.' })
+        .mockReturnValueOnce(late.promise);
+      const desk = openDesk(
+        project,
+        app({ mailbox: { read, draft, answer }, mail: { remove: async () => [] } }),
+      );
+      desk.listen(() => {});
+      desk.acts.talk('resend', 'a:b');
+      await settle();
+      expect(await desk.acts.draftReply('gmail', '77')).toBeNull();
+      expect(draft).not.toHaveBeenCalled();
+      expect(await desk.acts.draftReply('resend', 'a:b')).toEqual({ ok: true, text: 'Hi Kim.' });
+      expect(draft).toHaveBeenCalledExactlyOnceWith('thing', 'resend', 'a:b', opened);
+      const pending = desk.acts.draftReply('resend', 'a:b');
+      desk.acts.disconnect('resend');
+      await settle();
+      late.give({ ok: true, text: 'Old account.' });
+      expect(await pending).toBeNull();
+      expect(answer).not.toHaveBeenCalled();
+    });
+
+    it('keeps a draft after a refresh only if the conversation still matches', async () => {
+      const opened = { ...talk, to: 'kim@example.org' };
+      const read = vi.fn(async () => ({ ...opened }));
+      const late = later<{ ok: true; text: string }>();
+      const draft = vi.fn(() => late.promise);
+      const desk = openDesk(project, app({ mailbox: { read, draft } }));
+      desk.acts.talk('gmail', '77');
+      await settle();
+      const pending = desk.acts.draftReply('gmail', '77');
+      read.mockResolvedValueOnce({ ...opened, subject: 'A different question' });
+      desk.acts.talk('gmail', '77');
+      await settle();
+      late.give({ ok: true, text: 'Earlier reply.' });
+      expect(await pending).toEqual({ ok: false, why: 'changed' });
+    });
+
+    it('refreshes changed mail and keeps a draft failure separate from an uncertain send', async () => {
+      const read = vi.fn(async () => ({ ...talk, to: 'kim@example.org' }));
+      const draft = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, why: 'changed' })
+        .mockRejectedValueOnce(new Error('private mail'));
+      const answer = async () => ({ ok: false, why: 'unsure' });
+      const desk = openDesk(project, app({ mailbox: { read, draft, answer } }));
+      desk.listen(() => {});
+      desk.acts.talk('gmail', '77');
+      await settle();
+      await desk.acts.reply('gmail', '77', 'kim@example.org', 'Hi.');
+      expect(await desk.acts.draftReply('gmail', '77')).toEqual({ ok: false, why: 'changed' });
+      await settle();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(await desk.acts.draftReply('gmail', '77')).toEqual({ ok: false, why: 'later' });
+      expect(desk.now().replies?.['gmail/77']?.text).toContain('cannot tell whether');
+    });
+
     it('sends an answer, says what came of it, and reads the conversation again', async () => {
       const sending = later<Answered>();
       const answer = vi.fn(() => sending.promise);

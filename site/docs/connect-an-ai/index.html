@@ -213,7 +213,7 @@
             <tr><th scope="col">Work</th><th scope="col">Codex CLI</th><th scope="col">Claude Code</th><th scope="col">Antigravity</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">Search phrases</th><td>GPT-6 Luna</td><td>Haiku 5.5</td><td>Gemini Helium Low</td></tr>
+            <tr><th scope="row">Search phrases and Mailbox replies</th><td>GPT-6 Luna</td><td>Haiku 5.5</td><td>Gemini Helium Low</td></tr>
             <tr><th scope="row">Finding work and chat</th><td>Account default</td><td>Sonnet 5.6</td><td>Gemini Neon Medium</td></tr>
             <tr><th scope="row">Content drafts</th><td>GPT-6.1 Terra</td><td>Sonnet 5.6</td><td>Gemini Neon Medium</td></tr>
             <tr><th scope="row">Writing changes and code review</th><td>GPT-6.3 Astra</td><td>Opus 5.6</td><td>Gemini Neon High</td></tr>
@@ -222,10 +222,11 @@
       </div>
       <ul>
         <li>Beacon asks a light model for a few starting phrases. If the list fails validation, GritShip can try a stronger model on that plan once. The search itself needs Claude Code, as does any job that reads the web.</li>
+        <li>Each press of <a href="/docs/mail#answer">“Draft reply”</a> uses at most one of the light models listed above. GritShip skips the Codex account default and never retries the draft on a larger model or another provider.</li>
         <li>Codex can use a writing model for an ordinary first draft. High-priority drafts and all corrections use the models for writing changes.</li>
         <li>When all three tools are ready, the usual order for repository work is Codex, Gemini, then Claude Code. For <a href="/docs/tasks#second">review</a>, GritShip reverses that preference and tries a different tool from the writer first. With one tool, a fresh job reviews the change.</li>
         <li>At 70% of a reported weekly limit, GritShip gives other ready plans priority. If all are at 70% or more, it favors the lowest share used. At <a href="/docs/tasks#weekly-limit">85%</a>, autopilot leaves the rest of the week on that plan for you. You can still start work yourself.</li>
-        <li>A job moves on if a tool is unavailable, fails or gives an unusable answer. A plan that has reached its limit goes last until it resets, or for ten minutes when the tool gives no time.</li>
+        <li>Other jobs can move on if a tool is unavailable, fails or gives an unusable answer. A plan that has reached its limit goes last until it resets, or for ten minutes when the tool gives no time.</li>
       </ul>
       <p>The models for “Finding work” <a href="/docs/read-a-project">read a project</a>, do the runs of <a href="/docs/tasks">Radar</a>, of <a href="/docs/tasks#beacon">Beacon</a> and of <a href="/docs/your-agents">your own agents</a>, do the jobs of <a href="/docs/tasks#helm">Helm</a>, and answer in <a href="/docs/chat">a chat</a>. Of these models, only the one of Claude Code does the runs of <a href="/docs/signal">Signal</a> and <a href="/docs/tasks#new-pages">the look of Beacon for new pages</a>, because both search the web. The models for “Writing changes” do the work of <a href="/docs/tasks#forge">Forge</a>, and of <a href="/docs/tasks#beacon">Beacon</a> on a content task. The models for “Code review” <a href="/docs/tasks#second">read a change of Forge</a> after its checks.</p>
 

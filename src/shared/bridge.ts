@@ -14,6 +14,7 @@ import type {
   Answered,
   Connected,
   Connection,
+  Drafted,
   Form,
   Mailbox,
   Opened,
@@ -342,6 +343,8 @@ export interface Bridge {
     known(name: string): Promise<Mailbox>;
     /** One conversation of the Mailbox of a project with its mails, read now. */
     read(name: string, service: Service, id: string): Promise<Opened>;
+    /** Suggests text only if the conversation is still the one the owner saw. */
+    draft(name: string, service: Service, id: string, seen: Opened): Promise<Drafted>;
     /**
      * Sends the answer of the user in one conversation. `to` is the address that the screen showed
      * for it: the app sends only when the answer still goes there.

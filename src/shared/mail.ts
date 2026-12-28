@@ -1,6 +1,7 @@
 // What the app's main process and its page tell each other about the mail connections of the
 // owner: Gmail, Resend, or both. The page sends the secret of a connection once, and no answer
 // holds one.
+import type { Models } from './ai';
 
 /** What can send an email for the owner. */
 export type Service = 'gmail' | 'resend';
@@ -190,6 +191,16 @@ export type Opened =
 
 /** The most letters of an answer that the owner writes in the Mailbox. */
 export const ANSWER = 10_000;
+
+/** The unnamed Codex account default has no known cost. */
+export const replyModel = (models: Models | null) =>
+  models?.quick?.find((model) => model !== 'codex');
+
+/** Why the Mailbox could not suggest a reply. */
+export type Undrafted = Unopened | 'nobody' | 'changed' | 'busy' | 'ai' | 'later';
+
+/** A suggestion for the answer box. Only the mail service determines the recipient. */
+export type Drafted = { ok: true; text: string } | { ok: false; why: Undrafted };
 
 /** Why an answer was not sent, or, for `unsure`, why nobody can tell. */
 export type Unanswered =
