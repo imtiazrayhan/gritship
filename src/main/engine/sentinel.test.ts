@@ -6,7 +6,8 @@ import type { Task } from '../../shared/board';
 import type { Mode, Verdict } from '../../shared/sentinel';
 import { known as board } from './board';
 import { stopScope } from './exec';
-import type { repairPull } from './forge';
+import type { checkPull, repairPull } from './forge';
+import { apart } from './diffGate';
 import { act, configure, known, pullPage, refresh } from './sentinel';
 import type { Remote } from './sentinelGit';
 import { policy } from './sentinelPolicy';
@@ -114,6 +115,113 @@ function project(mode: Mode = 'assisted') {
 }
 
 describe('Sentinel', () => {
+  describe('rechecking shared failures', () => {
+    const later = '2026-12-02T00:00:00.000Z';
+    const failed = [{ name: 'test', ok: false, alone: true as const, secs: 1, out: null }];
+    const hold = { stops: 'release', said: apart(failed) };
+    const passed = {
+      ran: true as const,
+      at: later,
+      left: [],
+      steps: [{ name: 'test', ok: true, secs: 2, out: null }],
+    };
+    const made = task.forged?.ok ? task.forged : undefined;
+    const waiting = {
+      ...task,
+      forged: { ...made, checks: { ran: true, at, left: [], steps: failed }, held: [hold] },
+    };
+    const fix = {
+      ...task,
+      id: 2,
+      key: 'check',
+      repairs: { script: 'test', out: null },
+      closed: { as: 'done', at: later },
+      forged: {
+        ...made,
+        branch: 'gritship/task-2',
+        opened: { ok: true, number: 13, at, end: { as: 'merged', at: later } },
+      },
+    };
+
+    it('requires a verified repair, a scheduled round and an enabled worker before retrying', async () => {
+      const { put, io, remote, root } = project('autonomous');
+      const recheck = vi.fn<typeof checkPull>().mockResolvedValue(passed);
+      const auto = () => refresh('demo', { ...io, automatic: () => true, recheck });
+      put('board', { tasks: [waiting, { ...fix, forged: made }] });
+      await auto();
+      put('board', { tasks: [waiting, fix] });
+      await refresh('demo', { ...io, recheck });
+      await refresh('demo', { ...io, recheck, automatic: (worker) => !worker });
+      expect(recheck).not.toHaveBeenCalled();
+      await auto();
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(board('demo', root).tasks[0]?.forged).toMatchObject({
+        checks: { against: { head, base }, steps: passed.steps },
+      });
+      expect(remote.merge).not.toHaveBeenCalled();
+      await auto();
+      expect(remote.merge).toHaveBeenCalledTimes(1);
+    });
+    it('preserves unrelated holds and never grants an older PR permission to merge', async () => {
+      const { put, io, root, remote } = project('autonomous');
+      const other = { stops: 'release', said: 'Keep this hold.' };
+      put('board', {
+        tasks: [
+          {
+            ...waiting,
+            forged: {
+              ...waiting.forged,
+              held: [hold, other],
+              opened: { ok: true, number: 12, at },
+            },
+          },
+          fix,
+        ],
+      });
+      const result = await refresh('demo', {
+        ...io,
+        automatic: () => true,
+        recheck: async () => passed,
+      });
+      expect(board('demo', root).tasks[0]?.forged).toMatchObject({ held: [other] });
+      expect(result.pulls[0]?.manual.join()).toContain('not cleared');
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it('keeps an incomplete recheck blocked and tries only once for the same revision', async () => {
+      const { put, io, remote } = project('autonomous');
+      put('board', { tasks: [waiting, fix] });
+      const recheck = vi
+        .fn<typeof checkPull>()
+        .mockResolvedValue({ ...passed, steps: [{ ...passed.steps[0]!, name: 'lint' }] });
+      const auto = () => refresh('demo', { ...io, automatic: () => true, recheck });
+      await auto();
+      expect((await auto()).pulls[0]?.blockers).toContain(hold.said);
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it('discards passing results when the base moves during checks and blocks stale results', async () => {
+      const { put, io, remote, root } = project('autonomous');
+      put('board', { tasks: [waiting, fix] });
+      const changed = { ...pr, base: merged };
+      await refresh('demo', {
+        ...io,
+        automatic: () => true,
+        recheck: async () => {
+          remote.view.mockResolvedValue(changed);
+          return passed;
+        },
+      });
+      expect(board('demo', root).tasks[0]?.forged).toMatchObject({ held: [hold] });
+      put('board', {
+        tasks: [{ ...task, forged: { ...made, checks: { ...passed, against: { head, base } } } }],
+      });
+      remote.list.mockResolvedValue([changed]);
+      const result = await refresh('demo', io);
+      expect(result.pulls[0]?.blockers.join()).toContain('different revision');
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+  });
+
   it('builds GitHub links only for known projects and positive PR numbers', () => {
     const { root } = project();
     expect(pullPage('demo', 12, root)).toBe('https://github.com/owner/demo/pull/12');

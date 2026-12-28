@@ -5,6 +5,7 @@ import type { AiState } from '../../shared/ai';
 import type { Task, Worker } from '../../shared/board';
 import type { End, Helm } from '../../shared/helm';
 import { prerequisite } from '../../shared/initiative';
+import { affectedByCheck } from '../../shared/repairs';
 import type { Project } from '../../shared/project';
 import type { Line } from './beaconing';
 import { dayOf, failing, filed, PUSHED, runsOf, type Push, type Standing } from './counting';
@@ -262,6 +263,23 @@ export function outlook(
       reason = manual === 1 ? '1 needs manual review' : manual + ' need manual review';
     const count = pulls.length === 1 ? '1 open pull request' : pulls.length + ' open pull requests';
     lines.push({ place: { on: 'pulls' }, text: reason ? count + ' · ' + reason : count });
+  }
+  for (const [script, affected] of affectedByCheck(tasks)) {
+    if (affected.length < 2) continue;
+    const repair = tasks.findLast((task) => task.repairs?.script === script);
+    const made = repair?.forged;
+    let text = `The ${script} check fails on the base branch for ${affected.length} tasks.`;
+    if (repair) {
+      const status = repair.closed
+        ? 'is closed'
+        : made?.ok && made.opened?.ok && !made.opened.end
+          ? 'is in PR #' + made.opened.number
+          : made && !made.ok
+            ? 'is blocked'
+            : 'is on the board';
+      text += ` Repair #${repair.id} ${status}.`;
+    }
+    lines.push({ place: { on: 'task', id: repair?.id ?? affected[0]!.id }, text });
   }
   for (const [kind, one, plural] of KINDS) {
     const matches = waits.filter(

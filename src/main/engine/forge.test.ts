@@ -24,6 +24,7 @@ import {
   LASTS,
   follow,
   repairPull,
+  checkPull,
   mend as resume,
   known,
   page,
@@ -1684,6 +1685,29 @@ describe('a check that fails without the change too', () => {
       },
     ]);
     expect(at.log()[0]).toMatchObject({ did: 'ended', task: 1, failed: null, pull: 12 });
+  });
+
+  it('keeps newly routed automatic work on hold while the only failure is on the base', async () => {
+    const at = projects();
+    signed();
+    const put = (key: string, value: object) =>
+      fs.writeFileSync(path.join(at.root, 'thing', key + '.json'), JSON.stringify(value));
+    put('release', { on: true, url: 'https://example.com/' });
+    put('sentinel-policy', { mode: 'autonomous', requirePull: true });
+    await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: acts({ edit: fixLink }, { value: fine }).ask,
+      check: broken().check,
+      open: gh().open,
+    });
+    const made = at.task(1)?.forged;
+    if (!made?.ok || !made.pushed?.ok) throw new Error('Expected a pushed change');
+    expect(made.held).toMatchObject([
+      { stops: 'release', said: expect.stringContaining('fails without this change') },
+    ]);
+    expect(made.opened).toMatchObject({ routed: made.pushed.commit });
+    expect(made.released).toBeUndefined();
   });
 
   it('is run there once for a commit, and gets one task', async () => {
@@ -4145,6 +4169,39 @@ describe('the push', () => {
       expect(gitIn(at.folder(1), 'rev-parse', 'HEAD')).toBe(head);
       expect(gitIn(at.folder(1), 'status', '--porcelain')).toBe('');
       expect(there(at)).toBe(head);
+    });
+
+    it('checks a clean merge with the repaired base without moving either branch', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      route(at);
+      await releasing(at, live(true));
+      const head = there(at)!;
+      fs.writeFileSync(path.join(at.from, 'repaired.txt'), 'yes');
+      gitIn(at.from, 'add', 'repaired.txt');
+      gitIn(at.from, 'commit', '-m', 'Repair');
+      const base = tip(at);
+      let readme = '';
+      const run = checks(passed, (dir) => {
+        readme = fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
+      });
+      const preview = (revision: string) =>
+        checkPull('thing', 1, head, revision, () => true, {
+          root: at.root,
+          ...roomy,
+          check: run.check,
+        });
+      expect(await preview('a'.repeat(40))).toBeNull();
+      expect(await preview(base)).toEqual(passed);
+      expect(run.copies[0]).toContain('repaired.txt');
+      expect(readme).toContain('/docs');
+      expect(there(at)).toBe(head);
+      expect(tip(at)).toBe(base);
+      fs.writeFileSync(path.join(at.from, 'README.md'), 'Conflicting wording');
+      gitIn(at.from, 'commit', '-am', 'Conflict');
+      expect(await preview(tip(at))).toBeNull();
+      expect(run.copies).toHaveLength(1);
     });
 
     it('resolves a conflict against the exact new base in isolation before checking and reviewing it', async () => {

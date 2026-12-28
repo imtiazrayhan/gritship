@@ -144,6 +144,8 @@ export interface Marks {
 export type Checks =
   | {
       ran: true;
+      /** A merge preview is valid only for these two commits. */
+      against?: { head: string; base: string };
       workflow?: WorkflowResult;
       at: string;
       steps: Step[];

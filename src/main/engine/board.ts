@@ -535,8 +535,13 @@ export function checksOf(value: unknown): Checks | null {
     }
     if (!steps.length) return null;
     const workflow = workflowOf(value['workflow']);
+    const against = value['against'];
+    const head = isRecord(against) && commitName(against.head);
+    const base = isRecord(against) && commitName(against.base);
+    if (against !== undefined && (!head || !base)) return null;
     return {
       ran: true,
+      ...(head && base && { against: { head, base } }),
       ...(workflow && { workflow }),
       at,
       steps: steps.slice(0, 8),
@@ -2067,6 +2072,36 @@ export function checked(
         ? { ...task, forged: { ...task.forged, checks } }
         : not('gone'),
     ),
+  );
+}
+
+/** Replace only the result we started from. Keep every unrelated hold and release decision. */
+export function rechecked(
+  name: string,
+  id: number,
+  at: string,
+  previous: string,
+  checks: Extract<Checks, { ran: true }>,
+  hold: string,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) => {
+      const made = task.forged;
+      if (
+        task.closed ||
+        !made?.ok ||
+        made.at !== at ||
+        made.checks?.at !== previous ||
+        !made.pushed?.ok ||
+        made.pushed.commit !== checks.against?.head ||
+        !made.opened?.ok ||
+        made.opened.end
+      )
+        return not('gone');
+      const held = (made.held ?? []).filter((h) => h.stops !== 'release' || h.said !== hold);
+      return { ...task, forged: { ...made, checks, held } };
+    }),
   );
 }
 

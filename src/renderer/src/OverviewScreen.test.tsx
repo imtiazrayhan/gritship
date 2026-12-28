@@ -173,6 +173,28 @@ describe('OverviewScreen', () => {
     expect(resting({ forge: { ...facts.helm.forge, again: at(25, '14:00') } })).toContain('14:00');
   });
 
+  it('links a shared base failure to the repair that can unblock it', () => {
+    const checks = { ran: true, steps: [{ name: 'build', ok: false, alone: true }] };
+    const html = drawn({
+      board: {
+        ...facts.board,
+        tasks: [
+          task(1, made({ checks })),
+          task(2, made({ checks })),
+          task(3, {
+            repairs: { script: 'build', out: null },
+            ...made({ opened: { ok: true, number: 46 } }),
+          }),
+        ],
+      },
+      helm: { ...facts.helm, radar: { on: false } },
+      forge: { task: null },
+    });
+    expect(part(html, 'What’s next')).toContain(
+      'href="#/p/thing/tasks/3">The build check fails on the base branch for 2 tasks. Repair #3 is in PR #46.',
+    );
+  });
+
   it('links a waiting initiative to the step that needs verification', () => {
     const html = drawn({
       board: {

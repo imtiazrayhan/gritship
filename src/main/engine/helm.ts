@@ -5,6 +5,7 @@
 // What an AI answers for it is outside text: it is checked, cut to size and kept as words. None of
 // it is run.
 import { initiativeOf, prerequisite } from '../../shared/initiative';
+import { affectedByCheck } from '../../shared/repairs';
 import { areas, nextArea, type Area, type Investigation } from './investigation';
 import { allocationFor, allocationOf, type Allocation, monday, type Runs } from './budget';
 import { objective, objectives } from './memory';
@@ -548,8 +549,13 @@ export function pick(
     const i = preferred.indexOf(task.id);
     return i < 0 ? preferred.length : i;
   };
+  const affected = affectedByCheck(tasks);
   const continuation = (t: Task) =>
-    t.repairs ? 0 : (initiativeOf(tasks, t.id)?.steps.indexOf(t.id) ?? 0) > 0 ? 1 : 2;
+    t.repairs
+      ? -(affected.get(t.repairs.script)?.length ?? 0)
+      : (initiativeOf(tasks, t.id)?.steps.indexOf(t.id) ?? 0) > 0
+        ? 1
+        : 2;
   const order = (a: Task, b: Task) =>
     tried(a) - tried(b) ||
     a.priority.localeCompare(b.priority) ||

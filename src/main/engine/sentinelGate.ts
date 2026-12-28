@@ -51,6 +51,12 @@ export function entry(
     if (wait) blockers.push(wait);
     for (const hold of made.held ?? []) blockers.push(hold.said);
     const checks = made.checks;
+    if (
+      checks?.ran &&
+      checks.against &&
+      (checks.against.head !== pr.head || checks.against.base !== pr.base)
+    )
+      blockers.push('Local checks passed on a different revision. Recheck this merge.');
     const browser = workflowHold(release.workflow, checks);
     if (browser && !blockers.includes(browser)) blockers.push(browser);
     if (

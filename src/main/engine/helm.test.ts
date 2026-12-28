@@ -358,6 +358,33 @@ describe('discovery for repositories on autopilot', () => {
     );
   });
 
+  it('prioritizes the repair that unblocks the most open tasks of equal urgency', () => {
+    const blocked = (id: number, name: string, alone = true) =>
+      ready(id, {
+        forged: change({
+          checks: {
+            ran: true,
+            at: ago(1),
+            left: [],
+            steps: [
+              { name, ok: false, ...(alone && { alone: true as const }), secs: 1, out: null },
+            ],
+          },
+        }),
+      });
+    const tasks = [
+      ready(1, { repairs: { script: 'test', out: null } }),
+      ready(2, { repairs: { script: 'build', out: null } }),
+      blocked(3, 'test'),
+      blocked(4, 'build'),
+      blocked(5, 'build'),
+      blocked(6, 'test', false),
+      { ...blocked(7, 'test'), closed: { as: 'done' as const, at: ago(0) } },
+    ];
+    expect(pick(tasks)?.id).toBe(2);
+    expect(pick(tasks.map((t) => (t.id === 2 ? { ...t, auto: false } : t)))?.id).toBe(1);
+  });
+
   it('reviews existing work before discovery and picks a check repair before other work of equal urgency', async () => {
     const root = projects();
     enable(root, { beacon: false });

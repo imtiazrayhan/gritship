@@ -11,6 +11,7 @@ export interface RecordOfPull {
   context: string;
   held: boolean;
   attempts: number;
+  retried?: string;
   review?: Verdict;
   problem?: string;
 }
@@ -67,6 +68,7 @@ function record(v: unknown) {
     typeof v.attempts !== 'number' ||
     !Number.isSafeInteger(v.attempts) ||
     v.attempts < 0 ||
+    (v.retried !== undefined && !isDate(v.retried)) ||
     (v.problem !== undefined && typeof v.problem !== 'string') ||
     (v.review !== undefined && !verdict(v.review))
   )

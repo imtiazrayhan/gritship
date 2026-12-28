@@ -295,10 +295,10 @@ async function copy(
   to: string,
   commit?: string,
   overlay?: Made['regression'],
+  index = path.join(admin, 'gritship-index'),
 ): Promise<void> {
   // What git holds of the folder can change after a commit: the owner can add a file to it by
   // hand. So the files of a commit get a list of their own, and the one of the folder stays.
-  const index = path.join(admin, 'gritship-index');
   const run = async (args: string[]) => {
     const did = await inWork(admin, work, args, 300_000, {
       plain: true,
@@ -1768,12 +1768,16 @@ async function once(
     const made = await io.open(project.repo, form);
     // Only a change that was deliberately routed in place of a release can
     // be merged unattended. A failed release or a manual push has no such grant.
+    // A base failure still blocks the merge. Only a passing preview can lift that hold.
+    const checks = change.checks;
+    const baseHold =
+      checks?.ran && checks.steps.every((step) => step.ok || step.alone) && apart(checks.steps);
     const automatic =
       route.requirePull &&
       route.mode === 'autonomous' &&
       to.on &&
       !to.script &&
-      !change.held?.length &&
+      !change.held?.some((hold) => hold.stops !== 'release' || hold.said !== baseHold) &&
       (!from?.correction ||
         (from.change.opened?.ok && from.change.opened.routed === from.correction.head));
     return told(
@@ -2710,6 +2714,41 @@ export const work = (name: unknown, id: unknown, io: Partial<Io> = {}): Promise<
 /** Has Beacon work on one content task, and returns the board as it is after that. */
 export const workContent = (name: unknown, id: unknown, io: Partial<Io> = {}): Promise<Forging> =>
   workFor('beacon', name, id, io);
+
+/** Check the proposed merge in the normal sandbox. Neither checkout is changed. */
+export async function checkPull(
+  name: string,
+  id: number,
+  head: string,
+  base: string,
+  allowed: () => boolean,
+  io: Partial<Io> = {},
+): Promise<Checks | null> {
+  const at = ready(io);
+  const project = find(name, at.root);
+  if (!project?.repo || !commitName(head) || !commitName(base) || !allowed() || (await at.full()))
+    return null;
+  const folder = path.join(at.root, project.name);
+  const clone = cloneOf(folder),
+    work = workOf(folder, id),
+    admin = adminOf(clone, id);
+  const active = () => allowed() && !halted() && !atWork(folder, id) && ours(admin, work);
+  if (!active()) return null;
+  const tree = await withCloneLock(clone, async () => {
+    const latest = await at.newest(clone);
+    if (!latest.ok || latest.commit !== base || !active()) return null;
+    const local = await inClone(clone, ['rev-parse', '--verify', headOf(id)]);
+    if (local.code !== 0 || local.out.trim() !== head) return null;
+    const merge = await inClone(clone, ['merge-tree', '--write-tree', base, head], 120_000, {
+      plain: true,
+    });
+    return merge.code === 0 ? commitName(merge.out.trim()) : null;
+  });
+  if (!tree || !active()) return null;
+  // An owner can start an ordinary check while the preview is running.
+  const index = path.join(admin, 'gritship-preview-index');
+  return at.check((to) => copy(admin, work, to, tree, undefined, index), { report: true });
+}
 
 /**
  * Runs the checks of the project again on the change that a task has, and returns the board as

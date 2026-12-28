@@ -1,12 +1,14 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { initiativeOf } from '../../shared/initiative';
+import { initiativeOf, verified, waitingForStep } from '../../shared/initiative';
+import { affectedByCheck } from '../../shared/repairs';
 import type { Task, Worker } from '../../shared/board';
 import type { Request, Sentinel } from '../../shared/sentinel';
 import { isRecord } from './ask';
-import { followed, known as board } from './board';
+import { followed, known as board, rechecked } from './board';
+import { apart } from './diffGate';
 import { halted, withScope } from './exec';
-import { atWork, clear, repairPull } from './forge';
+import { atWork, checkPull, clear, repairPull } from './forge';
 import { jobs } from './jobs';
 import { find, short } from './profile';
 import { projectsRoot } from './project';
@@ -95,6 +97,7 @@ interface Io {
   remote: ReturnType<typeof github>;
   review: typeof review;
   repair: typeof repairPull;
+  recheck: typeof checkPull;
   look: (url: string, revision?: (commit: string) => void) => Promise<boolean>;
   /** Supplied only by Helm. Re-read switches after each wait. */
   automatic: (worker?: Worker) => boolean;
@@ -330,6 +333,117 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     }
   }
 
+  function candidate({ pr, held, review, problem }: RecordOfPull) {
+    if (
+      held ||
+      problem ||
+      !review ||
+      pr.draft ||
+      !pr.main ||
+      pr.merge !== 'clean' ||
+      pr.ci !== 'passed' ||
+      release(folder).workflow
+    )
+      return;
+    const all = tasks();
+    const task = linked(pr, all);
+    const made = task?.forged;
+    if (
+      !task?.auto ||
+      task.outside ||
+      task.closed ||
+      !made?.ok ||
+      made.cleared ||
+      made.released ||
+      !made.opened?.ok ||
+      made.opened.end ||
+      !active(made.worker ?? 'forge') ||
+      atWork(folder, task.id) ||
+      waitingForStep(all, task.id)
+    )
+      return;
+    const checks = made.checks;
+    if (
+      !checks?.ran ||
+      checks.left.length ||
+      checks.marks ||
+      checks.workflow ||
+      checks.steps.some((s) => s.empty || (!s.ok && !s.alone))
+    )
+      return;
+    const failed = checks.steps.filter((s) => !s.ok);
+    // A closed card is not evidence that the same script passed on a landed repair.
+    if (failed.length) {
+      const fixed = new Set<string>();
+      for (const repair of all) {
+        const change = repair.forged;
+        if (!repair.repairs || !change?.ok || !change.checks?.ran || !verified(repair)) continue;
+        const landed = change.released?.ok
+          ? change.released.at
+          : change.opened?.ok && change.opened.end?.at;
+        if (
+          landed &&
+          Date.parse(landed) > Date.parse(checks.at) &&
+          change.checks.steps.some((step) => step.name === repair.repairs?.script && step.ok)
+        )
+          fixed.add(repair.repairs.script);
+      }
+      if (!failed.every((s) => fixed.has(s.name))) return;
+    } else if (
+      !checks.against ||
+      (checks.against.head === pr.head && checks.against.base === pr.base)
+    )
+      return;
+    return { id: task.id, at: made.at, worker: made.worker ?? 'forge', checks };
+  }
+
+  async function retry(old: RecordOfPull) {
+    const { item, pr } = await fresh(old);
+    const start = candidate(item);
+    if (!start || item.retried === start.checks.at) return;
+    busy.set(folder, 'Rechecking #' + pr.number);
+    // Checkpoint before starting the sandbox. A failed run must not spin every round.
+    item.retried = start.checks.at;
+    checkpoint();
+    const result = await (io.recheck ?? checkPull)(
+      name,
+      start.id,
+      pr.head,
+      pr.base,
+      () => active(start.worker),
+      { root },
+    );
+    if (
+      !result?.ran ||
+      result.left.length ||
+      result.marks ||
+      result.workflow ||
+      result.steps.some((s) => !s.ok || s.empty) ||
+      !start.checks.steps.every((one) => result.steps.some((s) => s.name === one.name))
+    ) {
+      log(state, pr, 'Local recheck did not pass. The original checks still apply.');
+      return;
+    }
+    const end = candidate((await fresh(item)).item);
+    if (
+      !end ||
+      end.id !== start.id ||
+      end.at !== start.at ||
+      end.checks.at !== start.checks.at ||
+      !rechecked(
+        name,
+        start.id,
+        start.at,
+        start.checks.at,
+        { ...result, against: { head: pr.head, base: pr.base } },
+        apart(start.checks.steps),
+        root,
+      ).ok
+    )
+      throw new Error('The task changed during checks. The result was discarded.');
+    log(state, pr, 'Local checks passed on the proposed merge.');
+  }
+
   async function scan() {
     busy.set(folder, 'Checking GitHub');
     const rows = await remote.list();
@@ -337,10 +451,11 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     const all = tasks();
     // Spend the bounded review batch on changes that unblock the team first.
     if (io.automatic) {
+      const affected = affectedByCheck(all);
       const rank = (pr: Remote) => {
         const task = linked(pr, all);
         if (!task) return 3;
-        if (task.repairs) return 0;
+        if (task.repairs) return -(affected.get(task.repairs.script)?.length ?? 0);
         return initiativeOf(all, task.id) ? 1 : 2;
       };
       rows.sort((a, b) => rank(a) - rank(b) || a.number - b.number);
@@ -408,6 +523,8 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     // action, since one merge can change the base of every other PR.
     if (mode === 'autonomous' && io.automatic) {
       for (const item of state.pulls) {
+        const next = candidate(item);
+        if (next && item.retried !== next.checks.at) return retry(item);
         const now = describe(item);
         if (!now.task || now.manual.length || !active(now.task.worker)) continue;
         if (!now.blockers.length) return perform(item, 'merge');
