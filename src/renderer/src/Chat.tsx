@@ -11,7 +11,7 @@ import { Icon } from './Icon';
 import { Badge, By, nameOf, Rows, Two } from './Parts';
 import { paragraphs } from './planning';
 import { to, whoIs } from './route';
-import { spot, useTyped, without } from './typed';
+import { move, spot, useTyped, without } from './typed';
 
 type Open = Pick<Screen, 'desk' | 'state'>;
 
@@ -183,7 +183,8 @@ export function Write({
   const { chats } = state.facts;
   const at = 'chat' in goes ? goes.chat : null;
   // A new chat has one form, whichever agent is chosen for it.
-  const [words, setWords] = useTyped(spot(desk.project.name, 'chat', at ?? 'new'), '');
+  const draft = spot(desk.project.name, 'chat', at ?? 'new');
+  const [words, setWords] = useTyped(draft, '');
   const chat = chats?.chats.find((one) => one.id === at);
   const [plan, setPlan] = useTyped(spot(desk.project.name, 'planning', at ?? 'new'), false);
   const helm = ('who' in goes ? goes.who : chat?.who) === 'helm';
@@ -205,7 +206,10 @@ export function Write({
     setWords(without(words, ''));
     if (planning) setPlan(false);
     // The user can have left for another screen meanwhile. Nothing calls them back.
-    if (location.hash === here) sent?.(taken);
+    if (sent && location.hash === here) {
+      if (at === null) move(draft, spot(desk.project.name, 'chat', taken));
+      sent(taken);
+    }
   };
   const field = (
     <textarea

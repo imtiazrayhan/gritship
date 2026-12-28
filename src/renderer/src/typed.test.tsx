@@ -219,6 +219,61 @@ describe('what the user typed', () => {
     expect(drawn(chat())).not.toContain('Look at the login');
   });
 
+  it('keeps the first message when a new chat was refused', async () => {
+    const sent = vi.fn();
+    const first = <Write {...screen('refused')} goes={{ who: 'helm' }} name="Helm" sent={sent} />;
+    drawn(first);
+    type(part('textarea'), 'First question');
+    drawn(first);
+    acts.tell.mockResolvedValueOnce(null);
+    await send(part('form'));
+    expect(sent).not.toHaveBeenCalled();
+    expect(drawn(first)).toContain('>First question</textarea>');
+    await send(part('form'));
+    expect(sent).toHaveBeenCalledWith(4);
+    expect(drawn(first)).not.toContain('First question');
+    forget('refused');
+  });
+
+  it.each([
+    { left: false, existing: '', numbered: 'Follow-up', fresh: '' },
+    { left: true, existing: '', numbered: '', fresh: 'Follow-up' },
+    { left: false, existing: 'Other draft', numbered: 'Other draft', fresh: 'Follow-up' },
+  ])(
+    'keeps the follow-up with its chat (left: $left, existing: "$existing")',
+    async ({ left, existing, numbered, fresh }) => {
+      location.hash = '#/p/follow';
+      const props = screen('follow');
+      const sent = vi.fn();
+      const first = <Write {...props} goes={{ who: 'helm' }} name="Helm" sent={sent} />;
+      const chat = <Write {...props} goes={{ chat: 4 }} name="Helm" />;
+      let accept!: (chat: number) => void;
+      const pending = new Promise<number>((resolve) => {
+        accept = resolve;
+      });
+      acts.tell.mockReturnValueOnce(pending);
+      drawn(first);
+      type(part('textarea'), 'First question');
+      drawn(first);
+      const sending = send(part('form'));
+      if (left) location.hash = '#/p/follow?agent=forge';
+      type(part('textarea'), 'Follow-up');
+      if (existing) {
+        drawn(chat);
+        type(part('textarea'), existing);
+      }
+      accept(4);
+      await sending;
+
+      expect(sent.mock.calls).toEqual(left ? [] : [[4]]);
+      drawn(chat);
+      expect(part('textarea').value).toBe(numbered);
+      drawn(first);
+      expect(part('textarea').value).toBe(fresh);
+      forget('follow');
+    },
+  );
+
   it('in a new chat stays when another agent is chosen for it', () => {
     const chat = (who: 'helm' | 'forge') => <Write {...screen()} goes={{ who }} name={who} />;
     drawn(chat('helm'));
