@@ -1064,13 +1064,15 @@ describe('check', () => {
   });
 
   it('verifies a named Vitest file in the sandbox alongside the normal checks', async () => {
-    const { io, steps } = runner();
     const target = 'test/site.test.ts';
+    const { io, steps } = runner({ [target]: { out: ' ✓ test/site.test.ts > loads 2ms' } });
     const did = await check(full, io, undefined, {
       report: true,
       verify: 'Confirm npm test -- ' + target + ' passes.',
     });
-    expect(steps.at(-1)?.cmd.slice(-4)).toEqual(['run', 'test', '--', target]);
+    const args = steps.at(-1)?.cmd.slice(-5);
+    expect(args).toEqual(['run', 'test', '--', '--reporter=verbose', target]);
+    expect(did.ran && did.steps.at(-1)).not.toHaveProperty('empty');
     expect(steps.at(-1)?.phase).toBe('check');
     expect(did.ran && did.steps.map((s) => s.name)).toEqual([
       'lint',
@@ -1079,6 +1081,21 @@ describe('check', () => {
       'build',
       'npm test -- ' + target,
     ]);
+  });
+  it('keeps a named file incomplete without its own passing result', async () => {
+    const name = 'npm test -- cart.test.ts';
+    const other = ' ✓ old-cart.test.ts (1 test) 2ms';
+    for (const out of [
+      other,
+      ' ✓ src/cart.test.ts (1 test) 2ms',
+      ' ↓ cart.test.ts (1 test | 1 skipped)\n' + other,
+      ' ✓ cart.test.ts (1 test | 1 skipped)\n' + other,
+      ' > vitest run cart.test.ts\n Tests  1 passed (1)',
+    ]) {
+      const { io } = runner({ 'cart.test.ts': { out } });
+      const did = await check(full, io, undefined, { report: true, focused: true, verify: name });
+      expect(did).toMatchObject({ ran: true, steps: [{ name, ok: true, empty: true }] });
+    }
   });
   it('reports a missing named test and keeps the rest of the requested tests outstanding', async () => {
     const { io } = runner({
@@ -1171,14 +1188,17 @@ describe('check', () => {
   });
 
   it('reports only the requested suite in a focused run and fails closed on a mismatched runner', async () => {
-    const { io, steps } = runner();
-    const name = 'npm test -- test/site.test.ts';
+    const { io, steps } = runner({
+      'cart.test.ts': { err: ' \x1b[32m✓\x1b[0m ./\x1b[1mcart.test.ts\x1b[0m (1 test) 2ms' },
+    });
+    const name = 'npm test -- cart.test.ts';
     const result = await check(full, io, undefined, {
       report: true,
       verify: name + '.',
       focused: true,
     });
-    expect(result.ran && result.steps.map((step) => step.name)).toEqual([name]);
+    expect(result).toMatchObject({ ran: true, steps: [{ name, ok: true }], left: [] });
+    expect(result.ran && result.steps[0]).not.toHaveProperty('empty');
     expect(steps.filter((s) => s.phase === 'check')).toHaveLength(1);
     const mismatch = await check(full, io, undefined, {
       report: true,
