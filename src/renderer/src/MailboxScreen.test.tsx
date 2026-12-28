@@ -209,7 +209,11 @@ describe('the Mailbox of two services', () => {
     );
 
     expect(rows(html).map(({ on }) => on)).toEqual([false, true]);
-    expect(buttons(html).map(([words]) => words)).toEqual(['Check for new mail', 'Send answer']);
+    expect(buttons(html).map(([words]) => words)).toEqual([
+      'Check for new mail',
+      'Draft reply',
+      'Send answer',
+    ]);
     expect(html).toContain(
       '<p class="hint">It goes from support@mail.example.com to kim@example.org, as plain text.</p>',
     );
@@ -262,6 +266,7 @@ describe('the conversation that is open', () => {
     expect(buttons(html)).toEqual([
       ['Check for new mail', 'button', false],
       ['Open in Gmail', 'button', false],
+      ['Draft reply', 'button', false],
       // Nothing is written yet, so there is nothing to send.
       ['Send answer', 'button primary', true],
     ]);
@@ -273,6 +278,8 @@ describe('the conversation that is open', () => {
 
     expect(form).toMatch(/<label for="([^"]+)">Your answer<\/label><textarea id="\1"/);
     expect(form).toContain('maxLength="10000"');
+    expect(form).toContain('your AI provider');
+    expect(form).toMatch(/<button type="button"[^>]*>Draft reply<\/button>/);
     expect(form).toContain(
       '<p class="hint">It goes from me@example.com to kim@example.org, as plain text.</p>',
     );
@@ -294,6 +301,7 @@ describe('the conversation that is open', () => {
     // What was said in another conversation is not said here.
     expect(drawn(box, open, { ...talk, replies: { 'gmail/5': not } })).not.toContain(not.text);
     const busy = drawn(box, open, { ...talk, doing: { reply: 'gmail/77' } } as Partial<State>);
+    expect(buttons(busy)).toContainEqual(['Draft reply', 'button', true]);
     expect(buttons(busy).at(-1)).toEqual(['Send answer', 'button primary', true]);
   });
 
@@ -303,6 +311,7 @@ describe('the conversation that is open', () => {
     expect(html).toContain(`<p class="body note">${NOBODY}</p>`);
     expect(html).not.toContain('<form');
     expect(buttons(html).map(([words]) => words)).not.toContain('Send answer');
+    expect(html).not.toContain('Draft reply</button>');
   });
 
   it('has no form for a conversation that does not show', () => {

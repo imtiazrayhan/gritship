@@ -6,6 +6,7 @@ import {
   type Message,
   type Service,
   type Unanswered,
+  type Undrafted,
   type Unlisted,
   type Unopened,
 } from '../../shared/mail';
@@ -18,8 +19,9 @@ export const keyOf = (service: Service, id: string): string => `${service}/${id}
 /** What the Mailbox reads and what it leaves alone, for the user who wants to know. */
 export const ABOUT: readonly string[] = [
   'With Gmail connected, the Mailbox shows the mail of the last 30 days in your Gmail inbox that names this product or the host of its site, in the subject or in the text. With Resend connected, it shows the conversations of the last 30 days in only the inbox matching this project’s Resend sender. In an inbox whose address is at the site of this project, a conversation does not have to name the product. Otherwise the conversation must name the product. The API key of Resend needs full access for this. The Mailbox shows the 30 newest conversations of each service at most.',
-  'GritShip reads when you open this screen. It keeps no mail on this Mac and gives none to an agent. It changes nothing in Gmail, so a mail that you read here stays unread there. GritShip asks Resend to read the selected inbox and deliver your replies. It shows a mail as plain text, without its attachments.',
-  'Your answer goes out as plain text when you press “Send answer”: from your Gmail address, or from the address of the inbox of Resend. No AI writes it. Gmail or Resend keeps it with your sent mail.',
+  'GritShip reads when you open this screen. It changes nothing in Gmail, so a mail that you read here stays unread there. GritShip asks Resend to read the selected inbox and deliver your replies. It shows a mail as plain text, without its attachments.',
+  'Only “Draft reply” shares mail from this screen with your AI provider. GritShip checks the conversation again, then gives one low-cost model the subject, excerpts from up to four messages, the project name and its description and audience if available. GritShip keeps your mail and unsent answers in memory. Your AI tool may keep its own record.',
+  'Review and edit the text before you press “Send answer”. Only that button sends your answer, as plain text from your Gmail address or your Resend inbox. Gmail or Resend keeps it with your sent mail.',
 ];
 
 /** Said while the mail is read, when there is nothing to show yet. */
@@ -87,6 +89,23 @@ export const sent = (to: string): string => `Your answer went to ${to}.`;
 
 /** Said in place of the form, in a conversation without a person to answer. */
 export const NOBODY = 'No mail in this conversation has an address that an answer can go to.';
+
+export function undrafted(service: Service, why: Undrafted): string {
+  switch (why) {
+    case 'ai':
+      return 'No low-cost model is available. Check your AI tools or write your own answer.';
+    case 'later':
+      return 'GritShip could not draft a reply. Try again or write your own answer.';
+    case 'busy':
+      return 'GritShip is already drafting a reply to this conversation.';
+    case 'changed':
+      return 'This conversation changed. Review the latest mail before drafting again.';
+    case 'nobody':
+      return NOBODY;
+    default:
+      return unopened(service, why);
+  }
+}
 
 /** Why GritShip did not send an answer, or why nobody can tell. */
 export function unanswered(service: Service, why: Unanswered): string {

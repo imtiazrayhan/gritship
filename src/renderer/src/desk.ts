@@ -13,7 +13,7 @@ import type { Chats, Destination } from '../../shared/chat';
 import type { Choice } from '../../shared/feature';
 import type { Forge, Pair, Patch, Preview } from '../../shared/forge';
 import type { Helm, Quiet } from '../../shared/helm';
-import type { Connection, Form, Mailbox, Opened, Service } from '../../shared/mail';
+import type { Connection, Drafted, Form, Mailbox, Opened, Service } from '../../shared/mail';
 import type { ProfileEdit, Profile, Read } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import type { Release } from '../../shared/release';
@@ -262,6 +262,8 @@ export interface Acts {
   mailbox(): void;
   /** Reads one conversation of the Mailbox now. */
   talk(service: Service, id: string): void;
+  /** Null if the conversation or connection is gone. */
+  draftReply(service: Service, id: string): Promise<Drafted | null>;
   /**
    * Sends the answer of the user in a conversation. `to` is the address that the screen shows for
    * it. True when the service took the answer.
@@ -998,6 +1000,22 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         const opened = await fresh(app.mailbox.read(name, service, id));
         set({ talks: { ...state.talks, [key]: opened } });
       });
+    },
+    draftReply: async (service, id) => {
+      const key = keyOf(service, id);
+      const seen = state.talks?.[key];
+      if (!seen?.ok || !seen.to) return null;
+      const at = joins;
+      const did = await app.mailbox
+        .draft(name, service, id, seen)
+        .catch(() => ({ ok: false, why: 'later' }) as const);
+      const now = state.talks?.[key];
+      if (at !== joins || !now?.ok) return null;
+      // A manual refresh can finish while the model is writing.
+      if (now !== seen && JSON.stringify(now) !== JSON.stringify(seen))
+        return { ok: false, why: 'changed' };
+      if (!did.ok && did.why === 'changed') acts.talk(service, id);
+      return did;
     },
     reply: async (service, id, to, text) => {
       const key = keyOf(service, id);

@@ -3,6 +3,7 @@
 import type { ComponentProps, ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Drafted } from '../../shared/mail';
 import type { Screen } from './desk';
 import { Write } from './Chat';
 import { DraftsScreen } from './DraftsScreen';
@@ -82,6 +83,7 @@ const acts = {
   comment: vi.fn(async () => true),
   editTask: vi.fn(async () => true),
   editDraft: vi.fn(async () => true),
+  draftReply: vi.fn(async (): Promise<Drafted | null> => ({ ok: true, text: 'Hello Kim.' })),
   reply: vi.fn(async () => true),
   look: vi.fn(),
   forge: vi.fn(),
@@ -337,6 +339,72 @@ describe('what the user typed', () => {
     expect(drawn(box('77'))).toContain('>Thank you</textarea>');
     await send(part('form'));
     expect(drawn(box('77'))).not.toContain('Thank you');
+  });
+
+  it('drafts only on request, then sends only the edited words on a separate press', async () => {
+    const box = (id: string) => <MailboxScreen {...screen()} talk={{ service: 'gmail', id }} />;
+    drawn(box('77'));
+    expect(acts.draftReply).not.toHaveBeenCalled();
+    press('Draft reply');
+    expect(drawn(box('77'))).toContain('Drafting');
+    await Promise.resolve();
+    expect(acts.draftReply).toHaveBeenCalledExactlyOnceWith('gmail', '77');
+    expect(acts.reply).not.toHaveBeenCalled();
+    expect(drawn(box('78'))).not.toContain('Hello Kim.');
+    expect(drawn(box('77'))).toContain('>Hello Kim.</textarea>');
+    expect(part('button', (props) => props.children === 'Draft reply').disabled).toBe(true);
+    type(part('textarea'), 'Hello Kim, thank you.');
+    drawn(box('77'));
+    await send(part('form'));
+    expect(acts.reply).toHaveBeenCalledExactlyOnceWith(
+      'gmail',
+      '77',
+      opened.to,
+      'Hello Kim, thank you.',
+    );
+    expect(drawn(box('77'))).not.toContain('Hello Kim');
+  });
+
+  it('keeps words typed during drafting and never moves them to a different recipient', async () => {
+    const props = screen();
+    const box = () => <MailboxScreen {...props} talk={{ service: 'gmail', id: '77' }} />;
+    drawn(box());
+    press('Draft reply');
+    type(part('textarea'), 'My own answer');
+    await Promise.resolve();
+    expect(drawn(box())).toContain('>My own answer</textarea>');
+    expect(acts.reply).not.toHaveBeenCalled();
+    props.state.talks = { 'gmail/77': { ...opened, ok: true, to: 'other@example.org' } };
+    expect(drawn(box())).not.toContain('My own answer');
+    forget('thing');
+  });
+
+  it('leaves the box empty when the user types and clears it before the draft arrives', async () => {
+    const box = () => <MailboxScreen {...screen()} talk={{ service: 'gmail', id: '77' }} />;
+    drawn(box());
+    press('Draft reply');
+    type(part('textarea'), 'A start');
+    type(part('textarea'), '');
+    await Promise.resolve();
+    drawn(box());
+    expect(part('textarea').value).toBe('');
+    expect(part('button', (props) => props.children === 'Draft reply').disabled).toBe(false);
+    expect(acts.reply).not.toHaveBeenCalled();
+  });
+
+  it('offers a retry or manual answer when no low-cost model is ready', async () => {
+    const box = () => <MailboxScreen {...screen()} talk={{ service: 'gmail', id: '77' }} />;
+    acts.draftReply.mockResolvedValueOnce({ ok: false, why: 'ai' });
+    drawn(box());
+    press('Draft reply');
+    await Promise.resolve();
+    expect(drawn(box())).toContain('No low-cost model');
+    expect(part('textarea').value).toBe('');
+    expect(part('button', (props) => props.children === 'Draft reply').disabled).toBe(false);
+    type(part('textarea'), 'Thanks!');
+    expect(drawn(box())).not.toContain('No low-cost model');
+    expect(part('button', (props) => props.children === 'Send answer').disabled).toBe(false);
+    forget('thing');
   });
 
   it('in a draft of Signal stays until it was saved, and goes with Cancel', async () => {

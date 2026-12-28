@@ -1,5 +1,5 @@
 import { useEffect, useId, type FormEvent } from 'react';
-import { ANSWER, type Listed, type Opened, type Service } from '../../shared/mail';
+import { ANSWER, type Drafted, type Listed, type Opened, type Service } from '../../shared/mail';
 import type { Line } from './beaconing';
 import {
   about,
@@ -9,6 +9,7 @@ import {
   none,
   READING,
   UNCONNECTED,
+  undrafted,
   unlisted,
   unopened,
   whom,
@@ -60,29 +61,50 @@ function Listing({
   );
 }
 
+type AnswerSpot = (field: string, from: string, to: string) => string;
+
 /**
  * The form for an answer. The user reads above the button from which address it goes and to
  * which one, and one press sends it. It empties when the answer went out.
  */
 function Answer({
   at,
+  service,
   from,
   to,
   busy,
   said,
+  draft,
   send,
 }: {
   /** Where what is typed is kept. */
-  at: string;
+  at: AnswerSpot;
+  service: Service;
   from: string;
   to: string;
   /** An answer in this conversation is on its way. */
   busy: boolean;
   said: Line | undefined;
+  draft: () => Promise<Drafted | null>;
   send: (text: string) => Promise<boolean>;
 }) {
   const id = useId();
-  const [words, setWords] = useTyped(at, '');
+  const [words, setWords] = useTyped(at('answer', from, to), '');
+  const [status, setStatus] = useTyped<Line | null>(at('reply draft', from, to), null);
+  const drafting = status && !status.problem;
+  const suggest = async () => {
+    const pending = { text: 'Drafting…', problem: false };
+    setStatus(pending);
+    const did = await draft();
+    // Even an edit that left the box empty takes precedence over a late suggestion.
+    setStatus((now) => {
+      if (now !== pending) return now;
+      if (!did) return null;
+      if (!did.ok) return { text: undrafted(service, did.why), problem: true };
+      setWords(did.text);
+      return null;
+    });
+  };
   const go = async (event: FormEvent) => {
     event.preventDefault();
     if (await send(words)) setWords(without(words, ''));
@@ -95,11 +117,29 @@ function Answer({
         rows={5}
         maxLength={ANSWER}
         value={words}
-        onChange={(event) => setWords(event.target.value)}
+        onChange={(event) => {
+          setStatus(null);
+          setWords(event.target.value);
+        }}
       />
       <p className="hint">{`It goes from ${from} to ${to}, as plain text.`}</p>
+      <p className="hint" id={`${id}-draft`} role="status">
+        {words
+          ? 'Review your answer before sending. Clear the box to draft a new reply.'
+          : 'Draft reply shares recent messages and project details with your AI provider.'}
+      </p>
+      <Said line={status?.problem ? status : null} />
       <Said line={said} />
       <div className="row">
+        <button
+          type="button"
+          className="button"
+          aria-describedby={`${id}-draft`}
+          disabled={busy || drafting || !!words}
+          onClick={() => void suggest()}
+        >
+          {drafting ? status.text : 'Draft reply'}
+        </button>
         <button type="submit" className="button primary" disabled={busy || !words.trim()}>
           Send answer
         </button>
@@ -119,10 +159,11 @@ export function Talk({
   show,
   busy,
   said,
+  draft,
   send,
 }: {
   /** Where the answer is kept while it is typed. */
-  at: string;
+  at: AnswerSpot;
   service: Service;
   /** Not there until the app answered. */
   opened: Opened | undefined;
@@ -132,6 +173,7 @@ export function Talk({
   busy: boolean;
   /** What came of the last answer here. */
   said: Line | undefined;
+  draft: () => Promise<Drafted | null>;
   /** Sends an answer to the address that is given, which is the one that this screen shows. */
   send: (to: string, text: string) => Promise<boolean>;
 }) {
@@ -175,10 +217,12 @@ export function Talk({
       ) : (
         <Answer
           at={at}
+          service={service}
           from={opened.from}
           to={opened.to}
           busy={busy}
           said={said}
+          draft={draft}
           send={(text) => send(opened.to ?? '', text)}
         />
       )}
@@ -259,7 +303,7 @@ export function MailboxScreen({
                 <Talk
                   // What was read of one conversation is not shown for the next.
                   key={key}
-                  at={spot(project.name, 'answer', key)}
+                  at={(field, from, to) => spot(project.name, field, key, from, to)}
                   service={talk.service}
                   opened={state.talks?.[key]}
                   // Gmail has an address for one conversation. Nobody here knows one of Resend.
@@ -268,6 +312,7 @@ export function MailboxScreen({
                   }
                   busy={state.doing.reply === key}
                   said={state.replies?.[key]}
+                  draft={() => acts.draftReply(talk.service, talk.id)}
                   send={(to, text) => acts.reply(talk.service, talk.id, to, text)}
                 />
               }

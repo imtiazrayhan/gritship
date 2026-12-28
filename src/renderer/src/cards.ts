@@ -1,6 +1,7 @@
 // What the screen of the AI tools says about each tool. Words only, so they can be tested
 // without a window.
 import type { AgyState, AiState, ClaudeState, CodexState, Models, Week } from '../../shared/ai';
+import { replyModel } from '../../shared/mail';
 import { weekly } from './planning';
 
 export interface Row {
@@ -200,7 +201,12 @@ export function turns(models: Models): { work: string; first: string; then: stri
     then: rest.map(label).join(', then '),
   });
   return [
-    ...(models.quick ? [line('Search phrases', models.quick)] : []),
+    ...(models.quick
+      ? [
+          line('Search phrases', models.quick),
+          line('Mailbox replies', [replyModel(models) ?? 'Unavailable']),
+        ]
+      : []),
     line('Finding work', models.board),
     ...(models.quick ? [line('Content drafts', models.draft ?? models.board)] : []),
     line('Writing changes', models.coder),
