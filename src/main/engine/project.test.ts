@@ -318,6 +318,38 @@ describe('add', () => {
     expect(list(root).map((project) => project.name)).toEqual(['second-thing', 'thing']);
   });
 
+  it('keeps both projects and names the one in the short folder', async () => {
+    const root = freshRoot();
+    const io = { root, remotes: () => [origin()], full: async () => false };
+    await add('github.com/first/thing', io);
+    await add('github.com/other/owner-thing', io);
+    const original = list(root);
+
+    const added = await add('github.com/owner/thing', io);
+
+    expect(added).toEqual({ ok: false, why: 'shared-folder', detail: 'thing' });
+    expect(list(root)).toEqual(original);
+  });
+
+  it('names Thing only when the disk treats thing as the same folder', async () => {
+    const root = freshRoot();
+    const short = path.join(root, 'thing');
+    fs.mkdirSync(path.join(root, 'Thing'), { recursive: true });
+    const saved = { repo: 'https://github.com/first/thing', site: null };
+    fs.writeFileSync(path.join(root, 'Thing/project.json'), JSON.stringify(saved));
+    fs.mkdirSync(path.join(root, 'owner-thing'));
+    const sameFolder = fs.existsSync(short);
+    if (!sameFolder) fs.mkdirSync(short);
+
+    const added = await add('github.com/owner/thing', { root, remotes: () => [] });
+
+    expect(added).toEqual(
+      sameFolder
+        ? { ok: false, why: 'shared-folder', detail: 'Thing' }
+        : { ok: false, why: 'taken', detail: short },
+    );
+  });
+
   it('touches no folder that is there already', async () => {
     const root = freshRoot();
     fs.mkdirSync(path.join(root, 'thing'), { recursive: true });

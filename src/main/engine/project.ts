@@ -309,13 +309,28 @@ async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<A
   const { root, remotes, full } = io;
   const address = `https://github.com/${to.owner}/${to.repo}`;
   // GitHub does not tell capital letters apart, and neither does the Mac's disk.
-  const same = list(root).find((known) => known.repo?.toLowerCase() === address.toLowerCase());
+  const projects = list(root);
+  const same = projects.find((known) => known.repo?.toLowerCase() === address.toLowerCase());
   if (same) return no('exists', same.name);
   const short = to.repo.toLowerCase();
-  const name = [short, `${to.owner.toLowerCase()}-${short}`].find(
+  const candidates = [short, `${to.owner.toLowerCase()}-${short}`];
+  const name = candidates.find(
     (free) => !free.startsWith('.') && !fs.existsSync(path.join(root, free)),
   );
-  if (!name) return no('taken', shown(path.join(root, short)));
+  if (!name) {
+    for (const candidate of candidates) {
+      const owner = projects.find((known) => {
+        if (known.name === candidate) return true;
+        if (known.name.toLowerCase() !== candidate) return false;
+        // On a case-sensitive disk, Thing and thing can be different folders.
+        const saved = fs.statSync(path.join(root, known.name), { bigint: true });
+        const occupied = fs.statSync(path.join(root, candidate), { bigint: true });
+        return saved.dev === occupied.dev && saved.ino === occupied.ino;
+      });
+      if (owner) return no('shared-folder', owner.name);
+    }
+    return no('taken', shown(path.join(root, short)));
+  }
   // git would fill the disk up and then fail, and every program of the Mac needs some of it.
   if (await full()) return no('space');
 
