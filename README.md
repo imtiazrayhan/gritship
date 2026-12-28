@@ -174,7 +174,7 @@ Helm leads the team. Projects with a GitHub repository can also turn on Sentinel
 | --- | --- |
 | Helm | Helps you choose and plan features, decides which agent works next, and gives Forge code tasks and Beacon content tasks |
 | Radar | Reads the product and the known security faults of its packages and, when enabled, its failed runs and Dependabot alerts on GitHub and the speed of its live page, and turns them into tasks |
-| Forge | Builds a code task, checks it, releases it, and tests the live site |
+| Forge | Edits code and tests for a task. GritShip runs the configured checks and follows the project’s review and release settings. |
 | Beacon | Finds search improvements for pages that already exist, proposes pages that the product lacks, and writes or edits content for content tasks |
 | Sentinel | Reviews open GitHub pull requests, sends findings back to Forge or Beacon and merges eligible changes under the project’s rules |
 | Signal | Finds relevant publishers and partners and writes drafts within a low daily limit. With Pulse, it can suggest a growing page to an editor. You can select a sender for automatic outreach. Signal checks the proposed article for backlinks at draft time and on runs 7 and 28 days after sending |
