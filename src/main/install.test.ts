@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -78,6 +79,44 @@ describe('installing an update', () => {
     await files.clean();
     expect(fs.existsSync(dir)).toBe(false);
   });
+
+  it.skipIf(process.platform !== 'darwin')(
+    'clears the previous app archive in Electron so a second update can start',
+    async () => {
+      // Plain Node treats app.asar as a file even when Electron would open it as a directory.
+      const home = folder();
+      const electron: string = createRequire(import.meta.url)('electron');
+      const archive = path.resolve(path.dirname(electron), '../Resources/default_app.asar');
+      const dir = path.join(home, 'GritShip Update');
+      const resources = path.join(dir, 'GritShip.app/Contents/Resources');
+      fs.mkdirSync(resources, { recursive: true });
+      fs.copyFileSync(archive, path.join(resources, 'app.asar'));
+      const { build } = await import('vite');
+      await build({
+        configFile: false,
+        logLevel: 'silent',
+        build: {
+          ssr: 'src/main/install.ts',
+          outDir: path.join(home, 'code'),
+          rolldownOptions: { output: { format: 'cjs', entryFileNames: 'install.cjs' } },
+        },
+      });
+      const script = path.join(home, 'check.cjs');
+      fs.writeFileSync(
+        script,
+        `const { app } = require('electron');
+         const { installer } = require('./code/install.cjs');
+         const files = installer(__dirname, __dirname, () => {});
+         files.clean().then(() => app.exit(0), err => { console.error(err); app.exit(1); });`,
+      );
+      execFileSync(electron, [script], {
+        env: { HOME: home, CFFIXED_USER_HOME: home, PATH: '/usr/bin:/bin' },
+        timeout: 15_000,
+      });
+      expect(fs.existsSync(dir)).toBe(false);
+    },
+    30_000,
+  );
 
   it.skipIf(process.platform !== 'darwin' || process.arch !== 'arm64')(
     'exchanges two complete app bundles on a Mac and swaps back if restart fails',

@@ -4,6 +4,10 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Fixed
+
+- After an in-app update, GritShip now clears the previous app's archive so the next update can download. Older versions could report a connection or verification error during cleanup.
+
 ## 0.14.0 - 2026-12-28
 
 ### Added

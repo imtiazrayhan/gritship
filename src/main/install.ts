@@ -71,7 +71,9 @@ export function installer(bundle: string, data: string, restart: () => void) {
   const staged = path.join(folder, 'GritShip.app');
   const original = fs.statSync(bundle, { bigint: true });
   const clean = async () => {
-    await fs.promises.rm(folder, { recursive: true, force: true });
+    // Electron's regular fs opens the old app.asar as a directory and leaves the archive behind.
+    const disk = (process.getBuiltinModule('original-fs') as typeof fs | undefined) ?? fs;
+    await disk.promises.rm(folder, { recursive: true, force: true });
   };
   return {
     clean,

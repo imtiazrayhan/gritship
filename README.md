@@ -43,6 +43,8 @@ Open **GritShip → Check for Updates…** or use the ship in the menu bar. The 
 
 Choose **Update when idle** to hold new jobs until all projects finish their current work, including pushes and release checks. GritShip then restarts with each project's autopilot settings intact. When nothing is running, choose **Update now**. **Remind me later** lets work continue and cancels a queued restart.
 
+**Did one update work, then the next check fail?** Versions through 0.14.0 can leave part of the previous app in the update folder. If the check keeps failing, [update manually](https://www.gritship.com/docs/download#manual-update). Replacing the app keeps your projects and settings.
+
 If you run from source, update your checkout.
 
 ## Use Codex with a repository
