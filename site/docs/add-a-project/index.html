@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Add a project</h1>
-      <p class="lede">Add a GitHub repository or website and GritShip starts <a href="#starts">all available built-in agents</a> on your AI plan. With a repository, the first run can <a href="#ask">change files and open pull requests</a>. If you also give a live URL that passes verification, eligible changes can reach the main branch automatically.</p>
+      <p class="lede">Add a GitHub repository or website and GritShip starts <a href="#starts">all available built-in agents</a> on your AI plan. With a repository, the first run can <a href="#ask">change files and open pull requests</a>. With the default Standard autopilot, a live URL that passes verification allows eligible changes to reach the main branch automatically. Other <a href="#website">automation choices</a> can release without a URL.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#links">Links that work</a>
@@ -135,7 +135,8 @@
         <p class="label">Good to know</p>
         <p>Only Claude Code can read a website. agy cannot read the web when it runs by itself. A website also has no code to change, so Forge is never suggested for it and does not start.</p>
       </div>
-      <p>For a repository, “Live website URL” is optional. Supplying a valid address starts <a href="/docs/services#speed">page speed checks</a>. If the public page also answers successfully, GritShip enables <a href="/docs/tasks#release">Auto-deploy to main</a> before the first round. Leave this field blank to stop at pull requests. If verification fails, the project is still added and auto-deploy stays off. You can try again on the Forge screen.</p>
+      <p>For a repository, “Live website URL” is optional. Supplying a valid address starts <a href="/docs/services#speed">page speed checks</a>. With the default “Standard autopilot”, if the public page also answers successfully, GritShip enables <a href="/docs/tasks#release">Auto-deploy to main</a> before the first round. Leave the URL blank in Standard autopilot and GritShip stops at pull requests. If verification fails, the project is still added and auto-deploy stays off. You can try again on the Forge screen.</p>
+      <p>With “Fully autonomous”, eligible changes can reach main even when the URL is blank. The same applies under “Choose by area” when “Release updates to main” is checked. Without a URL, releases have no live check or automatic rollback. To keep releases under your control, leave the URL blank with Standard autopilot, or choose “Choose by area” and leave “Release updates to main” unchecked; then you review and merge pull requests yourself.</p>
 
       <h2 id="starts">What starts by itself</h2>
       <p>After you choose “Add project” in the form, GritShip goes on without another press. It does so too when you leave the screen or close the window.</p>
@@ -168,7 +169,7 @@
       <h3>What reaches GitHub, and what does not start</h3>
       <ul>
         <li><strong>Forge or Beacon can open a pull request before you read the change.</strong> When no check of the project failed because of the change, the second reading left nothing to correct and <a href="/docs/tasks#first">nothing in the change waits for your look</a>, GritShip commits the change in your name, <a href="/docs/tasks#push">pushes its branch to GitHub</a> and makes <a href="/docs/tasks#pull">the pull request</a>. The push can start what your repo runs for a branch, such as GitHub Actions. Any other change waits for you.</li>
-        <li><strong>Auto-deploy can push to the main branch.</strong> Only eligible changes that pass <a href="/docs/tasks#release">every release check</a> can go live. GritShip checks the live page again before release, watches it afterward and can undo a failed release.</li>
+        <li><strong>Auto-deploy can push to the main branch.</strong> Only eligible changes that pass <a href="/docs/tasks#release">every release check</a> can go live. With a live URL, GritShip checks the live page again before release, watches it afterward and can undo a failed release. <a href="#website">Some automation choices</a> can release without a URL, live check or automatic rollback.</li>
         <li><strong>No email is sent.</strong> Signal writes drafts, and you send each one yourself.</li>
         <li><strong>Radar reads GitHub and measures the live page.</strong> GitHub checks start on for repositories. Page speed starts on for websites and repositories with a live URL. You can change <a href="/docs/services">these switches</a> in Settings. Gmail needs a separate connection and permission.</li>
       </ul>
