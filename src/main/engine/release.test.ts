@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { saveAutonomy } from './autonomy';
 import { stopScope, withScope } from './exec';
 import { only } from './outer';
 import {
@@ -284,6 +285,37 @@ describe('the test of the owner', () => {
   const url = 'https://thing.example/';
   const on = (at: ReturnType<typeof projects>) =>
     turn('thing', true, url, { root: at.root, look: page().look });
+
+  it('keeps auto-deploy on for Standard when custom automation disables releases', async () => {
+    const at = projects();
+    const folder = path.dirname(at.file);
+    const workflow = 'open /\nexpect #ready';
+    await on(at);
+    saveAutonomy(folder, { mode: 'custom', automatic: [] });
+
+    expect(choose('thing', '', at.root, workflow)).toEqual({
+      ok: true,
+      release: { on: false, url, workflow },
+    });
+    saveAutonomy(folder, 'standard');
+    expect(known('thing', at.root)).toEqual({ on: true, url, workflow });
+  });
+
+  it('keeps auto-deploy off for Standard when custom automation grants releases', async () => {
+    const at = projects();
+    const folder = path.dirname(at.file);
+    const workflow = 'open /\nexpect #ready';
+    await on(at);
+    await turn('thing', false, url, { root: at.root });
+    saveAutonomy(folder, { mode: 'custom', automatic: ['releases'] });
+
+    expect(choose('thing', 'test:live', at.root, workflow)).toEqual({
+      ok: true,
+      release: { on: true, url, script: 'test:live', workflow },
+    });
+    saveAutonomy(folder, 'standard');
+    expect(known('thing', at.root)).toEqual({ on: false, url, script: 'test:live', workflow });
+  });
 
   it('keeps a workflow through a script or URL change and refuses bad instructions', async () => {
     const at = projects();
