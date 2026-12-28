@@ -54,9 +54,46 @@ describe('the app for download', () => {
     expect(valuesOf('arch')).toEqual(['arm64']);
   });
 
-  it('is signed with no identity, also on a Mac that has one', () => {
+  it('uses ad hoc signing for local builds, also on a Mac that has an identity', () => {
     expect(valuesOf('identity')).toEqual(["'-'"]);
+    expect(valuesOf('hardenedRuntime')).toEqual(['false']);
     expect(valuesOf('notarize')).toEqual(['false']);
+  });
+
+  it('requires the selected Developer ID team and hardened runtime for a release', () => {
+    expect(scripts['dist:release']).toBe(
+      'electron-builder --mac --publish never --config build/release.mjs',
+    );
+    const load = (team: string) =>
+      spawnSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          "import config from './build/release.mjs'; console.log(JSON.stringify(config))",
+        ],
+        { cwd: root, env: { APPLE_TEAM_ID: team }, encoding: 'utf8' },
+      );
+    for (const team of ['', '-', 'A123456789 extra']) expect(load(team).status).toBe(1);
+    const signed = load('A123456789');
+    expect(signed.status, signed.stderr).toBe(0);
+    expect(JSON.parse(signed.stdout)).toMatchObject({
+      extends: './electron-builder.yml',
+      forceCodeSigning: true,
+      mac: {
+        type: 'distribution',
+        identity: '(A123456789)',
+        hardenedRuntime: true,
+        entitlements: 'build/release.plist',
+        entitlementsInherit: 'build/release.plist',
+      },
+      dmg: { sign: true },
+    });
+    const rights = read('build/release.plist');
+    expect(rights.match(/<key>.*?<\/key>/g)).toEqual([
+      '<key>com.apple.security.cs.allow-jit</key>',
+    ]);
+    expect(rights).toMatch(/allow-jit<\/key>\s*<true\s*\/>/);
   });
 
   it('does not run as a plain Node.js, and takes no inspector of Node.js', () => {
@@ -218,6 +255,56 @@ describe('the release on GitHub', () => {
     expect(check).toContain('codesign --verify --deep --strict');
     expect(release).not.toMatch(/continue-on-error|\|\| *true/);
     expect(fs.existsSync(root + 'test/smoke.mts')).toBe(true);
+  });
+
+  it('keeps Apple credentials out of the build, smoke test and update signing job', () => {
+    const steps = release.split(/\n {6}- /);
+    const at = (words: string) => steps.findIndex((step) => step.includes(words));
+    expect(release).toContain('environment: mac-release');
+    expect(at('npm run build')).toBeGreaterThan(at('npm test'));
+    expect(at('npm run dist:release')).toBeGreaterThan(at('npm run build'));
+    for (const secret of [
+      'CSC_LINK',
+      'CSC_KEY_PASSWORD',
+      'APPLE_ID',
+      'APPLE_APP_SPECIFIC_PASSWORD',
+    ]) {
+      const uses = steps.filter((step) => step.includes('secrets.' + secret));
+      expect(uses).toHaveLength(1);
+      expect(uses[0]).toContain(
+        secret.startsWith('CSC_') ? 'npm run dist:release' : 'notarytool submit',
+      );
+    }
+    expect(release.split('\n  release:\n')[1]).not.toMatch(/APPLE_|CSC_|mac-release/);
+  });
+
+  it('requires the signed disk image to pass notarization and Gatekeeper before upload', () => {
+    const order = [
+      'npm run dist:release',
+      'codesign --verify',
+      'xcrun notarytool submit dist/*.dmg',
+      '--wait',
+      'Accepted',
+      'xcrun stapler staple dist/*.dmg',
+      'xcrun stapler validate dist/*.dmg',
+      'spctl --assess --type open',
+      'hdiutil attach',
+      'codesign --verify --deep --strict',
+      'GritShipSwap',
+      'spctl --assess --type execute',
+      'node test/smoke.mts',
+      'upload-artifact',
+      'Sign the disk image for in-app updates',
+    ];
+    let previous = -1;
+    for (const action of order) {
+      const next = release.indexOf(action);
+      expect(next, action).toBeGreaterThan(previous);
+      previous = next;
+    }
+    expect(release).toContain('certificate leaf[subject.OU]');
+    expect(release).toContain('1.2.840.113635.100.6.1.13');
+    expect(release).not.toContain('has no Apple Developer ID');
   });
 
   it('runs no package where it can write to the repo', () => {

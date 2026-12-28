@@ -1,7 +1,7 @@
 {
   "name": "gritship",
   "productName": "GritShip",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "AI agents that look after your project and keep shipping it, on your own Mac.",
   "private": true,
   "license": "GPL-3.0-only",
@@ -20,6 +20,7 @@
     "start": "electron-vite preview",
     "build": "npm run typecheck && electron-vite build",
     "dist": "npm run build && electron-builder --mac --publish never",
+    "dist:release": "electron-builder --mac --publish never --config build/release.mjs",
     "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/node.tsbuildinfo -p tsconfig.node.json && tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/web.tsbuildinfo -p tsconfig.web.json",
     "lint": "eslint . --cache --cache-strategy content --cache-location node_modules/.cache/eslint/ && prettier --check . --cache",
     "format": "prettier --write .",

@@ -14,7 +14,8 @@ jobs:
     name: Check the code and make the app
     # A .dmg can be made only on a Mac.
     runs-on: macos-latest
-    timeout-minutes: 30
+    environment: mac-release
+    timeout-minutes: 75
     steps:
       # Actions are pinned to a commit, so a moved tag cannot change what runs here.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,17 +38,47 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
-      # Runs the type check and the production build, then makes the .dmg.
-      - run: npm run dist
+      - run: npm run build
+      - name: Sign the app and disk image with Developer ID
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          : "${CSC_LINK:?Missing Developer ID certificate}" "${CSC_KEY_PASSWORD:?Missing certificate password}"
+          npm run dist:release
+          codesign --verify --strict dist/*.dmg
+      # Apple issues tickets for the disk image and the app inside it in one submission.
+      - name: Notarize the disk image and attach Apple's ticket
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          : "${APPLE_ID:?Missing Apple account}" "${APPLE_APP_SPECIFIC_PASSWORD:?Missing notarization password}"
+          result="$RUNNER_TEMP/notary.json"
+          xcrun notarytool submit dist/*.dmg --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_SPECIFIC_PASSWORD" --wait --timeout 45m --output-format json > "$result"
+          cat "$result"
+          test "$(plutil -extract status raw "$result")" = Accepted
+          xcrun stapler staple dist/*.dmg
+          xcrun stapler validate dist/*.dmg
       # The tests run the source code. This looks at what people download: the app in the .dmg.
       # When a step here fails, nothing is uploaded and no release is made.
       - name: Check the signature of the app, and start it
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          requirement="anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\""
+          codesign --verify --strict -R="$requirement" dist/*.dmg
+          spctl --assess --type open --context context:primary-signature --verbose=4 dist/*.dmg
           volume="$RUNNER_TEMP/gritship"
           hdiutil attach dist/*.dmg -readonly -nobrowse -mountpoint "$volume"
-          codesign --verify --deep --strict --verbose=2 "$volume/GritShip.app"
+          trap 'hdiutil detach "$volume" -force' EXIT
+          codesign --verify --deep --strict --verbose=2 -R="$requirement" "$volume/GritShip.app"
+          codesign --verify --strict -R="$requirement" "$volume/GritShip.app/Contents/MacOS/GritShipSwap"
+          spctl --assess --type execute --verbose=4 "$volume/GritShip.app"
           node test/smoke.mts "$volume/GritShip.app"
-          hdiutil detach "$volume" -force
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app
@@ -94,6 +125,6 @@ jobs:
             --title "GritShip $GITHUB_REF_NAME" \
             --notes "Download the **.dmg** under Assets for an Apple silicon Mac running macOS 13 or newer. GritShip is free and open source under GPLv3. The app uses your own AI plan.
 
-          GritShip has no Apple Developer ID and the app is not notarized. [Read the installation guide](https://www.gritship.com/docs/download) before opening it.
+          This download is signed with Developer ID and notarized by Apple. Drag GritShip to Applications, then open it from there. [Installation guide](https://www.gritship.com/docs/download)
 
           [Source for this release](https://github.com/$GH_REPO/tree/$GITHUB_REF_NAME) · [Changes](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/CHANGELOG.md) · [Contribute](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/CONTRIBUTING.md)"

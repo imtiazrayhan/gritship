@@ -1,6 +1,6 @@
 // "Start GritShip when I log in". The switch is one file, a launch agent: macOS reads it at login
 // and starts what it names. GritShip writes the file and removes it, and asks macOS for nothing.
-// The app has no Apple Developer ID, and a launch agent works without one.
+// A launch agent also works for local builds without a Developer ID.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';

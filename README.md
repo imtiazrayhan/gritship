@@ -32,7 +32,7 @@ The name: grit is staying power, and to ship is to release.
 You need a Mac with Apple silicon and macOS 13 or newer, Git, and an AI tool installed and signed in. GritShip supports Claude Code, OpenAI’s Codex CLI and Google’s Antigravity CLI.
 
 1. [Open the latest release](https://github.com/imtiazrayhan/gritship/releases/latest) and download the `.dmg` under **Assets**. No invitation is needed.
-2. Open the file and drag GritShip to Applications. The app has no Apple Developer ID and is not notarized. Read [the first launch instructions](https://www.gritship.com/docs/download#open) before opening it.
+2. Open the disk image, drag GritShip to Applications and open it from there. GitHub releases from 0.11.1 onward are signed with Developer ID and notarized by Apple. For older downloads or a macOS warning, see [first launch](https://www.gritship.com/docs/download#open).
 3. Start with a project you can experiment on. Adding a repository lets agents push changes and open pull requests. To review every release, choose **Choose by area** and leave **Release updates to main** unchecked.
 
 ### Update GritShip
@@ -79,9 +79,18 @@ npm ci
 npm run dev
 ```
 
-To make a Mac installer, quit the development app and run `npm run dist`. The Mac needs the Xcode Command Line Tools to build the helper that exchanges the two app bundles. The `.dmg` appears in `dist/`.
+To make a Mac installer, quit the development app and run `npm run dist`. The Mac needs the Xcode Command Line Tools to build the helper that exchanges the two app bundles. The `.dmg` appears in `dist/`. Local builds use an ad hoc signature and never go to Apple.
 
-The release workflow signs the disk image name and SHA-256 digest with the Ed25519 key in the `GRITSHIP_UPDATE_SIGNING_KEY` Actions secret. It publishes the signature alongside the image as `.dmg.sig`. The matching public key is in `src/main/download.ts`. Existing installations need a signature they can verify before they can accept a new public key.
+### Signing a GitHub release
+
+The release workflow runs `npm run build` before `npm run dist:release`. It signs the app, helpers and disk image with Developer ID, submits the disk image to Apple for notarization and attaches the ticket. It checks the signatures, Gatekeeper and the first launch before publishing.
+
+For maintainers, restrict the `mac-release` GitHub environment to version tags (`v*`). Store these as environment secrets and keep private keys out of the repository.
+
+- `CSC_LINK` holds the Base64-encoded, password-protected Developer ID Application `.p12` with its private key. `CSC_KEY_PASSWORD` holds its export password.
+- `APPLE_TEAM_ID` selects the signing team. `APPLE_ID` and `APPLE_APP_SPECIFIC_PASSWORD` authenticate [Apple notarization](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow). Generate a dedicated app-specific password for this use.
+
+After stapling, a separate job signs the final disk image name and SHA-256 digest with the Ed25519 key in the `GRITSHIP_UPDATE_SIGNING_KEY` Actions secret. It publishes the signature alongside the image as `.dmg.sig`. The matching public key is in `src/main/download.ts`. Existing installations need a signature they can verify before they can accept a new public key.
 
 ## How it starts
 

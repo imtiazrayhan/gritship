@@ -4,7 +4,7 @@
 appId: com.gritship.app
 copyright: Copyright © 2026 GritShip
 
-# The release workflow signs and publishes the disk image. Only the app checks for updates.
+# Only the release workflow publishes the disk image. Only the app checks for updates.
 publish: null
 afterPack: ./build/afterPack.mjs
 
@@ -56,11 +56,11 @@ mac:
     # Only what was started on a Mac is shipped. An Intel Mac runs GritShip from its source code.
     - target: dmg
       arch: arm64
-  # A dash signs the app with no identity: the project has no Apple Developer ID. A Mac with Apple
-  # silicon starts no app without a signature.
+  # Local builds need an ad hoc signature on Apple silicon. Keep them independent of any
+  # developer certificate on this Mac. build/release.mjs overrides these for GitHub releases.
   identity: '-'
-  # Apple asks for the hardened runtime only in an app that it notarizes. This one starts without.
   hardenedRuntime: false
+  # Apple checks the final disk image, including its contents, in the release workflow.
   notarize: false
 
 # Switches in Electron itself, set before the app is signed. Without the first four, any program on
