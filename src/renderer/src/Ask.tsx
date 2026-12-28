@@ -15,17 +15,18 @@ export function Ask({
   /** The number of the chat that is open, or null. */
   chat: number | null;
   /** The agent that a new chat is with. */
-  agent: Who;
+  agent?: Who;
 }) {
   const { name } = desk.project;
   const { chats, agents } = state.facts;
   const chat = chats?.chats.find((one) => one.id === open);
-  const all: { who: Who; name: string }[] = [
+  const team = { who: 'team' as const, name: nameOf('team') };
+  const all: { who: Who | 'team'; name: string }[] = [
+    team,
     ...FIVE.map((who) => ({ who, name: nameOf(who) })),
     ...(agents?.agents ?? []).map(({ id, name: called }) => ({ who: id, name: called })),
   ];
-  // An agent that is gone gets no new chat. Helm is always there.
-  const chosen = all.find((one) => one.who === agent) ?? { who: 'helm' as const, name: 'Helm' };
+  const chosen = all.find((one) => one.who === agent) ?? team;
 
   return (
     <section className="ask" aria-label="Chat">
@@ -65,7 +66,7 @@ export function Ask({
             items={all.map((one) => ({
               key: one.who,
               text: one.name,
-              href: to(name, { on: 'overview', agent: one.who }),
+              href: to(name, { on: 'overview', agent: one.who === 'team' ? undefined : one.who }),
               on: one.who === chosen.who,
               dot: one.who,
             }))}

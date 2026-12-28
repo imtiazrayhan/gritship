@@ -1,16 +1,16 @@
 // What the screens of the chats share: a conversation, and the field for the next message. How
 // they look is in chat.css.
 import { useRef, type ReactNode } from 'react';
-import type { Chat, Destination, Led } from '../../shared/chat';
+import type { Chat, Destination, Led, Partner } from '../../shared/chat';
 import { latestProposal } from '../../shared/feature';
 import './chat.css';
 import { added, asked, came, drafted, saidAt, unanswered, UNREADABLE } from './chatting';
 import type { Screen } from './desk';
 import { FeatureCard } from './Feature';
 import { Icon } from './Icon';
-import { Badge, By, nameOf, Rows, Two } from './Parts';
+import { Badge, By, Dot, nameOf, Rows, Two } from './Parts';
 import { paragraphs } from './planning';
-import { to, whoIs } from './route';
+import { FIVE, to, whoIs } from './route';
 import { spot, useTyped, without } from './typed';
 
 type Open = Pick<Screen, 'desk' | 'state'>;
@@ -23,7 +23,7 @@ function Came({
   led,
   at,
   beside,
-}: Open & { chat: Chat; led: Led; at: string; beside: boolean }) {
+}: Open & { chat: { id: number; who: Partner }; led: Led; at: string; beside: boolean }) {
   const { project, acts } = desk;
   const { board, signal, forge, beacon } = state.facts;
   const name = nameOf(chat.who);
@@ -117,44 +117,48 @@ export function Talk({
   chat,
   beside = false,
 }: Open & { chat: Chat; beside?: boolean }) {
-  const name = nameOf(chat.who);
   const latest = latestProposal(chat);
   return (
     <ol className="talk">
-      {chat.messages.map((message) => (
-        <li key={`${message.by} ${message.at}`}>
-          <By who={message.by === 'you' ? 'you' : chat.who} />
-          <span className="hint">{saidAt(message.at)}</span>
-          {message.by === 'agent' && message.failed ? (
-            <p className="problem">{unanswered(name, message.failed)}</p>
-          ) : (
-            paragraphs(message.text).map((part, n) => <p key={n}>{part}</p>)
-          )}
-          {message.by === 'agent' && message.led && (
-            <Came
-              desk={desk}
-              state={state}
-              chat={chat}
-              led={message.led}
-              at={message.at}
-              beside={beside}
-            />
-          )}
-          {chat.who === 'helm' && message.by === 'agent' && message.proposal && (
-            <FeatureCard
-              desk={desk}
-              state={state}
-              chat={chat}
-              proposal={message.proposal}
-              latest={message.proposal === latest}
-            />
-          )}
-        </li>
-      ))}
+      {chat.messages.map((message, index) => {
+        const who = message.by === 'you' ? 'you' : (message.who ?? chat.who);
+        return (
+          <li key={`${index} ${message.at}`}>
+            <By who={who} />
+            <span className="hint">{saidAt(message.at)}</span>
+            {message.by === 'agent' && message.failed ? (
+              <p className="problem">{unanswered(nameOf(who), message.failed)}</p>
+            ) : (
+              paragraphs(message.text).map((part, n) => <p key={n}>{part}</p>)
+            )}
+            {message.by === 'agent' && message.led && who !== 'team' && who !== 'you' && (
+              <Came
+                desk={desk}
+                state={state}
+                chat={{ id: chat.id, who }}
+                led={message.led}
+                at={message.at}
+                beside={beside}
+              />
+            )}
+            {who === 'helm' && message.by === 'agent' && message.proposal && (
+              <FeatureCard
+                desk={desk}
+                state={state}
+                chat={chat}
+                proposal={message.proposal}
+                latest={message.proposal === latest}
+              />
+            )}
+          </li>
+        );
+      })}
       {chat.answering && (
-        <li>
-          <By who={chat.who} />
-          <p className="hint">Answers…</p>
+        <li role="status">
+          <By who={chat.speaking ?? chat.who} />
+          <p className="hint">
+            {chat.who === 'team' && !chat.speaking ? 'Finding the right agent…' : 'Answers…'}
+          </p>
         </li>
       )}
     </ol>
@@ -180,21 +184,47 @@ export function Write({
   sent?: (chat: number) => void;
   children?: ReactNode;
 }) {
-  const { chats } = state.facts;
+  const { chats, agents } = state.facts;
   const at = 'chat' in goes ? goes.chat : null;
   // A new chat has one form, whichever agent is chosen for it.
   const [words, setWords] = useTyped(spot(desk.project.name, 'chat', at ?? 'new'), '');
   const chat = chats?.chats.find((one) => one.id === at);
   const [plan, setPlan] = useTyped(spot(desk.project.name, 'planning', at ?? 'new'), false);
-  const helm = ('who' in goes ? goes.who : chat?.who) === 'helm';
-  const planning = helm && (plan || chat?.planning);
+  const who = 'who' in goes ? goes.who : chat?.who;
+  const team = who === 'team';
+  const canPlan = team || who === 'helm';
+  const planning = canPlan && (plan || chat?.planning);
   const input = useRef<HTMLTextAreaElement>(null);
   const full =
-    chat !== undefined && chats !== null && chat.messages.length >= chats.limits.messages;
+    chat !== undefined && chats !== null && chat.messages.length + 2 > chats.limits.messages;
   // A message that is on its way, or one that the agent still answers.
   const busy = ('chat' in state.doing && state.doing.chat === at) || chat?.answering === true;
   const off = !chats?.readable || busy || full || !words.trim();
   const said = state.said.chat?.at === at ? state.said.chat.text : null;
+  const partial = team && !busy ? /(?:^|[\s(,])@([^@\n]*)$/u.exec(words)?.[1] : undefined;
+  const matches =
+    partial === undefined
+      ? []
+      : [...FIVE.map((id) => ({ id, name: nameOf(id) })), ...(agents?.agents ?? [])].filter((one) =>
+          one.name.toLowerCase().startsWith(partial.toLowerCase()),
+        );
+  const mentions = partial !== undefined && matches.length > 0 && (
+    <div className="mentions" role="group" aria-label="Mention an agent">
+      {matches.map((one) => (
+        <button
+          key={one.id}
+          type="button"
+          onClick={() => {
+            setWords(words.slice(0, words.length - partial.length) + one.name + ' ');
+            input.current?.focus();
+          }}
+        >
+          <Dot who={one.id} />
+          {one.name}
+        </button>
+      ))}
+    </div>
+  );
 
   const send = async () => {
     if (off) return;
@@ -215,7 +245,9 @@ export function Write({
       placeholder={
         planning
           ? 'Compare feature ideas, choose an option or ask for a proposal'
-          : `Ask ${name}, or tell it what to do`
+          : team
+            ? 'Ask your team or @mention an agent'
+            : `Ask ${name}, or tell it what to do`
       }
       maxLength={chats?.limits.message}
       value={words}
@@ -228,7 +260,7 @@ export function Write({
       }}
     />
   );
-  const mode = helm && !chat?.planning && (
+  const mode = canPlan && !chat?.planning && (
     <button
       type="button"
       className="button plan-feature"
@@ -251,12 +283,17 @@ export function Write({
     <>
       {planning && (
         <p className="note hint">
-          Feature planning · Only approval adds tasks. Start a new chat for direct commands.
+          Feature planning with Helm · Only approval adds tasks. Start a new chat for direct
+          commands.
         </p>
       )}
       {chats?.readable === false && <p className="note problem">{UNREADABLE}</p>}
       {full && (
-        <p className="note">{`This chat has ${chats?.limits.messages} messages, and it takes no more. Start a new chat.`}</p>
+        <p className="note">
+          {chat.messages.length < chats.limits.messages
+            ? 'This chat has no room for another reply. Start a new chat.'
+            : `This chat has ${chats.limits.messages} messages, and it takes no more. Start a new chat.`}
+        </p>
       )}
       {said && (
         <p className="note problem" role="alert">
@@ -278,13 +315,18 @@ export function Write({
       {children ? (
         <>
           {field}
+          {mentions}
           <div>
             {children}
             {mode}
             {button}
           </div>
-          {at === null && helm && !planning && !words && !busy && chats?.readable && (
-            <div className="suggestions" role="group" aria-label="Questions for Helm">
+          {at === null && canPlan && !planning && !words && !busy && chats?.readable && (
+            <div
+              className="suggestions"
+              role="group"
+              aria-label={team ? 'Questions for the team' : 'Questions for Helm'}
+            >
               {['What needs my review?', 'What’s in progress?'].map((question) => (
                 <button
                   type="button"
@@ -306,6 +348,7 @@ export function Write({
         <>
           <div className="bar">
             {field}
+            {mentions}
             {mode}
             {button}
           </div>

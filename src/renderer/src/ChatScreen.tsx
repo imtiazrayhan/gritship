@@ -6,7 +6,7 @@ import type { Screen } from './desk';
 import { Columns, Head, nameOf, Panel } from './Parts';
 import { to, whoIs } from './route';
 
-/** One chat with one agent, and beside it what that agent was told for all its runs. */
+/** One chat and the directions that apply to its participants. */
 export function ChatScreen({ desk, state, id }: Screen & { id: number }) {
   const { name } = desk.project;
   const { chats } = state.facts;
@@ -27,13 +27,28 @@ export function ChatScreen({ desk, state, id }: Screen & { id: number }) {
   if (!chat) return <Head title={`Chat ${id}`} back={back} />;
 
   const called = nameOf(chat.who);
-  const who = whoIs(chat.who);
-  const told = chats?.directions?.filter((one) => one.who === who || one.who === 'all') ?? [];
+  const who = chat.who === 'team' ? 'team' : whoIs(chat.who);
+  const speakers = new Map(
+    chat.messages.flatMap((message) =>
+      message.by === 'agent' && message.who
+        ? [[whoIs(message.who), nameOf(message.who)] as const]
+        : [],
+    ),
+  );
+  const told =
+    chats?.directions?.filter(
+      (one) => one.who === 'all' || (who === 'team' ? speakers.has(one.who) : one.who === who),
+    ) ?? [];
   const began = chat.messages[0]?.at;
 
   return (
     <>
-      <Head title={`Chat with ${called}`} dot={who} back={back} sub={began && started(began)} />
+      <Head
+        title={who === 'team' ? called : `Chat with ${called}`}
+        dot={who}
+        back={back}
+        sub={began && started(began)}
+      />
       <Columns
         ratio={[2, 1]}
         wide={
@@ -42,7 +57,7 @@ export function ChatScreen({ desk, state, id }: Screen & { id: number }) {
           </Panel>
         }
         side={
-          <Panel title={`Directions for ${called}`}>
+          <Panel title={who === 'team' ? 'Directions for this team' : `Directions for ${called}`}>
             {told.length ? (
               <ul className="kept">
                 {told.map((one) => (
@@ -51,6 +66,7 @@ export function ChatScreen({ desk, state, id }: Screen & { id: number }) {
                       <p>{one.text}</p>
                       <p className="hint">
                         {one.who === 'all' && 'For all agents, '}
+                        {who === 'team' && one.who !== 'all' && `For ${speakers.get(one.who)}, `}
                         {saidAt(one.at)}
                       </p>
                     </div>
@@ -69,7 +85,9 @@ export function ChatScreen({ desk, state, id }: Screen & { id: number }) {
               <p className="body note">
                 {chats?.directions === null
                   ? 'The file directions.json in the folder of this project cannot be read, so the agents work without your directions. Correct the file or move it away.'
-                  : `None. Tell ${called} in a chat how to work from now on, and it is kept here.`}
+                  : who === 'team'
+                    ? 'Mention an agent and tell it how to work from now on, or give a direction to all agents.'
+                    : `None. Tell ${called} in a chat how to work from now on, and it is kept here.`}
               </p>
             )}
           </Panel>

@@ -12,7 +12,7 @@ export type Partner = 'helm' | 'radar' | 'forge' | 'beacon' | 'signal' | Author;
 /** An agent as a request names it: one of the owner's own by its number. */
 export type Named = Exclude<Partner, Author> | number;
 
-export type Destination = ({ chat: number } | { who: Named }) & { planning?: true };
+export type Destination = ({ chat: number } | { who: Named | 'team' }) & { planning?: true };
 
 /**
  * Why something that a message asked for was not done. When Forge did not begin, the reason is
@@ -98,6 +98,8 @@ export type Message =
   | { by: 'you'; at: string; text: string }
   | {
       by: 'agent';
+      /** Team replies keep their speaker. Direct replies use the chat's agent. */
+      who?: Partner;
       at: string;
       /** The answer. Empty when there is none. */
       text: string;
@@ -110,17 +112,19 @@ export type Message =
       failed?: { why: Unanswered; detail: string | null };
     };
 
-/** One chat of the owner with one agent. */
+/** A direct chat or one shared conversation with the project team. */
 export interface Chat {
-  /** A Helm conversation where messages can only discuss and draft features. */
+  /** A conversation where messages can only discuss and draft features. */
   planning?: true;
   /** Counted up within the project, from 1. */
   id: number;
-  who: Partner;
+  who: Partner | 'team';
   /** The oldest first. The first one is of the owner. */
   messages: Message[];
-  /** True while the agent answers the last message. */
+  /** Stays true until every reply to the last message has finished. */
   answering: boolean;
+  /** The current speaker once Team Chat has selected the agents. */
+  speaking?: Partner;
 }
 
 /** The numbers that hold for the chats, so that the screen can say them. */

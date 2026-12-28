@@ -226,6 +226,26 @@ describe('what the user typed', () => {
     expect(drawn(chat('forge'))).toContain('>Who are you?</textarea>');
   });
 
+  it('completes mentions in Team Chat without sending until the owner submits', async () => {
+    const form = <Write {...screen('crew')} goes={{ who: 'team' }} name="Team Chat" />;
+    drawn(form);
+    type(part('textarea'), 'Review @fo');
+    expect(drawn(form)).toContain('aria-label="Mention an agent"');
+    part(
+      'button',
+      ({ children }) => Array.isArray(children) && children.includes('Forge'),
+    ).onClick?.({} as never);
+    expect(drawn(form)).toContain('>Review @Forge </textarea>');
+    expect(acts.tell).not.toHaveBeenCalled();
+    type(part('textarea'), 'Review @Forge and @Beacon');
+    drawn(form);
+    await send(part('form'));
+    expect(acts.tell).toHaveBeenCalledWith({ who: 'team' }, 'Review @Forge and @Beacon');
+    type(part('textarea'), 'developer@fo');
+    expect(drawn(form)).not.toContain('aria-label="Mention an agent"');
+    forget('crew');
+  });
+
   it('for a new task stays, with what was chosen for it, until the task was added', async () => {
     const form = <NewTaskScreen {...screen()} />;
     drawn(form);

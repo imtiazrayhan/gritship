@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chat · GritShip docs</title>
-<meta name="description" content="You can write to each agent of a project in GritShip. It answers from your code or your site, and a message can also start work: a run, a task, a comment or a direction for later.">
+<meta name="description" content="Ask your GritShip team a question. Helm chooses who answers, or you can mention agents by name. Learn how to plan features, give directions and start work.">
 <link rel="canonical" href="https://www.gritship.com/docs/chat">
 <meta property="og:url" content="https://www.gritship.com/docs/chat">
 <meta property="og:title" content="Chat · GritShip docs">
-<meta property="og:description" content="You can write to each agent of a project in GritShip. It answers from your code or your site, and a message can also start work: a run, a task, a comment or a direction for later.">
+<meta property="og:description" content="Ask your GritShip team a question. Helm chooses who answers, or you can mention agents by name. Learn how to plan features, give directions and start work.">
 <meta property="og:type" content="article">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Chat</h1>
-      <p class="lede">You can write to each agent of a project: to Helm, Radar, Forge, Beacon and Signal, and to each <a href="/docs/your-agents">agent of your own</a>. The agent answers from your code or your site, and from the list of tasks. A message can also start work: a run, a new task, a comment under a task, or a direction that the agent, or each agent of the project, keeps for all its later work.</p>
+      <p class="lede">Ask your question in Team Chat and Helm chooses who can help. Helm, Radar, Forge, Beacon, Signal and <a href="/docs/your-agents">your own agents</a> can answer in the same conversation. You can also pick one agent for a direct chat.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#write">Write a message</a>
@@ -93,16 +93,17 @@
       <p>The chat is at the top of the overview of a project. It is there once the project <a href="/docs/read-a-project">has been read</a>.</p>
 
       <h2 id="write">Write a message</h2>
-      <p>Choose the agent with the button under the field. It names Helm until you choose another one. Write your message, and press “Send” or the Enter key. Shift and Enter begin a new line.</p>
+      <p>Start in <strong>Team Chat</strong>. Write your message and press Enter or Send. Shift and Enter begin a new line. Try “Should we build a free speed checker to attract visitors?” Beacon can weigh search demand, Forge can estimate the work and Helm can suggest what to try first.</p>
       <ul>
-        <li><strong>The chat stays on the overview.</strong> Your message and the answer stand above the field, the newest next to it. You can go on in the same chat.</li>
-        <li><strong>A chat is with one agent.</strong> It keeps that agent. For another agent, or for another subject, press “New chat” under the field.</li>
-        <li><strong>You can leave the screen.</strong> The answer is written when it is there. Until then the chat says “Answers…”, and it takes no second message.</li>
-        <li><strong>An answer works on your AI plan.</strong> It is one <a href="/docs/what-a-job-can-touch">job</a> of an AI. Each model gets 5 minutes, and when the first one fails, the next one is asked.</li>
+        <li><strong>Let Helm choose.</strong> Usually one agent answers. Up to three can reply when a question calls for different expertise. Ask a follow-up in the same thread. Helm can choose a different agent as the topic changes.</li>
+        <li><strong>Pick who answers this time.</strong> Type <code>@</code> to see names. For example, “@Beacon @Forge how would we publish the results?” goes to those two agents in that order. Use the full name for an agent of your own. Only the first agent can act on your message.</li>
+        <li><strong>Keep a direct chat.</strong> Choose one agent from the Team Chat menu before sending the first message. That agent answers every message in the conversation. Press “New chat” to start over with the team.</li>
+        <li><strong>You can leave the screen.</strong> Each reply is saved as it arrives. Wait for all replies before sending the next message.</li>
+        <li><strong>Each reply uses your AI plan.</strong> Automatic selection adds one short <a href="/docs/what-a-job-can-touch">job</a> with no tools. It gets your message, excerpts of the last six messages and the names and assignment excerpts of your custom agents. If selection fails, Helm answers. Direct chats and recognized mentions skip that job.</li>
       </ul>
 
       <h2 id="features">Plan a feature with Helm</h2>
-      <p>In Overview, choose Helm and press “Plan a feature” before sending a message. Try “Should we add team invitations or advanced analytics first? What would change your recommendation?” Helm can compare the alternatives, check assumptions and suggest the smallest useful version.</p>
+      <p>Press “Plan a feature” in Team Chat or a direct chat with Helm. Try “Should we add team invitations or advanced analytics first? What would change your recommendation?” Helm can compare the alternatives, check assumptions and suggest the smallest useful version. During planning, messages without mentions go straight to Helm. You can still mention other agents in Team Chat for advice. Put Helm first to ask for a draft.</p>
       <ol>
         <li><strong>Choose an option.</strong> Say “Let’s go with invitations” or ask for a proposal. Helm draws on the conversation to describe the scope, reasoning, success criteria and up to five tasks.</li>
         <li><strong>Review the draft.</strong> Press “Review proposal” to check each task, its priority and how to tell when it’s done. Choose “Back to chat” to ask for changes. Only the latest draft can be approved.</li>
@@ -112,14 +113,14 @@
       <p>Open “Feature decisions” on Helm’s screen to see the reasoning, the original discussion and links to approved tasks. The <a href="/docs/tasks#strategy">30-day plan</a> considers these tasks alongside other work on the board.</p>
 
       <h2 id="answers">What the agent answers from</h2>
-      <p>The agent of a chat is an AI that GritShip starts for each message, with the name and the work of that agent. It gets your message and these things:</p>
+      <p>GritShip starts a separate AI job for each reply. Each agent gets your message and the context below.</p>
       <ul>
         <li><strong>The product.</strong> For a project with a repo, the AI can open the files of the repo, list them and search in them. GritShip fetches the newest state of the repo first. When that fails, the AI answers from the state that was fetched last. For a website, Claude Code can fetch pages of your site, and of no other site. It is told to fetch five at most.</li>
         <li><strong>What GritShip understood of the product</strong> in <a href="/docs/read-a-project">the reading</a>.</li>
         <li><strong>The list of tasks.</strong> One line for each open task, and for the 15 tasks that were closed last. The AI gets the whole of a task when one of your messages in the chat names its number, for 3 tasks at most.</li>
         <li><strong>Its own work.</strong> How its last run ended, or for Forge the task that it works on now. An agent of your own also gets its assignment.</li>
         <li><strong>Its <a href="#directions">directions</a>.</strong></li>
-        <li><strong>The chat so far.</strong> The 20 messages before your newest one.</li>
+        <li><strong>The chat so far.</strong> Up to 20 previous messages from this chat. Team Chat identifies who spoke and includes earlier replies to the same question.</li>
         <li><strong>For Helm.</strong> The 30-day plan, the current draft and the ten latest feature decisions. In a repository Helm also gets the saved product brief, unless the chat includes details of a task with outside input.</li>
       </ul>
       <p>The AI changes nothing. It has no tool that writes a file, runs a command or sends anything. It does no search on the web. The page <a href="/docs/what-a-job-can-touch">What a job can touch</a> has the limits.</p>
@@ -127,7 +128,7 @@
       <p>Repository chats usually try Codex when enabled, then Gemini through agy and Claude Code. When a plan reaches 70% of its weekly limit, others get priority. <a href="/docs/connect-an-ai#models">Connect an AI</a> has the list. For a website, only Claude Code answers.</p>
 
       <h2 id="leads">What a message can lead to</h2>
-      <p>Outside feature planning, a message can lead to one of five actions. The AI names the one that your message asks for, and GritShip does it. A line under the answer says what GritShip did.</p>
+      <p>Outside feature planning, only the first agent can request an action. The others give advice, even if the first agent fails to answer. A line under the reply shows what GritShip did. A saved direction, comment or task includes any mentions you wrote.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="What a message can lead to">
         <table>
           <thead>
@@ -171,7 +172,7 @@
       <p>The directions of an agent are listed beside each chat with that agent, on the screen of the chat. One for all agents is in the list of each, and says “For all agents”. “Remove” takes a direction away, and no agent gets it again. An agent gets 10 directions at most, of 800 letters each. One for all agents takes a place at each of them. A message that is longer is not kept: half a direction can say the opposite of the whole one.</p>
 
       <h2 id="chats">Your older chats</h2>
-      <p>GritShip keeps every chat. The row “Chats” in the sidebar lists them, the one with the newest message first. Each row shows the first message of the chat, its agent, and the newest words. A row opens the chat on a screen of its own, with the field for the next message at its foot and the directions of the agent beside it. “New chat” leads to the field on the overview.</p>
+      <p>Open “Chats” in the sidebar to see your conversations, newest first. Each row shows the opening message, Team Chat or the direct agent’s name, and the latest message with its author. Open a chat to continue it and see the directions for participating agents. Older direct chats keep their original agent.</p>
       <p>The chats of a project are in <a href="/docs/files-on-your-mac#chat">the file <code>chat.json</code></a> on your Mac, and the directions in <a href="/docs/files-on-your-mac#directions"><code>directions.json</code></a>.</p>
 
       <h2 id="limits">The limits</h2>
@@ -183,7 +184,8 @@
           <tbody>
             <tr><td>A message of yours</td><td>2,000 letters</td></tr>
             <tr><td>An answer, as it is kept</td><td>4,000 letters</td></tr>
-            <tr><td>The messages of one chat</td><td>100. Start a new chat after that.</td></tr>
+            <tr><td>Replies to one Team Chat message</td><td>Up to 3, within the space left in the chat</td></tr>
+            <tr><td>The messages of one chat</td><td>100, counting each reply. Start a new chat when there is no room for your message and an answer.</td></tr>
             <tr><td>The time for an answer</td><td>5 minutes for each model</td></tr>
             <tr><td>The directions of one agent, with those for all agents</td><td>10, of 800 letters each</td></tr>
             <tr><td>A message that becomes a comment or a task</td><td>1,200 letters</td></tr>
@@ -242,7 +244,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>You cannot remove a chat, rename one or search in the chats from the app. An answer shows when it is complete, and not word by word. The chat has no button that stops an answer. An agent cannot write to you first: it answers a message. A chat has one agent, so two agents cannot answer in one chat. Helm does no round for a message. A message cannot hold a file or a picture.</p>
+        <p>You cannot remove a chat, rename one or search in the chats from the app. Each answer appears when complete. The chat has no button to stop an answer. Agents can only reply to you. Chat does not trigger a Helm round or accept files and pictures.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">

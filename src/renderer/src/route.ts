@@ -26,7 +26,7 @@ export type SettingsTab = (typeof SETTINGS)[number];
 export type Place =
   /**
    * `chat` is the chat that is open in the card of the overview. Without it the card begins a new
-   * chat, with the agent that `agent` names, or with Helm.
+   * chat with the chosen agent, or Team Chat when none is named.
    */
   | { on: 'overview'; chat?: number; agent?: Who }
   | { on: 'studio'; item?: { kind: 'task' | 'draft'; id: number } }
@@ -123,7 +123,7 @@ function placeOf([first, second, third]: readonly string[], asked: URLSearchPara
       const chat = numbered(asked.get('chat'));
       if (chat) return { on: 'overview', chat };
       const agent = whoOf(asked.get('agent'));
-      return agent && agent !== 'helm' ? { on: 'overview', agent } : OVERVIEW;
+      return agent ? { on: 'overview', agent } : OVERVIEW;
     }
   }
 }
@@ -153,7 +153,7 @@ function pathOf(place: Place): string {
   switch (place.on) {
     case 'overview':
       if (place.chat) return `?chat=${place.chat}`;
-      return place.agent && place.agent !== 'helm' ? `?agent=${place.agent}` : '';
+      return place.agent ? `?agent=${place.agent}` : '';
     case 'studio':
       return place.item ? `/studio/${place.item.kind}/${place.item.id}` : '/studio';
     case 'progress':

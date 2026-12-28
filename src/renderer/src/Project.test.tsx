@@ -207,7 +207,10 @@ describe('View', () => {
     // The card of the overview begins a new chat in its place.
     const card = drawn({ on: 'overview', chat: 7 });
     expect(card).not.toContain('any more');
-    expect(card).toContain('aria-label="The message goes to: Helm"');
+    expect(card).toContain('aria-label="The message goes to: Team Chat"');
+    expect(drawn({ on: 'overview', agent: 'helm' })).toContain(
+      'aria-label="The message goes to: Helm"',
+    );
     // A file that cannot be read tells of no chat that it is gone.
     const unreadable = { ...facts.chats, chats: [], readable: false };
     expect(drawn({ on: 'chat', id: 7 }, { chats: unreadable })).not.toContain('any more');

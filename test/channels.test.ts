@@ -276,8 +276,8 @@ describe('the channels between the page and the app', () => {
   // measures the live page, asks a search engine and reads the inbox like any other. The tests
   // above and below hold that nothing starts an agent in another way.
   it('lets the page chat with an agent, and starts a run for a message with what Helm starts it with', () => {
-    expect(main).toContain(
-      "answer('chat:send', (name, to, text) => sendChat(name, to, text, alone.helm));",
+    expect(main).toMatch(
+      /answer\('chat:send', \(name, to, text\) =>\s+sendChat\(name, to, text, \{ \.\.\.alone\.helm, changed: notifyChanged \}\),?\s+\);/,
     );
     expect(main).toContain(
       "answer('chat:allow', (name, id, at) => allow(name, id, at, alone.helm));",

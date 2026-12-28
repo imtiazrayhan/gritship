@@ -373,10 +373,14 @@ describe('OverviewScreen', () => {
   });
 
   describe('the chat', () => {
-    it('is the first thing under the title, and begins a chat with Helm', () => {
+    it('starts in Team Chat and still has direct chats with Helm', () => {
       const html = drawn(chats());
       expect(html).toMatch(/<\/header><section class="ask" aria-label="Chat">/);
       expect(card(html)).toContain(
+        '<textarea rows="3" aria-label="Message to Team Chat" placeholder="Ask your team or @mention an agent" maxLength="2000"></textarea>',
+      );
+      expect(card(html)).toContain('Plan a feature');
+      expect(card(drawn(chats(), {}, repo, {}, { agent: 'helm' }))).toContain(
         '<textarea rows="3" aria-label="Message to Helm" placeholder="Ask Helm, or tell it what to do" maxLength="2000"></textarea>',
       );
       expect(card(html)).not.toContain('class="talk"');
@@ -388,7 +392,8 @@ describe('OverviewScreen', () => {
           ([link, href, on]) => [words(link).join(''), href, Boolean(on)],
         );
       expect(picker(drawn(chats()))).toEqual([
-        ['Helm', '#/p/thing', true],
+        ['Team Chat', '#/p/thing', true],
+        ['Helm', '#/p/thing?agent=helm', false],
         ['Radar', '#/p/thing?agent=radar', false],
         ['Forge', '#/p/thing?agent=forge', false],
         ['Beacon', '#/p/thing?agent=beacon', false],
@@ -403,8 +408,34 @@ describe('OverviewScreen', () => {
       ]);
       // An agent that is gone gets no new chat.
       expect(card(drawn(chats(), {}, repo, {}, { agent: 9 }))).toContain(
-        'aria-label="The message goes to: Helm"',
+        'aria-label="The message goes to: Team Chat"',
       );
+    });
+
+    it('shows replies as they arrive and names the next speaker while sending is locked', () => {
+      const open = talk(
+        4,
+        'team',
+        [
+          { by: 'you', at: at(25, '13:02'), text: 'New landing page?' },
+          { by: 'agent', who: 'beacon', at: at(25, '13:03'), text: 'Check the title.' },
+        ],
+        true,
+      );
+      const html = card(drawn(chats([{ ...open, speaking: 'forge' }]), {}, repo, {}, { chat: 4 }));
+      expect(words(/<ol class="talk">.*?<\/ol>/.exec(html)?.[0] ?? '')).toEqual([
+        'You',
+        '13:02',
+        'New landing page?',
+        'Beacon',
+        '13:03',
+        'Check the title.',
+        'Forge',
+        'Answers…',
+      ]);
+      expect(html).toContain('disabled="">Send</button>');
+      expect(html).toContain('aria-label="Message to Team Chat"');
+      expect(html).toContain('>New chat</a>');
     });
 
     it('keeps the chat that is open above the field, with its agent and the way to a new chat', () => {
