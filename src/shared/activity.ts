@@ -2,6 +2,7 @@
 // Types only: the page gets no code from here.
 import type { Author, Ran, Worker } from './board';
 import type { End } from './helm';
+import type { Decision } from './sentinel';
 import type { Sought } from './signal';
 
 /** An agent that did something: one of GritShip's five, or one of the owner's own with the name that it had then. */
@@ -95,5 +96,11 @@ export interface AgentNote {
   status: 'pending' | 'delivered' | 'used' | 'skipped' | 'expired';
 }
 
+/** Sentinel keeps the review and revision details in Pull requests. */
+export interface PullDecision extends Pick<Decision, 'number' | 'at' | 'what'> {
+  did: 'decided';
+  who: 'sentinel';
+}
+
 /** One thing that an agent did. `did` says which. */
-export type Entry = Logged | Gave | AgentNote;
+export type Entry = Logged | Gave | AgentNote | PullDecision;

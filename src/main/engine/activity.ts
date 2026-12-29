@@ -14,9 +14,10 @@ import { known as beaconOf } from './beacon';
 import { known as boardOf, NAMED, ranOf } from './board';
 import { ended } from './forge';
 import { ENDS, pastOf } from './helm';
-import { doerOf, kept, load } from './log';
+import { doerOf, EACH, kept, load } from './log';
 import { find, line } from './profile';
 import { projectsRoot } from './project';
+import { decisions } from './sentinelState';
 import { dayOf, known as signalOf, soughtOf } from './signal';
 
 /** The number of a pull request becomes part of a web address, so only a plain one is kept. */
@@ -119,7 +120,7 @@ function told(tasks: readonly Task[], log: readonly Entry[]): Entry[] {
   ]);
 }
 
-/** What makes two lines the same: who did it, what, when, and for which task. */
+/** A PR can have several different decisions in the same millisecond. */
 const keyOf = (entry: Entry) =>
   [
     doerOf(entry.who),
@@ -127,6 +128,7 @@ const keyOf = (entry: Entry) =>
     entry.did === 'gave' ? (entry.to ?? 'forge') : '',
     entry.at,
     'task' in entry ? entry.task : '',
+    entry.did === 'decided' ? `${entry.number}|${entry.what}` : '',
   ].join('|');
 
 /** What the agents did in a project, the newest first. It asks no AI and writes nothing. */
@@ -158,6 +160,11 @@ export function known(name: unknown, root = projectsRoot): Entry[] {
     ...told(board.tasks, log),
     ...gave(starts),
     ...gave(contentStarts, 'beacon'),
+    ...decisions(folder, project.repo, EACH).map((item): Entry => ({
+      did: 'decided',
+      who: 'sentinel',
+      ...item,
+    })),
   ];
   // The numbers begin anew when the owner deletes board.json. What is older than the task that has
   // the number now was done for another task.

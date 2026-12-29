@@ -6,13 +6,14 @@ import type { Facts, Screen } from './desk';
 import './overview.css';
 import { Badge, By, Head, nameOf, Panel, Picker, Rows, Said } from './Parts';
 import { clock } from './planning';
-import { FIVE, to, whoIs, type Who } from './route';
+import { FIVE, to, whoIs, type ActivityWho } from './route';
 import { has } from './search';
 import { faults, narrowed, owns } from './surveying';
 import { day, line } from './telling';
 
 /** How many lines show at first, and how many more after each press. */
 const PAGE = 50;
+const COLUMNS = '72px 100px minmax(0, 1fr)';
 
 const status = {
   pending: 'Pending',
@@ -30,8 +31,8 @@ function Filter({
 }: {
   /** The name of the project. */
   name: string;
-  who: Who | null;
-  all: readonly { who: Who | null; name: string }[];
+  who: ActivityWho | null;
+  all: readonly { who: ActivityWho | null; name: string }[];
 }) {
   return (
     <Picker
@@ -48,12 +49,16 @@ function Filter({
   );
 }
 
-const called = (who: Who | null, all: readonly { who: Who | null; name: string }[]) =>
-  all.find((one) => one.who === who)?.name ?? `Agent ${who}`;
+const called = (
+  who: ActivityWho | null,
+  all: readonly { who: ActivityWho | null; name: string }[],
+) => all.find((one) => one.who === who)?.name ?? `Agent ${who}`;
 
 /** The lines that have every word of a query in what they say, their agent, or their task. */
 export function matching(log: readonly Entry[], query: string, facts: Facts): Entry[] {
   return log.filter((entry) => {
+    if (entry.did === 'decided')
+      return has(`Sentinel PR #${entry.number} pull request ${entry.what}`, query);
     const { text, place } = line(entry, facts);
     const id = place?.on === 'task' ? place.id : null;
     const title = facts.board?.tasks.find((one) => one.id === id)?.title ?? '';
@@ -91,15 +96,18 @@ function Days({ desk, state, log }: Pick<Screen, 'desk' | 'state'> & { log: read
       {days.map((entries, n) => (
         <Panel key={dayOf(entries[0]?.at ?? '')} title={day(entries[0]?.at ?? '')}>
           <Rows
-            cols="52px 100px minmax(0, 1fr) 80px"
+            cols={`${COLUMNS} 80px`}
             first={entries.length}
             items={entries.map((entry) => {
               const { text, place } = line(entry, state.facts);
+              const subject =
+                entry.did === 'decided'
+                  ? `${entry.number} ${entry.what}`
+                  : 'task' in entry
+                    ? entry.task
+                    : whoIs(entry.who);
               return {
-                key:
-                  entry.did === 'note'
-                    ? entry.id
-                    : `${entry.at} ${entry.did} ${'task' in entry ? entry.task : whoIs(entry.who)}`,
+                key: entry.did === 'note' ? entry.id : `${entry.at} ${entry.did} ${subject}`,
                 href: place ? to(desk.project.name, place) : undefined,
                 cells: [
                   <span className="about">{clock(entry.at)}</span>,
@@ -107,6 +115,8 @@ function Days({ desk, state, log }: Pick<Screen, 'desk' | 'state'> & { log: read
                   text,
                   entry.did === 'note' ? (
                     <Badge tone="grey">{status[entry.status]}</Badge>
+                  ) : entry.did === 'decided' ? (
+                    <span className="about">{`PR #${entry.number}`}</span>
                   ) : (
                     place?.on === 'task' && <span className="about">{`Task ${place.id}`}</span>
                   ),
@@ -126,16 +136,19 @@ function Days({ desk, state, log }: Pick<Screen, 'desk' | 'state'> & { log: read
 }
 
 /** What the agents did, day by day. `who` is the one whose lines are shown, or null for all. */
-export function ActivityScreen({ desk, state, who }: Screen & { who: Who | null }) {
-  const { log, agents } = state.facts;
+export function ActivityScreen({ desk, state, who }: Screen & { who: ActivityWho | null }) {
+  const { log, agents, helm } = state.facts;
   const [query, setQuery] = useState('');
-  const all: { who: Who | null; name: string }[] = [
+  const all: { who: ActivityWho | null; name: string }[] = [
     { who: null, name: 'Everyone' },
     ...FIVE.map((one) => ({ who: one, name: nameOf(one) })),
+    ...(desk.project.repo ? [{ who: 'sentinel' as const, name: nameOf('sentinel') }] : []),
     ...owns(state.facts).map(({ id, name }) => ({ who: id, name })),
   ];
   const lines = who === null ? (log ?? []) : linesOf(log, who, agents);
   const shown = matching(lines, query, state.facts);
+  const busy = (who === null || who === 'sentinel') && helm?.sentinel?.busy;
+  const live = busy && has(`Sentinel PR pull request ${busy}`, query);
 
   return (
     <>
@@ -148,17 +161,34 @@ export function ActivityScreen({ desk, state, who }: Screen & { who: Who | null 
           <input
             type="search"
             aria-label="Search the activity"
-            placeholder="Search by word, agent, or task…"
+            placeholder="Search by word, agent, task, or PR…"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
+        </div>
+      )}
+      {live && (
+        <div role="status">
+          <Panel label="In progress">
+            <Rows
+              cols={COLUMNS}
+              items={[
+                {
+                  key: 'sentinel',
+                  href: to(desk.project.name, { on: 'pulls' }),
+                  cells: [<Badge tone="violet">Now</Badge>, <By who="sentinel" />, busy],
+                },
+              ]}
+            />
+          </Panel>
         </div>
       )}
       {shown.length > 0 ? (
         // Another agent, or another search, begins with its first lines.
         <Days key={`${who ?? 'all'} ${query}`} desk={desk} state={state} log={shown} />
       ) : (
-        log && (
+        log &&
+        !live && (
           <Panel label="Activity">
             <p className="body note" role="status">
               {lines.length > 0

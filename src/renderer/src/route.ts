@@ -1,16 +1,19 @@
 // Where the user is in the app, as one value, and its form in the address: `location.hash`. So a
 // reload keeps the place, and a row that opens something is a plain link. Pure, so it can be
 // tested without a window.
-import type { Doer } from '../../shared/activity';
 import type { AiState } from '../../shared/ai';
+import type { Author } from '../../shared/board';
 import type { Service } from '../../shared/mail';
 
 export const FIVE = ['helm', 'radar', 'forge', 'beacon', 'signal'] as const;
 /** An agent by what the address calls it: one of GritShip's five, or the number of one of the user's own. */
 export type Who = (typeof FIVE)[number] | number;
+/** Sentinel has an activity filter, but no agent page or chat. */
+export type ActivityWho = Who | 'sentinel';
 
 /** What the address calls the agent that a line of the log or a chat names. */
-export const whoIs = (doer: Doer): Who => (typeof doer === 'object' ? doer.id : doer);
+export const whoIs = <T extends ActivityWho>(doer: T | Author): T | number =>
+  typeof doer === 'object' ? doer.id : doer;
 
 export const TASKS = ['open', 'waiting', 'closed'] as const;
 export const DRAFTS = ['waiting', 'sent', 'dismissed'] as const;
@@ -44,7 +47,7 @@ export type Place =
   /** `talk` is the conversation that is open beside the list. Null opens none. */
   | { on: 'mailbox'; talk: { service: Service; id: string } | null }
   /** `who` is the agent whose lines are shown. Null shows those of everyone. */
-  | { on: 'activity'; who: Who | null }
+  | { on: 'activity'; who: ActivityWho | null }
   | { on: 'agent'; who: Who }
   | { on: 'new-agent' }
   | { on: 'chats' }
@@ -108,8 +111,10 @@ function placeOf([first, second, third]: readonly string[], asked: URLSearchPara
       const id = third !== undefined && TALK.test(third) ? third : null;
       return { on: 'mailbox', talk: service && id ? { service, id } : null };
     }
-    case 'activity':
-      return { on: 'activity', who: whoOf(asked.get('who')) };
+    case 'activity': {
+      const who = asked.get('who');
+      return { on: 'activity', who: who === 'sentinel' ? who : whoOf(who) };
+    }
     case 'agents': {
       if (second === 'new') return { on: 'new-agent' };
       const who = whoOf(second);

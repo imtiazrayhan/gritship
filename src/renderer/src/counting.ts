@@ -12,7 +12,7 @@ import type { Draft } from '../../shared/signal';
 import type { Facts } from './desk';
 import type { Tone } from './Parts';
 import { needsApproval, ordered } from './planning';
-import { whoIs, type Who } from './route';
+import { whoIs, type ActivityWho, type Who } from './route';
 import { wait } from './steering';
 
 /** What is out of the usual with a task: the badge that its row has. */
@@ -210,7 +210,11 @@ export function chart(all: readonly Push[], now = new Date()): { day: number; co
  * needs `agents`: the numbers begin anew when the user deletes agents.json. What is older than the
  * agent that has the number now was done by another one.
  */
-export function linesOf(log: readonly Entry[] | null, who: Who, agents?: Agents | null): Entry[] {
+export function linesOf(
+  log: readonly Entry[] | null,
+  who: ActivityWho,
+  agents?: Agents | null,
+): Entry[] {
   const added = agents?.agents.find(({ id }) => id === who)?.added;
   const since = added ? Date.parse(added) : 0;
   return (log ?? []).filter(

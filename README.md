@@ -322,6 +322,8 @@ With autopilot on, Sentinel checks GitHub every five minutes, even during a long
 
 Open **Pull requests** to see the current operation. Filter by **Sentinel can continue**, **Needs you** or **Waiting**. The counts reflect the next step. A PR waiting for review can still need your decision later.
 
+Open **Activity** and choose **Sentinel** to see what it’s doing now and its recent PR history. Search by PR number (for example, `#42`) or by a word such as `recheck`. Select a row to open **Pull requests**. The project list counts Sentinel as working while it checks a repository.
+
 Sentinel prioritizes shared repairs, changes ready to land and eligible corrections. When a shared check is known to fail on the current base, Sentinel waits for fresh evidence before automatically repeating that full check on affected PRs. It can still collect focused test results. Within a priority group it gives unreviewed changes a turn when the base keeps moving. After each merge it refreshes GitHub and checks the new base before continuing. If GitHub still shows the old state or another push landed, the batch stops.
 
 With GitHub and Autonomous mode on, **more than 10 open PRs** pause routine Forge and Beacon assignments until **fewer than five** remain. The pause survives a restart. Below that threshold, the usual delay of one hour per five open task PRs applies from the newest task PR. **Overview** shows the wait. Repairs, corrections, interrupted work, priority 1 tasks, your tasks and explicit Helm check-ins can continue.

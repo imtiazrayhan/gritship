@@ -97,6 +97,68 @@ const said = (entries: Entry[]) =>
   );
 
 describe('known', () => {
+  it('shows saved Sentinel decisions in time order, including different decisions at the same instant', () => {
+    const { root, folder, put, saved } = projects();
+    note(folder, { did: 'began', who: 'forge', task: 12, at: at(4) });
+    const before = saved();
+    const revision = { head: 'a'.repeat(40), base: 'b'.repeat(40), target: 'main' };
+    const token = 'ghp_' + 'x'.repeat(36);
+    put('sentinel', {
+      repo: 'https://github.com/owner/thing',
+      at: at(7),
+      error: null,
+      pulls: [],
+      history: [
+        { ...revision, number: 12, at: at(6), what: 'Sentinel merged into main.' },
+        { ...revision, number: 12, at: at(6), what: 'Sentinel requested a merge into main.' },
+        { ...revision, number: 99, at: at(6), what: 'Owner review needed.' },
+        { ...revision, number: 22, at: at(1), what: 'Failed.\n' + token },
+      ],
+    });
+    const events = known('thing', root);
+    expect(said(events)).toEqual([
+      'sentinel decided 06',
+      'sentinel decided 06',
+      'sentinel decided 06',
+      'forge began 04',
+      'sentinel decided 01',
+    ]);
+    expect(events[0]).toEqual({
+      did: 'decided',
+      who: 'sentinel',
+      number: 12,
+      at: at(6),
+      what: 'Sentinel merged into main.',
+    });
+    expect(events.at(-1)).toMatchObject({ number: 22, what: 'Failed. ghp_[secret]' });
+    expect(saved()).toBe(before);
+    expect(known('thing', root)).toEqual(events);
+  });
+
+  it('keeps other activity available if Sentinel history is unreadable or for another repo', () => {
+    const { root, folder, put } = projects();
+    note(folder, { did: 'began', who: 'forge', task: 1, at: at(1) });
+    put('sentinel', '{');
+    expect(said(known('thing', root))).toEqual(['forge began 01']);
+    put('sentinel', {
+      repo: 'https://github.com/owner/other',
+      at: at(2),
+      error: null,
+      pulls: [],
+      history: [
+        {
+          number: 4,
+          head: 'a'.repeat(40),
+          base: 'b'.repeat(40),
+          target: 'main',
+          at: at(2),
+          what: 'Reviewed.',
+        },
+      ],
+    });
+    expect(said(known('thing', root))).toEqual(['forge began 01']);
+  });
+
   it('shows what a project from before the log has, and writes nothing', () => {
     const { root, folder, put } = projects();
     put('board', {

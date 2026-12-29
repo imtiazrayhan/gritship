@@ -74,6 +74,9 @@ function recent(entry: Entry) {
   const who = typeof entry.who === 'string' ? entry.who : 'custom agent ' + entry.who.id;
   const prefix = stamp(entry.at) + ' ' + who + ' ';
   switch (entry.did) {
+    case 'decided':
+      // A decision can quote an external error. Keep that text in the local Activity view.
+      return prefix + 'recorded a decision on PR #' + entry.number;
     case 'gave':
       return prefix + 'assigned task ' + entry.task + ' to ' + (entry.to ?? 'forge');
     case 'began':
@@ -335,7 +338,7 @@ export async function chatStatus(
       }
     }
     const log = activityOf(project.name, root).filter(
-      (e) => e.did !== 'note' && range.includes(e.at),
+      (e) => e.did !== 'note' && (e.did !== 'decided' || github) && range.includes(e.at),
     );
     facts.push(
       `Activity records for ${range.when} (up to 12 recent events):`,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
-import type { Doer } from '../../shared/activity';
+import type { Entry } from '../../shared/activity';
 import { automatic, type Autonomy } from '../../shared/autonomy';
 import { Automation } from './Automation';
 import type { AiState } from '../../shared/ai';
@@ -108,7 +108,7 @@ export function watch(
 }
 
 /** The agents that work in a project now, in the order of the sidebar. */
-function atWork(facts: Facts): Doer[] {
+function atWork(facts: Facts): Entry['who'][] {
   const works = working({ facts, doing: {}, said: {}, posted: {} });
   return [
     ...FIVE.filter((who) =>
@@ -118,6 +118,7 @@ function atWork(facts: Facts): Doer[] {
           ? works.beacon || works.beaconWork !== null
           : works[who],
     ),
+    ...(facts.helm?.sentinel?.busy ? ['sentinel' as const] : []),
     ...works.own,
   ];
 }

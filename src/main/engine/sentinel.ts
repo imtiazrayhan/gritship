@@ -25,6 +25,7 @@ import { load, log, matches, save, valid, type RecordOfPull } from './sentinelSt
 import { stateOf } from './services';
 
 const busy = new Map<string, string>();
+export const operation = (folder: string) => busy.get(folder);
 const reason = (err: unknown) =>
   short(err instanceof Error ? err.message : '') || 'Sentinel could not complete the request.';
 
@@ -37,7 +38,7 @@ function locate(value: unknown, root: string) {
 export function known(value: unknown, root = projectsRoot): Sentinel {
   const { name, folder, repo } = locate(value, root);
   const settings = policy(folder);
-  const info = { ...settings, github: stateOf(folder).github, busy: busy.get(folder) ?? null };
+  const info = { ...settings, github: stateOf(folder).github, busy: operation(folder) ?? null };
   try {
     const { at, error, pulls, history } = load(folder, repo);
     const tasks = board(name, root).tasks;

@@ -2,10 +2,10 @@
 // look is in app.css, and for the Picker in overview.css.
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import type { Doer } from '../../shared/activity';
+import type { Entry } from '../../shared/activity';
 import type { Line } from './beaconing';
 import { Icon } from './Icon';
-import type { Who } from './route';
+import type { ActivityWho, Who } from './route';
 
 const NAMES = {
   helm: 'Helm',
@@ -13,6 +13,7 @@ const NAMES = {
   forge: 'Forge',
   beacon: 'Beacon',
   signal: 'Signal',
+  sentinel: 'Sentinel',
   team: 'Team Chat',
   you: 'You',
 };
@@ -29,14 +30,14 @@ export const ROLES: Record<'helm' | 'radar' | 'forge' | 'beacon' | 'signal', str
 export const PLAIN = { spellCheck: false, autoCapitalize: 'off', autoCorrect: 'off' };
 
 /** The name of an agent as a row says it. */
-export const nameOf = (who: Doer | 'you' | 'team'): string =>
+export const nameOf = (who: Entry['who'] | 'you' | 'team'): string =>
   typeof who === 'object' ? who.name : NAMES[who];
 
 export const roleOf = (who: Who): string | undefined =>
   typeof who === 'number' ? undefined : ROLES[who];
 
 /** The dot in the color of an agent. The agents of the user's own share one color. */
-export function Dot({ who }: { who: Who | 'you' | 'team' }) {
+export function Dot({ who }: { who: ActivityWho | 'you' | 'team' }) {
   if (who === 'team')
     return (
       <span className="chat-team">
@@ -47,7 +48,7 @@ export function Dot({ who }: { who: Who | 'you' | 'team' }) {
 }
 
 /** Who did something: the dot and the name. */
-export function By({ who }: { who: Doer | 'you' | 'team' }) {
+export function By({ who }: { who: Entry['who'] | 'you' | 'team' }) {
   return (
     <span className="who">
       <Dot who={typeof who === 'object' ? who.id : who} />
@@ -424,7 +425,7 @@ export interface Choice {
   /** True for the one that is chosen now. */
   on: boolean;
   /** The agent whose dot stands before the text. */
-  dot?: Who | 'team';
+  dot?: ActivityWho | 'team';
 }
 
 /** A button that names what is chosen, and opens a short list of the choices under it. */

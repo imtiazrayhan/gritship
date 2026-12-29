@@ -189,6 +189,17 @@ describe('Listed', () => {
     };
   };
 
+  it('counts Sentinel while it works between Helm rounds', () => {
+    const helm = { ...calm.helm, sentinel: { busy: 'Rechecking #12' } };
+    const { html, words } = rows([
+      ['thing', seen({ ...calm, helm })],
+      ['example.com', seen(calm)],
+    ]);
+    expect(words[0]?.at(-1)).toBe('Sentinel');
+    expect(words[1]?.at(-1)).toBe('Idle');
+    expect(html).toContain('<dt>Agents working</dt><dd class="number">1</dd>');
+  });
+
   it('totals the rows across the listed projects, including drafts, approvals and custom agents', () => {
     const busy = {
       ...calm,

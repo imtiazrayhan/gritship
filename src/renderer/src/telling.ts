@@ -122,6 +122,7 @@ export function line(
   { board, helm, forge, beacon, signal, log }: Facts,
   now = new Date(),
 ): { text: string; place: Place | null } {
+  if (entry.did === 'decided') return { text: entry.what, place: { on: 'pulls' } };
   if (entry.did === 'note')
     return { text: `Note to ${nameOf(entry.to)} — ${entry.text}`, place: null };
   if (entry.did === 'ran' || entry.did === 'sought') {
