@@ -3339,16 +3339,63 @@ describe('the push', () => {
     const later = () => new Date(Date.now() + 60_000).toISOString();
     const head = 'gritship/task-1';
     /** Stands in for GitHub. Keeps what it was asked about. */
-    const github = (now: Pull | null) => {
+    const github = (now: Pull | Pull[] | null) => {
       const asked: unknown[][] = [];
       return {
         asked,
         ask: (...about: unknown[]) => {
           asked.push(about);
+          if (Array.isArray(now)) {
+            return Promise.resolve(now.find((pull) => pull.number === about[1]) ?? null);
+          }
           return Promise.resolve(now);
         },
       };
     };
+
+    it('reaches an older merge without counting a reopened task against the limit', async () => {
+      const when = '2026-12-20T09:00:00.000Z';
+      const end = { as: 'merged', at: '2026-12-21T09:00:00.000Z' } as const;
+      const pulls: Pull[] = Array.from({ length: 22 }, (_, index) => ({
+        number: index + 1,
+        head: branchOf(index + 1),
+        commit: 'a'.repeat(40),
+        base: 'main',
+        end: index === 0 || index === 21 ? end : null,
+      }));
+      const tasks = pulls.map(({ number: id, head, commit, base }) =>
+        old(id, {
+          forged: {
+            ok: true,
+            at: when,
+            by: 'claude',
+            branch: head,
+            folder: `work/task-${id}`,
+            files: [{ path: 'README.md', added: 1, removed: 1 }],
+            more: 0,
+            pushed: { ok: true, at: when, commit, base },
+            opened: { ok: true, at: when, number: id, ...(id === 22 && { end }) },
+          },
+        }),
+      );
+      const at = projects(tasks);
+      const { asked, ask } = github(pulls);
+
+      expect(await follow('thing', at.root, ask)).toEqual([]);
+      const first = asked.splice(0);
+      expect(first.map(([, number]) => number)).toEqual(pulls.slice(1, 21).map((p) => p.number));
+
+      // Another project with the same name has its own place in the list.
+      const other = github(pulls);
+      await follow('thing', projects(tasks).root, other.ask);
+      expect(other.asked).toEqual(first);
+
+      expect(await follow('thing', at.root, ask)).toEqual([1]);
+      expect(asked.length).toBeLessThanOrEqual(20);
+      expect(asked.map(([, number]) => number)).not.toContain(22);
+      expect(at.task(1)?.closed?.as).toBe('done');
+      expect(at.task(22)).not.toHaveProperty('closed');
+    });
 
     it('leaves a task open if a different revision or target was merged on GitHub', async () => {
       const at = projects();
