@@ -2590,8 +2590,10 @@ async function once(
       after = await examine(project, folder, id, change.at, io, !!from?.correction);
       const again = standing();
       if (!again) break;
-      const still = !again.checks?.ran || failedOf(again.checks)?.name === failed.name;
-      if (!still) flaky = failed.name;
+      const retry = again.checks;
+      const still = !retry?.ran || failedOf(retry)?.name === failed.name;
+      if (retry?.ran && retry.steps.some((s) => s.name === failed.name && s.ok && !s.empty))
+        flaky = failed.name;
       // What the AI said stays under the task either way.
       const how = { ...again, fixes: fixes(still ? 'blocked' : null, null) };
       after = told(forged(project.name, id, how, mended.words, io.root, worker));

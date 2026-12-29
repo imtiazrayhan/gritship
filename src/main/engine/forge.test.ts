@@ -1564,6 +1564,39 @@ describe('a change whose check failed', () => {
     });
   });
 
+  it('does not call test flaky when the retry leaves it unrun or runs no tests', async () => {
+    const lint = fails('lint', 'a.ts: unused variable', [], ['test', 'build']);
+    const empty: Checks = {
+      ran: true,
+      at: passed.at,
+      steps: [
+        { name: 'lint', ok: true, secs: 1, out: null },
+        { name: 'test', ok: true, secs: 1, out: null, empty: true },
+        { name: 'build', ok: false, secs: 3, out: 'vite: out of memory' },
+      ],
+      left: [],
+    };
+    for (const [retry, script] of [
+      [lint, 'lint'],
+      [empty, 'build'],
+    ] as const) {
+      const at = projects();
+      const ai = acts(
+        { edit: fixLink },
+        { value: said({ summary: '', blocked: 'Not mine.' }) },
+        { value: said({ summary: '', blocked: 'Not mine either.' }) },
+      );
+      const run = inTurn(failed, retry, passed);
+
+      await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
+
+      expect(run.copies).toHaveLength(2);
+      expect(ai.jobs[2]?.prompt).toContain(`Script: ${script}\n`);
+      expect(at.task(1)?.forged).toMatchObject({ checks: retry, fixes: { stop: 'blocked' } });
+      expect(at.task(1)?.forged).not.toHaveProperty('fixes.flaky');
+    }
+  });
+
   it('asks the AI once when no check failed', async () => {
     const unrun: Checks = { ran: false, at: passed.at, why: 'install', detail: 'npm error' };
     for (const how of [passed, unrun]) {
