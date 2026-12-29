@@ -80,35 +80,156 @@ describe('installing an update', () => {
     expect(fs.existsSync(dir)).toBe(false);
   });
 
-  it.skipIf(process.platform !== 'darwin')(
+  const load = createRequire(import.meta.url);
+  const hasElectron = () => {
+    try {
+      const dir = path.dirname(load.resolve('electron/package.json'));
+      const ready =
+        Boolean(process.env['ELECTRON_OVERRIDE_DIST_PATH']) ||
+        fs.existsSync(path.join(dir, 'path.txt')) ||
+        fs.existsSync(path.join(dir, 'dist', 'Electron.app'));
+      if (!ready) return false;
+      const bin: unknown = load('electron');
+      return typeof bin === 'string' && fs.existsSync(bin);
+    } catch {
+      return false;
+    }
+  };
+  // Isolated checks disable install scripts, so Electron's binary is not downloaded there.
+  // Keep the real Electron check mandatory everywhere else and whenever the binary is present.
+  const isolatedWithoutElectron = process.env['GRITSHIP_ISOLATED_CHECK'] === '1' && !hasElectron();
+
+  async function buildInstaller(outDir: string) {
+    const { build } = await import('vite');
+    await build({
+      configFile: false,
+      logLevel: 'silent',
+      build: {
+        ssr: 'src/main/install.ts',
+        outDir,
+        rolldownOptions: { output: { format: 'cjs', entryFileNames: 'install.cjs' } },
+      },
+    });
+  }
+
+  it('clears the previous app archive via original-fs so a second update can start', async () => {
+    const home = folder();
+    const dir = path.join(home, 'GritShip Update');
+    const resources = path.join(dir, 'GritShip.app/Contents/Resources');
+    const archive = path.join(resources, 'app.asar');
+    const code = path.join(home, 'code');
+    await buildInstaller(code);
+
+    // Plain Node treats app.asar as a regular file, so intercept fs module loads with blocked
+    // wrappers instead of mutating node:fs in place (which Node's internal rimraf calls).
+    const script = path.join(home, 'check.cjs');
+    const check = `
+      const assert = require('node:assert/strict');
+      const realFs = require('node:fs');
+      const realFsp = require('node:fs/promises');
+      const Module = require('node:module');
+      const path = require('node:path');
+      assert.equal(Boolean(process.versions.electron), false);
+      const dir = path.join(__dirname, 'GritShip Update');
+      const removed = [];
+      const track = (fn) => (...args) => {
+        removed.push([path.resolve(String(args[0])), args[1]]);
+        return fn(...args);
+      };
+      const disk = { ...realFs, promises: { ...realFsp } };
+      const blockedFsp = { ...realFsp };
+      const blockedFs = { ...realFs, promises: blockedFsp };
+      for (const key of ['rm', 'rmSync', 'rmdir', 'rmdirSync', 'unlink', 'unlinkSync']) {
+        disk[key] = track(realFs[key]);
+        blockedFs[key] = () => {
+          throw Error('Regular fs cannot remove app.asar');
+        };
+      }
+      for (const key of ['rm', 'rmdir', 'unlink']) {
+        disk.promises[key] = track(realFsp[key]);
+        blockedFsp[key] = () => Promise.reject(Error('Regular fs cannot remove app.asar'));
+      }
+      const loadModule = Module._load;
+      Module._load = function (request) {
+        if (request === 'original-fs') return disk;
+        if (request === 'fs' || request === 'node:fs') return blockedFs;
+        if (request === 'fs/promises' || request === 'node:fs/promises') return blockedFsp;
+        return loadModule.apply(this, arguments);
+      };
+      const builtin = process.getBuiltinModule;
+      process.getBuiltinModule = (name) => {
+        if (name === 'original-fs') return disk;
+        if (name === 'fs' || name === 'node:fs') return blockedFs;
+        if (name === 'fs/promises' || name === 'node:fs/promises') return blockedFsp;
+        return builtin.call(process, name);
+      };
+      const { installer } = require('./code/install.cjs');
+      const files = installer(__dirname, __dirname, () => {});
+      files.clean().then(
+        () => {
+          assert.ok(
+            removed.some(
+              ([target, opts]) =>
+                target === dir && opts?.recursive === true && opts?.force === true,
+            ),
+            'Expected original-fs to remove the update folder recursively with force',
+          );
+          process.exit(0);
+        },
+        (err) => {
+          console.error(err);
+          process.exit(1);
+        },
+      );
+    `;
+    fs.writeFileSync(script, check);
+    fs.mkdirSync(resources, { recursive: true });
+    const { createPackage, statFile } = await import('@electron/asar');
+    await createPackage(code, archive);
+    expect(statFile(archive, 'install.cjs')).toBeDefined();
+    const stat = fs.statSync(archive);
+    expect(stat.isFile()).toBe(true);
+    expect(stat.size).toBeGreaterThan(0);
+    execFileSync(process.execPath, [script], {
+      env: { HOME: home, CFFIXED_USER_HOME: home, PATH: '/usr/bin:/bin' },
+      timeout: 15_000,
+    });
+    expect(fs.existsSync(dir)).toBe(false);
+  }, 30_000);
+
+  it.skipIf(process.platform !== 'darwin' || isolatedWithoutElectron)(
     'clears the previous app archive in Electron so a second update can start',
     async () => {
-      // Plain Node treats app.asar as a file even when Electron would open it as a directory.
+      const electron: string = load('electron');
       const home = folder();
-      const electron: string = createRequire(import.meta.url)('electron');
-      const archive = path.resolve(path.dirname(electron), '../Resources/default_app.asar');
       const dir = path.join(home, 'GritShip Update');
       const resources = path.join(dir, 'GritShip.app/Contents/Resources');
-      fs.mkdirSync(resources, { recursive: true });
-      fs.copyFileSync(archive, path.join(resources, 'app.asar'));
-      const { build } = await import('vite');
-      await build({
-        configFile: false,
-        logLevel: 'silent',
-        build: {
-          ssr: 'src/main/install.ts',
-          outDir: path.join(home, 'code'),
-          rolldownOptions: { output: { format: 'cjs', entryFileNames: 'install.cjs' } },
-        },
-      });
+      const archive = path.join(resources, 'app.asar');
+      const code = path.join(home, 'code');
+      await buildInstaller(code);
+
       const script = path.join(home, 'check.cjs');
-      fs.writeFileSync(
-        script,
-        `const { app } = require('electron');
-         const { installer } = require('./code/install.cjs');
-         const files = installer(__dirname, __dirname, () => {});
-         files.clean().then(() => app.exit(0), err => { console.error(err); app.exit(1); });`,
-      );
+      const check = `
+        const assert = require('node:assert/strict');
+        assert.equal(Boolean(process.versions.electron), true);
+        const { app } = require('electron');
+        const { installer } = require('./code/install.cjs');
+        const files = installer(__dirname, __dirname, () => {});
+        files.clean().then(
+          () => app.exit(0),
+          (err) => {
+            console.error(err);
+            app.exit(1);
+          },
+        );
+      `;
+      fs.writeFileSync(script, check);
+      fs.mkdirSync(resources, { recursive: true });
+      const source = path.resolve(path.dirname(electron), '../Resources/default_app.asar');
+      fs.copyFileSync(source, archive);
+      const stat = fs.statSync(archive);
+      expect(stat.isFile()).toBe(true);
+      expect(stat.size).toBeGreaterThan(0);
       execFileSync(electron, [script], {
         env: { HOME: home, CFFIXED_USER_HOME: home, PATH: '/usr/bin:/bin' },
         timeout: 15_000,
