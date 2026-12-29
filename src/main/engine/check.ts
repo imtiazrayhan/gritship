@@ -254,7 +254,7 @@ const HOW: Record<Other, How> = {
 
 /** Which checks a repo has, or why GritShip runs none. */
 export type Plan =
-  | { ok: true; by: Manager; scripts: string[]; verbose?: true }
+  | { ok: true; by: Manager; scripts: string[]; vitest?: 'default' | 'verbose' }
   | { ok: false; why: 'none' | 'manager' | 'failed'; detail: string | null };
 
 const LOCKS: readonly (readonly [string, (text: string) => Other])[] = [
@@ -292,7 +292,7 @@ export function managerOf(repo: string): Manager | null {
 }
 
 /** Reads from a copy of a repo which of its scripts are to run, and what installs its packages. */
-export function plan(repo: string, wanted: readonly string[] = KNOWN, report = false): Plan {
+export function plan(repo: string, wanted: readonly string[] = KNOWN, inspectTest = false): Plan {
   let scripts: unknown = null;
   try {
     const all: unknown = plain(repo, 'package.json')
@@ -332,16 +332,22 @@ export function plan(repo: string, wanted: readonly string[] = KNOWN, report = f
         'The file bunfig.toml of the repo names a security scanner. bun starts it while it installs the packages, and GritShip lets the install start no other program',
     };
   }
-  // A quiet Vitest summary cannot show which regression files ran. Never append flags
-  // to a shell pipeline, a wrapper, or a command that already chooses its reporter.
+  const result: Plan = { ok: true, by, scripts: found };
+  // Only a direct Vitest run can take a file filter. Leave wrappers, pipelines and
+  // scripts with an argument separator or a different reporter alone.
   const test = named['test'];
-  const verbose =
-    report &&
+  if (
+    inspectTest &&
     typeof test === 'string' &&
     /^vitest run(?: +[a-zA-Z0-9_./*'=-]+)*$/.test(test) &&
-    !test.includes('--reporter') &&
-    !test.split(' ').includes('--');
-  return { ok: true, by, scripts: found, ...(verbose && { verbose: true as const }) };
+    !test.split(' ').includes('--')
+  ) {
+    const reporters = test.match(/--reporter/g);
+    if (!reporters) result.vitest = 'default';
+    else if (reporters.length === 1 && / --reporter(?:=| +)verbose(?: |$)/.test(test))
+      result.vitest = 'verbose';
+  }
+  return result;
 }
 
 /** The rows of a settings file that are no comment. YAML ends a comment at each of these signs. */
@@ -1143,12 +1149,13 @@ export async function check(
     base = box(at.temp, 'gritship-check-');
     const repo = path.join(base, 'box', 'repo');
     await fill(repo + path.sep);
-    const todo = plan(repo, live ? [live.script] : asked.only, !live && asked.report);
+    const extra = requestedTests(asked.verify ?? '');
+    const inspectTest = !live && (asked.report || extra.length > 0);
+    const todo = plan(repo, live ? [live.script] : asked.only, inspectTest);
     if (!todo.ok) return no(todo.why, todo.detail);
     const suites = [...new Set(asked.overlay ? [asked.overlay] : asked.regressions)].filter(
       (file) => nodeSuite(repo, file),
     );
-    const extra = requestedTests(asked.verify ?? '');
     if (asked.focused && !extra.length) return no('failed', 'No supported focused tests.');
     // The gate passes on https alone. A script would fail there and say nothing about the site.
     if (live && !live.url.startsWith('https:')) {
@@ -1263,7 +1270,7 @@ export async function check(
       for (const [n, name] of scripts.entries()) {
         const began = Date.now();
         const flags =
-          todo.verbose && name === 'test'
+          asked.report && todo.vitest === 'default' && name === 'test'
             ? [...(todo.by === 'npm' ? ['--'] : []), '--reporter=verbose']
             : [];
         const did = await step('check', ['run', name, ...flags], 15);
@@ -1324,8 +1331,7 @@ export async function check(
         }
       }
       for (const [n, test] of extra.entries()) {
-        // Only a direct Vitest invocation is known to accept a file filter.
-        if (test.by !== todo.by || (test.by === 'npm' && !todo.verbose))
+        if (test.by !== todo.by || (test.by === 'npm' && !todo.vitest))
           return no('failed', 'Cannot confirm this test with the project’s test runner.');
         const began = Date.now();
         const did = await step('check', test.args, 15);
