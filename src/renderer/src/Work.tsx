@@ -93,8 +93,8 @@ function File({
   quote,
 }: {
   file: Filed;
-  /** Gives the changes to a file, or why there are none to show. It never fails. */
-  ask: (path: string) => Promise<Patch>;
+  /** Gives the changes to a file while its work folder is still here. */
+  ask: ((path: string) => Promise<Patch>) | undefined;
   /** True for the only file of a change. Its row is open from the start. */
   alone: boolean;
   worker?: Worker;
@@ -102,6 +102,13 @@ function File({
   quote: ((path: string, line: number) => void) | undefined;
 }) {
   const [patch, setPatch] = useState<Patch | 'asked' | null>(null);
+  const summary = (
+    <>
+      <span className="path mono">{named(file.path)}</span>
+      <span className="lines">{tally(file)}</span>
+    </>
+  );
+  if (!ask) return <li className="row">{summary}</li>;
 
   const open = async () => {
     setPatch('asked');
@@ -115,10 +122,7 @@ function File({
         open={alone}
         onToggle={(event) => event.currentTarget.open && patch === null && void open()}
       >
-        <summary>
-          <span className="path mono">{named(file.path)}</span>
-          <span className="lines">{tally(file)}</span>
-        </summary>
+        <summary>{summary}</summary>
         <div aria-live="polite">
           {patch === 'asked' && <p className="about">GritShip asks git what changed…</p>}
           {patch && patch !== 'asked' && patch.ok && patch.text && (
@@ -262,6 +266,9 @@ export function Work({
   const opening = here && step === 'open';
   const seen = !here || checking || fixing || reading || pushing || releasing || opening;
   const change = did?.ok && seen ? did : null;
+  const local = change && !change.cleared;
+  const canRevise = local && can;
+  const canCheck = local && !here;
   const fixed = mended(did);
   const kept = unrevised(did);
   const read = second(did);
@@ -286,7 +293,8 @@ export function Work({
     field?.setSelectionRange(field.value.length, field.value.length);
   };
 
-  const buttons = sure ? (
+  const removing = local && sure;
+  const buttons = removing ? (
     <>
       <button
         type="button"
@@ -305,7 +313,7 @@ export function Work({
     </>
   ) : (
     <>
-      {did?.ok && (
+      {local && (
         <button type="button" className="button" disabled={busy} onClick={() => setSure(true)}>
           Discard the change
         </button>
@@ -363,17 +371,17 @@ export function Work({
                 >
                   {copiedBranch ? 'Branch copied' : 'Copy branch'}
                 </button>
-                {reveal && (
+                {local && reveal && (
                   <button type="button" className="button" onClick={reveal}>
                     Reveal in Finder
                   </button>
                 )}
-                {openFolder && (
+                {local && openFolder && (
                   <button type="button" className="button" onClick={openFolder}>
                     Open folder
                   </button>
                 )}
-                {revise && can && !stop && note === null && (
+                {revise && canRevise && !stop && note === null && (
                   <button
                     type="button"
                     className="button"
@@ -385,7 +393,7 @@ export function Work({
                 )}
               </div>
             )}
-            {note !== null && revise && can && change && (
+            {note !== null && revise && canRevise && (
               <form
                 className="words revise-box"
                 onSubmit={(event: FormEvent) => {
@@ -422,10 +430,10 @@ export function Work({
                   <File
                     key={`${change.at} ${file.path}`}
                     file={file}
-                    ask={patch}
+                    ask={local ? patch : undefined}
                     alone={change.files.length === 1}
                     worker={worker}
-                    quote={revise && can && !stop && !busy ? quote : undefined}
+                    quote={revise && canRevise && !stop && !busy ? quote : undefined}
                   />
                 ))}
               </ul>
@@ -452,7 +460,7 @@ export function Work({
         <Panel
           title="Checks"
           right={
-            !here && (
+            canCheck && (
               <div className="row">
                 {cure && (
                   <button
