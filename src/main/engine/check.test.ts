@@ -1257,6 +1257,70 @@ describe('check', () => {
     });
     expect(mismatch.ran).toBe(false);
   });
+  it.each(['--reporter=verbose', '--reporter verbose'])(
+    'runs a named file without repeating %s on the full Vitest run',
+    async (reporter) => {
+      const { io, steps } = runner();
+      const repo = repoOf({
+        'package.json': pack({ test: 'vitest run ' + reporter }),
+        'package-lock.json': lock,
+      });
+      const verify = 'npm test -- test/site.test.ts';
+      const did = await check(repo, io, undefined, { report: true, verify });
+
+      expect(steps.slice(1).map((step) => step.cmd.slice(2))).toEqual([
+        ['run', 'test'],
+        ['run', 'test', '--', 'test/site.test.ts'],
+      ]);
+      expect(did).toMatchObject({
+        ran: true,
+        steps: [
+          { name: 'test', ok: true },
+          { name: verify, ok: true },
+        ],
+        left: [],
+      });
+    },
+  );
+
+  it('records a focused failure separately from a passing verbose Vitest run', async () => {
+    const { io } = runner({ 'test/site.test.ts': { code: 1, err: 'Site assertion failed' } });
+    const repo = repoOf({
+      'package.json': pack({ test: 'vitest run --reporter=verbose' }),
+      'package-lock.json': lock,
+    });
+    const verify = 'npm test -- test/site.test.ts';
+    const did = await check(repo, io, undefined, { report: true, verify });
+
+    expect(did).toMatchObject({
+      ran: true,
+      steps: [
+        { name: 'test', ok: true, out: null },
+        { name: verify, ok: false, out: 'Site assertion failed' },
+      ],
+      left: [],
+    });
+  });
+
+  it.each([
+    'npm exec vitest run --reporter=verbose',
+    'vitest run --reporter=verbose | cat',
+    'vitest run --reporter=verbose --',
+    'vitest run --reporter=verbose-custom',
+    'jest --reporter=verbose',
+  ])('refuses to pass a file filter to %s', async (test) => {
+    const { io, steps } = runner();
+    const repo = repoOf({ 'package.json': pack({ test }), 'package-lock.json': lock });
+    const did = await check(repo, io, undefined, {
+      report: true,
+      focused: true,
+      verify: 'npm test -- test/site.test.ts',
+    });
+
+    expect(did).toMatchObject({ ran: false, why: 'failed' });
+    expect(steps.map((step) => step.phase)).toEqual(['install']);
+  });
+
   it('asks direct Vitest runs for names only when verifying regression tests', async () => {
     const { steps, io } = runner();
     await check(full, io, undefined, { only: ['test'], report: true });
