@@ -2451,6 +2451,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       out.byOtherName = attempt(() => fs.readFileSync('/System/Volumes/Data' + canary, 'utf8'));
       out.home = process.env.HOME;
       out.key = process.env.GRITSHIP_TEST_KEY ?? null;
+      out.isolated = process.env.GRITSHIP_ISOLATED_CHECK ?? null;
       out.user = attempt(() => os.userInfo());
       out.start = attempt(() => cp.execFileSync('/bin/sh', ['-c', 'echo to its own output > /dev/stderr'], { stdio: 'pipe' }));
       // What these two print is not read: the test asks only whether they could run.
@@ -2536,6 +2537,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       byOtherName: 'EPERM',
       home: path.join(dir, 'box', 'home'),
       key: null,
+      isolated: '1',
       user: 'ok',
       start: 'ok',
       // A server of its own, on a port that the system picked, and a call to it.
@@ -2739,6 +2741,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       byOtherName: 'EPERM',
       home: path.join(dir, 'box', 'home'),
       key: null,
+      isolated: null,
       start: 'ok',
       listen: 'EPERM',
       own: 'EPERM',
@@ -2889,6 +2892,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       listOutside: 'EPERM',
       byOtherName: 'EPERM',
       key: null,
+      isolated: null,
       start: 'EPERM',
       listen: 'EPERM',
       socketFile: 'EPERM',

@@ -11,6 +11,7 @@ import { redact } from './redact';
 import { numbered, oid } from './sentinelGit';
 
 export const confirmedCorrection = 'Confirmed the corrected branch on GitHub.';
+export const publishedTest = ' published the tested fix. Checking the new revision.';
 
 export interface RecordOfPull {
   pr: PullRequest;
@@ -26,7 +27,13 @@ export interface RecordOfPull {
   unverifiedRepair?: true;
   /** Valid only for this exact PR and the original reviewed publication. */
   recovered?: { id: number; added: string; at: string; tree: string };
+  /** Original base of a verified legacy correction, even after history rotates. */
+  confirmedBase?: string;
   verifiedRepair?: number;
+  /** A possible tree match only. Always repeat the full proof before a merge. */
+  matchingTree?: number;
+  /** Reverify the assets after our test commit. This never grants write access. */
+  publishedFix?: { parent: string; base: string };
   proposal?: { tree: string; file: string; manual?: 'review' | 'attempted' };
   /** A failed merge check compared with the same script on this exact base. */
   failure?: { script: string; shared: boolean };
@@ -120,6 +127,7 @@ function record(v: unknown) {
     (v.resumedBase !== undefined && !oid(v.resumedBase)) ||
     (v.stopped !== undefined && !isDate(v.stopped)) ||
     (v.ownerMerge !== undefined && v.ownerMerge !== true) ||
+    (v.confirmedBase !== undefined && (v.ownerMerge !== true || !oid(v.confirmedBase))) ||
     (v.unverifiedRepair !== undefined && (v.unverifiedRepair !== true || v.ownerMerge !== true)) ||
     (v.recovered !== undefined &&
       (v.ownerMerge !== true ||
@@ -129,6 +137,12 @@ function record(v: unknown) {
         !isDate(v.recovered.at) ||
         !oid(v.recovered.tree))) ||
     (v.verifiedRepair !== undefined && !numbered(v.verifiedRepair)) ||
+    (v.matchingTree !== undefined && !numbered(v.matchingTree)) ||
+    (v.publishedFix !== undefined &&
+      (v.ownerMerge !== true ||
+        !isRecord(v.publishedFix) ||
+        !oid(v.publishedFix.parent) ||
+        !oid(v.publishedFix.base))) ||
     (v.proposal !== undefined &&
       (!numbered(v.verifiedRepair) ||
         v.ownerMerge !== true ||

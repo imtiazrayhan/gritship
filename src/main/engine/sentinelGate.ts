@@ -436,7 +436,7 @@ export function entry(
     routineRepair(saved, task);
   if (saved.unverifiedRepair)
     manual.push(
-      'The saved branch or patch could not be verified as a low-risk repair. Review it before merging.',
+      'Sentinel could not verify this repair for automatic merging. Review it before merging.',
     );
   else if (saved.recovered && !finish)
     manual.push('Recovered from the original worker push. Only you can merge this PR.');
@@ -733,7 +733,34 @@ export function entry(
       return 'owner';
     return 'wait';
   }
-  const action = next();
+  const pendingAction = next();
+  const verify =
+    policy.finishVerified &&
+    (pendingAction === 'owner' || pendingAction === 'merge') &&
+    !blockers.length &&
+    !problem &&
+    !saved.unverifiedRepair &&
+    !saved.proposal &&
+    !saved.failure &&
+    !saved.pendingChecks &&
+    !held &&
+    !pr.draft &&
+    pr.main &&
+    !pr.fork &&
+    pr.branch !== pr.target &&
+    review &&
+    !review.decision &&
+    !review.findings.length &&
+    pr.ci === 'passed' &&
+    pr.merge === 'clean' &&
+    release.on &&
+    release.url &&
+    !release.workflow &&
+    !release.script &&
+    (task
+      ? managed && (task.repairs || attempts)
+      : saved.matchingTree || saved.publishedFix || saved.verifiedRepair);
+  const action = verify ? 'verify' : pendingAction;
   return {
     ...pr,
     next: action,
@@ -752,7 +779,11 @@ export function entry(
     review,
     problem,
     blockers,
-    manual,
+    manual: verify
+      ? [
+          'Sentinel will verify the complete repair, rerun checks and get an independent review before merging.',
+        ]
+      : manual,
     canFix,
     ...(canUpdate && { canUpdate: true }),
     ...(affected && { rechecked: !!rechecked }),

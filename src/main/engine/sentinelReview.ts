@@ -101,6 +101,12 @@ interface Candidate {
   findings: string[];
 }
 
+interface Verification {
+  steps: string[];
+  coverage: boolean;
+  assets: number;
+}
+
 function checkCoverage(pr: Remote, task?: Task) {
   return task?.repairs?.script === 'test' && pr.files === 1 && pr.deletions > 0;
 }
@@ -114,8 +120,9 @@ export function request(
   focused?: readonly string[],
   context?: string,
   candidate?: Candidate,
+  verified?: Verification,
 ): Job {
-  const coverage = checkCoverage(pr, task);
+  const coverage = verified?.coverage || checkCoverage(pr, task);
   return {
     model,
     skill: 'sentinel',
@@ -137,7 +144,20 @@ export function request(
         'GritShip requires one standalone regression test file for a defect. Assess whether it catches the bug. A separate file alone is intentional.',
       candidate
         ? 'Review the original PR with the proposed local test addition applied. The addition passed the project checks including tests. It has not been pushed. Verify every earlier finding against the combined change. Report any remaining gap, skipped coverage, weakened test or unrelated edit as a finding. Only the owner can merge this PR. Set owner to true if publishing the addition itself is sensitive or uncertain.'
-        : evidence(pr, task, focused),
+        : verified
+          ? [
+              'The complete PR matches saved GritShip work, including any verified test addition. The owner permits automatic merges of verified repairs, including matching separately opened PRs. Review every change independently. Report any unrelated change or remaining defect. Set owner to true for any sensitive change or unresolved uncertainty.',
+              'GitHub checks passed. GritShip ran these checks in isolation on this exact PR head and base and all passed: ' +
+                verified.steps.join(', ') +
+                '. This supersedes stale check descriptions only for those checks.',
+              verified.assets &&
+                'GritShip verified the bytes of all ' +
+                  verified.assets +
+                  ' binary files and their license notices against the approved local bundle. Review how the code uses them.',
+            ]
+              .filter(Boolean)
+              .join(' ')
+          : evidence(pr, task, focused),
       productContext(load(folder)),
       told(folder, 'all', false),
       task
@@ -177,13 +197,14 @@ export async function review(
   focused?: readonly string[],
   context?: string,
   candidate?: Candidate,
+  verified?: Verification,
 ): Promise<Verdict> {
   const models = await modelsNow();
   if (!models?.reviewer.length) throw new Error('Connect an AI tool to review this PR.');
   const result = await live('sentinel')(
-    request(folder, pr, patch, task, spare(models.reviewer), focused, context, candidate),
+    request(folder, pr, patch, task, spare(models.reviewer), focused, context, candidate, verified),
   );
-  const read = answer(result.value, task, checkCoverage(pr, task));
+  const read = answer(result.value, task, verified?.coverage || checkCoverage(pr, task));
   if (!read) throw new Error('Sentinel could not confirm a review.');
   return { ...read, by: result.by, at: new Date().toISOString() };
 }

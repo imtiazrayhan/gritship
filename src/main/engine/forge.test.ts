@@ -27,6 +27,7 @@ import {
   repairPull,
   checkBase,
   checkPull,
+  checkRepair,
   mend as resume,
   known,
   page,
@@ -2031,6 +2032,8 @@ describe('a check that fails without the change too', () => {
       `<data name="check that fails">\nScript: test\nWhat it printed on the repo as it is:\n${electron}\n</data>`,
     );
     expect(ai.jobs[0]?.prompt).toContain('no package ran its install script');
+    expect(ai.jobs[0]?.prompt).toContain('GRITSHIP_ISOLATED_CHECK=1');
+    expect(ai.jobs[0]?.prompt).toContain('assert the required operation actually ran');
     expect(ai.jobs[0]?.prompt).toContain('an existing local asset');
     expect(ai.jobs[0]?.prompt).toContain('Do not make the script pass by having it check less');
     expect(ai.jobs[1]?.prompt).toContain('This task is to make this script pass');
@@ -4679,6 +4682,30 @@ describe('the push', () => {
       expect(there(at)).toBe(head);
     });
 
+    it('checks the verified repair tree without reading local edits or changing the task', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      route(at);
+      await releasing(at, live(true));
+      const task = at.task(1)!;
+      const base = tip(at);
+      const tree = gitIn(at.clone, 'rev-parse', there(at)! + '^{tree}');
+      const before = at.board();
+      fs.writeFileSync(path.join(at.folder(1), 'README.md'), 'owner edit');
+      const check = checks(passed, (dir) => {
+        expect(fs.readFileSync(path.join(dir, 'README.md'), 'utf8')).toContain('/docs');
+      });
+      const io = { root: at.root, ...roomy, check: check.check };
+      expect(await checkRepair('thing', task, base, tree, () => false, io)).toBeNull();
+      expect(await checkRepair('thing', task, base, tree, () => true, io)).toMatchObject({
+        ran: true,
+      });
+      expect(check.copies).toHaveLength(1);
+      expect(at.board()).toBe(before);
+      expect(fs.readFileSync(path.join(at.folder(1), 'README.md'), 'utf8')).toBe('owner edit');
+    });
+
     it('distinguishes a failed merge preview from a broken default branch before requesting a fix', async () => {
       const at = projects();
       signed();
@@ -5235,6 +5262,58 @@ describe('the push', () => {
       expect(gitIn(at.from, 'show', there(at) + ':README.md')).toContain('Read /docs.');
       expect(tool.got).toHaveLength(1);
     }, 20000);
+
+    it.each(['done', 'still incomplete'])(
+      'gives the worker one chance to finish outstanding findings in the same draft (%s)',
+      async (kind) => {
+        const at = projects();
+        signed();
+        on(at);
+        route(at);
+        await releasing(at, live(true));
+        const head = there(at)!;
+        const ai = acts(
+          { edit: add('draft.txt'), value: said({ left: [2] }) },
+          {
+            edit: (dir) => {
+              expect(fs.existsSync(path.join(dir, 'draft.txt'))).toBe(true);
+              fs.appendFileSync(path.join(dir, 'draft.txt'), 'Finished.\n');
+            },
+            value: said({ left: kind === 'done' ? [] : [2] }),
+          },
+          { value: fine },
+        );
+        const checked = checks();
+        await repairPull(
+          'thing',
+          1,
+          { head, found: ['Write the draft.', 'Finish it.'], allowed: () => true },
+          {
+            root: at.root,
+            ...roomy,
+            models: readers,
+            check: checked.check,
+            ask: ai.ask,
+            open: gh().open,
+          },
+        );
+        expect(ai.jobs[1]?.cwd).toBe(ai.jobs[0]?.cwd);
+        expect(ai.jobs[1]?.prompt).toContain('Outstanding findings: 2');
+        expect(ai.jobs[1]?.prompt).toContain('Finish it.');
+        if (kind === 'done') {
+          expect(ai.jobs[2]?.skill).toBe('review');
+          expect(checked.copies).toHaveLength(1);
+          expect(there(at)).not.toBe(head);
+        } else {
+          expect(ai.jobs).toHaveLength(2);
+          expect(checked.copies).toHaveLength(0);
+          expect(there(at)).toBe(head);
+          expect(at.task(1)?.notes?.at(-1)?.text).toContain('Finish it.');
+          expect(at.task(1)?.notes?.at(-1)?.text).not.toContain('Write the draft.');
+        }
+      },
+      20000,
+    );
 
     it('returns the location of unresolved markers to the worker before discarding an incomplete conflict repair', async () => {
       const at = projects();

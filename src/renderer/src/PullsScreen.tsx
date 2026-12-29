@@ -18,7 +18,7 @@ const help: Record<Mode, string> = {
   assisted:
     'Sentinel reviews open PRs. You decide when to recheck, update, request a fix or merge a reviewed commit.',
   autonomous:
-    'Sentinel can recheck proposed merges, ask Forge or Beacon for fixes and merge eligible GritShip PRs. You decide whether to merge sensitive changes and outside contributions.',
+    'Sentinel can recheck proposed merges, ask Forge or Beacon for fixes and merge eligible GritShip PRs. Sensitive changes and outside contributions need your approval.',
 };
 
 type Command = Policy | Request | 'refresh' | { page: number };
@@ -41,7 +41,13 @@ function Pull({
   send,
   locked,
   preview,
-}: Controls & { pr: Entry; mode: Mode; preview?: Sentinel['previewFix'] }) {
+  finishVerified,
+}: Controls & {
+  pr: Entry;
+  mode: Mode;
+  preview?: Sentinel['previewFix'];
+  finishVerified?: boolean;
+}) {
   const { number, head, base, target, review, task } = pr;
   const request = (action: Request['action']) => send({ number, head, base, target, action });
   const write = mode === 'assisted' || mode === 'autonomous';
@@ -129,7 +135,9 @@ function Pull({
               ? '. Please review it before publishing.'
               : ' and a second review.'}{' '}
             {pr.next === 'publish'
-              ? 'Sentinel will publish it after verifying the branch again. You decide whether to merge.'
+              ? finishVerified
+                ? 'Sentinel will publish the tested fix, then verify the whole PR before merging.'
+                : 'Sentinel will publish it after verifying the branch again. You decide whether to merge.'
               : fix.manual === 'attempted'
                 ? 'Publication was not confirmed. Check GitHub before retrying.'
                 : 'It’s saved locally.'}
@@ -270,7 +278,9 @@ export function PullsView({
       pause ||
       !pr.next ||
       pr.next === 'wait' ||
-      ((pr.next === 'prepare' || pr.next === 'publish') && workers && !workers.forge) ||
+      ((pr.next === 'prepare' || pr.next === 'publish' || (pr.next === 'verify' && !pr.task)) &&
+        workers &&
+        !workers.forge) ||
       (pr.next !== 'review' && pr.task && workers && !workers[pr.task.worker])
     )
       return 'Waiting';
@@ -391,13 +401,38 @@ export function PullsView({
         )}
         {mode === 'autonomous' && requirePull && report.repairForReview && (
           <Switch
-            label="Finish low-risk repairs"
-            title="Finish low-risk repairs"
+            label={report.finishVerified ? 'Finish verified repairs' : 'Finish low-risk repairs'}
+            title={report.finishVerified ? 'Finish verified repairs' : 'Finish low-risk repairs'}
             on={report.finishRepairs === true}
             locked={!!pending}
             turn={(on) => send({ mode, requirePull, repairForReview: true, finishRepairs: on })}
-            words="Allow Sentinel to merge verified test or documentation repairs in one file, up to 80 changed lines. Auto-deploy, checks, reviews and GitHub approvals still apply. For separately opened asset repairs that exactly match saved work, Sentinel may publish tested additions to one test file. You decide whether to merge."
+            words={
+              report.finishVerified
+                ? 'Sentinel can merge repairs of any size that match saved GritShip work, including separately opened PRs. Fresh checks, independent review, auto-deploy and required GitHub approvals still apply.'
+                : 'Allow Sentinel to merge verified test or documentation repairs in one file, up to 80 changed lines. Auto-deploy, checks, reviews and GitHub approvals still apply. For separately opened asset repairs that exactly match saved work, Sentinel may publish tested additions to one test file. You decide whether to merge.'
+            }
           />
+        )}
+        {report.finishRepairs && (
+          <label>
+            Automatic repair merges{' '}
+            <select
+              disabled={!!pending}
+              value={report.finishVerified ? 'verified' : 'limited'}
+              onChange={(event) =>
+                send({
+                  mode,
+                  requirePull,
+                  repairForReview: true,
+                  finishRepairs: true,
+                  finishVerified: event.target.value === 'verified',
+                })
+              }
+            >
+              <option value="limited">Small test and documentation repairs</option>
+              <option value="verified">All verified GritShip repairs</option>
+            </select>
+          </label>
         )}
       </Panel>
       {working && (
@@ -505,6 +540,7 @@ export function PullsView({
               <Pull
                 key={pr.number}
                 preview={report.previewFix}
+                finishVerified={report.finishVerified}
                 {...{ name, pr, mode, send, locked }}
               />
             ))

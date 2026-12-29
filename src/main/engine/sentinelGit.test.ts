@@ -360,6 +360,53 @@ describe('the GitHub requests of Sentinel', () => {
       expect(result.patch).not.toContain(key);
     }
   });
+  it('limits verified repair exceptions to reads, context and pinned license bytes', async () => {
+    const file = { ...diff.files[0]!, filename: 'install.test.ts' };
+    const license = {
+      ...file,
+      filename: 'notice.txt',
+      additions: 1,
+      deletions: 0,
+      status: 'added',
+      sha: head,
+      patch: '+Permission is hereby granted',
+    };
+    const examples = [
+      { patch: "-old\n+const dir = path.dirname(load.resolve('electron/package.json'));" },
+      {
+        patch: "-old\n+const isolated = process.env['GRITSHIP_ISOLATED_CHECK'] === '1' && offline;",
+      },
+      { patch: " const authRoute = '/oauth';\n-old\n+new" },
+      { patch: '-old\n+const user = session.auth();' },
+      { patch: '-old\n+const key = process.env.ACCESS_TOKEN;' },
+      { patch: '-old\n+process.env.DEBUG = "1";' },
+      { filename: 'package.json' },
+      { filename: 'auth.test.ts' },
+      { patch: '-old\n+writeFile("package.json", patch)' },
+      { patch: '-old\n+it.skip("bad", () => {})' },
+      { patch: '-it.skipIf(off)(\n+it.skipIf(true)(' },
+      { patch: '-it.skipIf(off)(\n+it.runIf(false)(' },
+    ];
+    const result = { ...diff, files: [license] };
+    response(
+      graph({ pullRequest: row }),
+      ...examples.map((f) => ({ ...diff, files: [{ ...file, ...f }] })),
+      result,
+      result,
+    );
+    const pr = await api.view(5);
+    for (const [n, example] of examples.entries())
+      expect((await api.diff(pr, undefined, new Map())).owner, JSON.stringify(example)).toBe(
+        n >= 3,
+      );
+    const other = { ...pr, deletions: 0 };
+    expect((await api.diff(other, undefined, new Map([[license.filename, head]]))).owner).toBe(
+      false,
+    );
+    expect((await api.diff(other, undefined, new Map([[license.filename, base]]))).owner).toBe(
+      true,
+    );
+  });
   it('distinguishes an outdated base from a change that also needs a human reader', async () => {
     response(
       graph({ pullRequest: row }),

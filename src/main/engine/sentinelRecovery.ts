@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Task } from '../../shared/board';
+import { waitingForStep } from '../../shared/initiative';
 import { passedScripts } from '../../shared/repairs';
 import type { Decision } from '../../shared/sentinel';
 import { isRecord } from './ask';
+import { isDate } from './board';
 import { supported } from './criteria';
 import { halted } from './exec';
 import { atWork, baseOf, lastReading, sentOf, testAddition, workOf } from './forge';
@@ -13,7 +15,7 @@ import { redact } from './redact';
 import { approvedBlobs } from './resources';
 import { leaksIn } from './secrets';
 import { oid, type Remote } from './sentinelGit';
-import { confirmedCorrection, matches, type RecordOfPull } from './sentinelState';
+import { confirmedCorrection, type RecordOfPull } from './sentinelState';
 
 // Read only immutable objects and app-owned refs. Missing objects never trigger a fetch.
 async function inspect<T>(
@@ -119,17 +121,48 @@ export async function recover(
   if (made.released && (made.released.ok || made.released.why !== 'moved' || !failure)) return;
   if (!failure && (made.opened.existing || made.opened.routed)) return;
   const lines: readonly unknown[] = activity(folder);
-  const [end, previous] = lines.filter(
+  const endings = lines.filter(
     (line) => isRecord(line) && line.did === 'ended' && line.task === task.id,
   );
+  const worker = made.worker ?? 'forge';
+  // A failed scratch edit leaves the published commit untouched. Only look
+  // past failures accounted for by this worker's saved correction attempt.
+  let index = 0;
+  const stop = made.unrevised;
+  if (item.ownerMerge && item.attempts && stop?.stop === 'failed' && stop.at >= made.opened.at) {
+    for (const line of endings) {
+      if (
+        !isRecord(line) ||
+        line.end !== 'failed' ||
+        line.who !== worker ||
+        (line.pull != null && line.pull !== pr.number) ||
+        !isDate(line.at) ||
+        line.at < (index ? made.opened.at : stop.at)
+      )
+        break;
+      index++;
+    }
+  }
+  const end = endings[index],
+    previous = endings[index + 1];
+  if (index && (!isRecord(end) || (end.pull !== pr.number && end.pull !== null))) return;
   // Older corrections logged a push before GitHub confirmed its PR. Require
   // both the prior publication and confirmation of this exact replacement.
   const pushedAt = made.pushed.at;
+  const confirmedBase =
+    history.find(
+      (d) =>
+        d.what === confirmedCorrection &&
+        d.at >= pushedAt &&
+        d.number === pr.number &&
+        d.head === pr.head &&
+        d.target === pr.target,
+    )?.base ?? item.confirmedBase;
   const corrected =
     item.ownerMerge &&
     item.attempts > 0 &&
     isRecord(previous) &&
-    previous.who === (made.worker ?? 'forge') &&
+    previous.who === worker &&
     previous.end === 'pushed' &&
     previous.pull === pr.number &&
     typeof previous.at === 'string' &&
@@ -137,11 +170,11 @@ export async function recover(
     previous.at <= made.at &&
     passedScripts(made.checks, repairs ? [repairs.script] : []) &&
     made.checks.against?.head === pr.head &&
-    made.checks.against.base === pr.base &&
-    history.some((d) => d.what === confirmedCorrection && d.at >= pushedAt && matches(d, pr));
+    confirmedBase &&
+    (made.checks.against.base === confirmedBase || made.checks.against.base === pr.base);
   if (
     isRecord(end) &&
-    (end.who !== (made.worker ?? 'forge') ||
+    (end.who !== worker ||
       end.end !== 'pushed' ||
       (end.pull !== undefined && end.pull !== pr.number && !(end.pull === null && corrected)) ||
       typeof end.at !== 'string' ||
@@ -162,6 +195,7 @@ export async function recover(
       branch !== pr.head ||
       sent !== pr.head ||
       !oid(base) ||
+      (isRecord(end) && end.pull === null && base !== confirmedBase) ||
       reviewed !== tree ||
       (await read('rev-list', '--parents', '-1', pr.head)) !== pr.head + ' ' + base
     )
@@ -190,7 +224,13 @@ export async function recover(
     )
       return 'obsolete' as const;
     if (made.released || granted) return;
-    return { id: task.id, added: task.added, at: made.at, tree };
+    return {
+      id: task.id,
+      added: task.added,
+      at: made.at,
+      tree,
+      ...(isRecord(end) && end.pull === null && { confirmedBase: base }),
+    };
   });
 }
 
@@ -343,7 +383,7 @@ export function addsAssertions(patch: string) {
 }
 
 /** An independently opened PR can prove what it contains, never who owns it. */
-export function matchingRepair(pr: Remote, tasks: Task[]) {
+export function matchingRepair(pr: Remote, tasks: Task[], includeText = false) {
   if (pr.fork || pr.draft || !pr.main || !oid(pr.tree) || !oid(pr.base)) return;
   const matches = tasks.filter((task) => {
     const made = task.forged;
@@ -363,13 +403,13 @@ export function matchingRepair(pr: Remote, tasks: Task[]) {
       review?.read &&
       !review.found.length &&
       review.tree === pr.tree &&
-      made.files.some((f) => f.added === null && f.removed === null)
+      (includeText || made.files.some((f) => f.added === null && f.removed === null))
     );
   });
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-export async function verifyAssets(folder: string, repo: string, pr: Remote, task: Task) {
+async function assets(folder: string, repo: string, pr: Remote, task: Task) {
   const made = task.forged;
   const tree = pr.tree;
   if (!made?.ok || !oid(tree) || atWork(folder, task.id)) return;
@@ -383,6 +423,151 @@ export async function verifyAssets(folder: string, repo: string, pr: Remote, tas
     if (!blobs?.size || binaries.some((file) => !blobs.has(file))) return;
     const entries = new Set((await read('ls-tree', '-z', tree, '--', ...blobs.keys())).split('\0'));
     for (const [name, blob] of blobs) if (!entries.has('100644 blob ' + blob + '\t' + name)) return;
-    return new Map(binaries.map((file) => [file, blobs.get(file)!]));
+    return { blobs, pins: new Map(binaries.map((file) => [file, blobs.get(file)!])) };
+  });
+}
+
+export async function verifyAssets(folder: string, repo: string, pr: Remote, task: Task) {
+  return (await assets(folder, repo, pr, task))?.pins;
+}
+
+/** The remote only supplies a tree for a single-commit PR. Recover the original
+ * one from Git and prove that just the test addition separates it from the tip. */
+async function publishedRepair(
+  folder: string,
+  repo: string,
+  pr: Remote,
+  tasks: Task[],
+  { parent, base }: NonNullable<RecordOfPull['publishedFix']>,
+) {
+  if (pr.fork || pr.draft || !pr.main || !oid(pr.head) || !oid(parent) || !oid(base)) return;
+  const tree = await inspect(folder, repo, async (read) => {
+    if (
+      (await read('rev-list', '--parents', '-1', pr.head)) !== pr.head + ' ' + parent ||
+      (await read('rev-list', '--parents', '-1', parent)) !== parent + ' ' + base
+    )
+      return;
+    return read('rev-parse', parent + '^{tree}');
+  });
+  if (!oid(tree)) return;
+  const original = { ...pr, head: parent, tree, base };
+  const task = matchingRepair(original, tasks);
+  if (!task) return;
+  const addition = await testAddition(folder, task, tree, pr.head);
+  if (addition && addsAssertions(addition.patch)) return { original, task };
+}
+
+export async function publishedAssets(...args: Parameters<typeof publishedRepair>) {
+  const proof = await publishedRepair(...args);
+  if (proof) return verifyAssets(args[0], args[1], proof.original, proof.task);
+}
+
+/** Prove the entire change. A separately opened branch gets no ongoing
+ * authority, even if Sentinel itself added tests to the previous commit. */
+export async function verifyRepair(
+  folder: string,
+  repo: string,
+  pr: Remote,
+  item: RecordOfPull,
+  tasks: Task[],
+  linked?: Task,
+) {
+  if (!oid(pr.head) || !oid(pr.base) || pr.fork || !pr.main || pr.draft || item.held) return;
+  const receipt = item.publishedFix;
+  const published =
+    receipt &&
+    !linked &&
+    receipt.base === pr.base &&
+    (await publishedRepair(folder, repo, pr, tasks, receipt));
+  if (receipt && !published) return;
+  const task = linked ?? (published ? published.task : matchingRepair(pr, tasks, true));
+  const made = task?.forged;
+  if (
+    !task ||
+    !eligible(task) ||
+    !made?.ok ||
+    made.more ||
+    made.released ||
+    atWork(folder, task.id) ||
+    waitingForStep(tasks, task.id) ||
+    !passedScripts(made.checks, task.repairs ? [task.repairs.script] : []) ||
+    (linked &&
+      ((!task.repairs && !item.attempts) ||
+        !made.opened?.ok ||
+        made.opened.end ||
+        !(item.recovered || made.opened.existing === pr.head || made.opened.routed === pr.head)))
+  )
+    return;
+  const review = lastReading(made.review);
+  if (!review?.read || review.found.length || !oid(review.tree)) return;
+  const original = review.tree;
+  const steps = made.checks.steps.map((s) => s.name);
+  const binary = made.files.some((f) => f.added === null);
+  // Only holds caused by incomplete evidence can be satisfied by a full
+  // diff, pinned binaries and a new verdict on every acceptance criterion.
+  if (
+    made.held?.some(
+      (h) =>
+        h.stops !== 'release' ||
+        !(
+          h.said === 'It is too long for the second reader, who was given a part of it.' ||
+          h.said ===
+            'The reader could not verify every current acceptance criterion. Review the evidence before release.' ||
+          (binary &&
+            /^It changes .+, which (?:is|are) no text\. The second reader was not shown (?:it|them)\.$/.test(
+              h.said,
+            ))
+        ),
+    )
+  )
+    return;
+  const approved = binary
+    ? await assets(folder, repo, { ...pr, tree: original }, task)
+    : { pins: undefined, blobs: new Map<string, string>() };
+  if (!approved) return;
+  return inspect(folder, repo, async (read) => {
+    if ((await read('rev-parse', '--verify', baseOf(task.id))) !== pr.base) return;
+    if (
+      linked &&
+      (await read('rev-parse', 'refs/heads/' + made.branch, sentOf(task.id))) !==
+        pr.head + '\n' + pr.head
+    )
+      return;
+    const tree = published || linked ? await read('rev-parse', pr.head + '^{tree}') : pr.tree;
+    if (
+      !oid(tree) ||
+      (!published && tree !== original) ||
+      (linked && (await read('rev-list', '--parents', '-1', pr.head)) !== pr.head + ' ' + pr.base)
+    )
+      return;
+    const diff = ['diff', '--no-color', '--no-renames', '--no-ext-diff', '--no-textconv', pr.base];
+    const raw = (await read(...diff, tree, '--raw', '-z')).split('\0');
+    if (
+      raw.length !== 2 * pr.files + 1 ||
+      raw.some(
+        (row, i) => i % 2 === 0 && row && !/^:(?:100644|000000) 100644 \w+ \w+ [AM]$/.test(row),
+      )
+    )
+      return;
+    const stats = (await read(...diff, original, '--numstat', '-z')).split('\0');
+    if (
+      stats.length !== pr.files + 1 ||
+      made.files.length !== pr.files ||
+      !made.files.every((f) =>
+        stats.includes([f.added ?? '-', f.removed ?? '-', f.path].join('\t')),
+      )
+    )
+      return;
+    const current = published ? (await read(...diff, tree, '--numstat', '-z')).split('\0') : stats;
+    const count = (index: number) =>
+      current.reduce((n, row) => n + (Number(row.split('\t')[index]) || 0), 0);
+    if (count(0) !== pr.additions || count(1) !== pr.deletions) return;
+    return {
+      task,
+      tree,
+      ...approved,
+      coverage: made.files.some((f) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(f.path)),
+      steps,
+    };
   });
 }
