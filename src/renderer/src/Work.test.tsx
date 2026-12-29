@@ -1,7 +1,7 @@
 // What Forge did for a task, drawn as text without a window: what it says of GitHub, and which
 // button opens a page there. What the sentences say is tested in forging.test.ts.
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Checks, Forged, Task } from '../../shared/board';
 import type { Forge, Preview } from '../../shared/forge';
 import type { Project } from '../../shared/project';
@@ -239,7 +239,11 @@ describe('Work', () => {
     expect(drawn(none, 'fix')).not.toContain('Forge was asked to revise the change on');
   });
 
-  const wired = (task: object, worker?: 'beacon') =>
+  const wired = (
+    task: object,
+    worker?: 'beacon',
+    patch = async () => ({ ok: true as const, text: '', cut: false }),
+  ) =>
     renderToStaticMarkup(
       <Work
         task={{ id: 4, auto: true, forged: change(), ...task } as Task}
@@ -253,13 +257,44 @@ describe('Work', () => {
         locked={false}
         start={() => {}}
         check={() => {}}
+        mend={() => {}}
         discard={() => {}}
-        patch={async () => ({ ok: true, text: '', cut: false })}
+        patch={patch}
         reveal={() => {}}
         openFolder={() => {}}
         revise={async () => true}
       />,
     );
+
+  it('keeps the saved change and fresh work available after cleanup on a reopened task', () => {
+    const checks = {
+      ran: true,
+      at,
+      steps: [{ name: 'test', ok: false, secs: 1, out: 'Saved failure' }],
+      left: [],
+    };
+    const opened = { ok: true, at, number: 12 };
+    const patch = vi.fn(async () => ({ ok: true as const, text: '', cut: false }));
+    const cleared = wired({ forged: change({ checks, opened, cleared: at }) }, undefined, patch);
+
+    expect(patch).not.toHaveBeenCalled();
+    expect(cleared).not.toContain('<li><details');
+    expect(buttons(cleared)).toEqual(['Re-run Forge', 'Copy branch']);
+    expect(cleared).toContain('Its folder on this Mac was removed when the task was closed.');
+    expect(cleared).toContain('gritship/task-4');
+    expect(cleared).toContain('src/Footer.tsx');
+    expect(cleared).toContain('+1 −1');
+    expect(cleared).toContain('Saved failure');
+    expect(cleared).toContain('Review with Sentinel');
+
+    const kept = wired({ forged: change({ checks, opened }) });
+    expect(kept).toContain('<li><details open');
+    expect(buttons(kept)).toContain('Reveal in Finder');
+    expect(buttons(kept)).toContain('Open folder');
+    expect(buttons(kept)).toContain('Revise with Forge');
+    expect(buttons(kept)).toContain('Have Forge correct it');
+    expect(buttons(kept)).toContain('Run the checks again');
+  });
 
   it('names the agent that made the change, also when its task became one for the other', () => {
     const all = buttons(wired({ kind: 'content' }, 'beacon'));
