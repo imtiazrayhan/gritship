@@ -146,6 +146,14 @@ it('offers finishing low-risk repairs as a separate opt-in only with repair and 
   expect(html).not.toContain('You still approve the merge.');
   expect(html).toContain('Automatic repair merges');
   expect(html).toContain('All verified GritShip repairs');
+  expect(html).toContain('Allow local checks when CI is unavailable');
+  const local = draw(
+    { ...settings, finishRepairs: true, finishVerified: true, localChecks: true },
+    { ci: 'failed', ciUnavailable: 'billing', merge: 'blocked' },
+  );
+  expect(local).toContain('CI unavailable');
+  expect(local).toContain('billing');
+  expect(local).not.toContain('CI passed');
   expect(draw(settings)).not.toContain('Automatic repair merges');
   const expanded = draw({ ...settings, finishRepairs: true, finishVerified: true });
   expect(expanded).toContain('including separately opened PRs');

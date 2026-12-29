@@ -8,13 +8,15 @@ import { isRecord } from './ask';
 import { isDate } from './board';
 import { supported } from './criteria';
 import { halted } from './exec';
-import { atWork, baseOf, lastReading, sentOf, testAddition, workOf } from './forge';
+import { atWork, baseOf, lastReading, sentOf, testAddition, unchangedMerge, workOf } from './forge';
 import { inClone, withCloneLock } from './git';
 import { load as activity } from './log';
 import { redact } from './redact';
+import { regressionId } from './regression';
 import { approvedBlobs } from './resources';
 import { leaksIn } from './secrets';
 import { oid, type Remote } from './sentinelGit';
+import { policy, useLocalChecks } from './sentinelPolicy';
 import { confirmedCorrection, type RecordOfPull } from './sentinelState';
 
 // Read only immutable objects and app-owned refs. Missing objects never trigger a fetch.
@@ -384,7 +386,8 @@ export function addsAssertions(patch: string) {
 
 /** An independently opened PR can prove what it contains, never who owns it. */
 export function matchingRepair(pr: Remote, tasks: Task[], includeText = false) {
-  if (pr.fork || pr.draft || !pr.main || !oid(pr.tree) || !oid(pr.base)) return;
+  const tree = pr.tree ?? (includeText ? pr.earlier?.tree : undefined);
+  if (pr.fork || pr.draft || !pr.main || !oid(tree) || !oid(pr.base)) return;
   const matches = tasks.filter((task) => {
     const made = task.forged;
     if (
@@ -402,7 +405,7 @@ export function matchingRepair(pr: Remote, tasks: Task[], includeText = false) {
     return (
       review?.read &&
       !review.found.length &&
-      review.tree === pr.tree &&
+      review.tree === tree &&
       (includeText || made.files.some((f) => f.added === null && f.removed === null))
     );
   });
@@ -474,13 +477,10 @@ export async function verifyRepair(
 ) {
   if (!oid(pr.head) || !oid(pr.base) || pr.fork || !pr.main || pr.draft || item.held) return;
   const receipt = item.publishedFix;
-  const published =
-    receipt &&
-    !linked &&
-    receipt.base === pr.base &&
-    (await publishedRepair(folder, repo, pr, tasks, receipt));
+  const published = receipt && !linked && (await publishedRepair(folder, repo, pr, tasks, receipt));
   if (receipt && !published) return;
   const task = linked ?? (published ? published.task : matchingRepair(pr, tasks, true));
+  const localChecks = useLocalChecks(pr, policy(folder));
   const made = task?.forged;
   if (
     !task ||
@@ -492,7 +492,7 @@ export async function verifyRepair(
     waitingForStep(tasks, task.id) ||
     !passedScripts(made.checks, task.repairs ? [task.repairs.script] : []) ||
     (linked &&
-      ((!task.repairs && !item.attempts) ||
+      ((!task.repairs && !item.attempts && !localChecks) ||
         !made.opened?.ok ||
         made.opened.end ||
         !(item.recovered || made.opened.existing === pr.head || made.opened.routed === pr.head)))
@@ -521,27 +521,46 @@ export async function verifyRepair(
     )
   )
     return;
+  const originalBase = linked
+    ? await inspect(folder, repo, (read) => read('rev-parse', '--verify', baseOf(task.id)))
+    : (receipt?.base ?? pr.earlier?.base ?? pr.base);
+  if (!oid(originalBase)) return;
+  const moved = originalBase !== pr.base;
+  if (
+    moved &&
+    (pr.method !== 'merge' || (!localChecks && (pr.merge !== 'clean' || pr.ci !== 'passed')))
+  )
+    return;
   const approved = binary
-    ? await assets(folder, repo, { ...pr, tree: original }, task)
+    ? await assets(folder, repo, { ...pr, base: originalBase, tree: original }, task)
     : { pins: undefined, blobs: new Map<string, string>() };
   if (!approved) return;
   return inspect(folder, repo, async (read) => {
-    if ((await read('rev-parse', '--verify', baseOf(task.id))) !== pr.base) return;
+    if ((await read('rev-parse', '--verify', baseOf(task.id))) !== originalBase) return;
     if (
       linked &&
       (await read('rev-parse', 'refs/heads/' + made.branch, sentOf(task.id))) !==
         pr.head + '\n' + pr.head
     )
       return;
-    const tree = published || linked ? await read('rev-parse', pr.head + '^{tree}') : pr.tree;
+    const tree =
+      published || linked || moved ? await read('rev-parse', pr.head + '^{tree}') : pr.tree;
     if (
       !oid(tree) ||
       (!published && tree !== original) ||
-      (linked && (await read('rev-list', '--parents', '-1', pr.head)) !== pr.head + ' ' + pr.base)
+      ((linked || (moved && !published)) &&
+        (await read('rev-list', '--parents', '-1', pr.head)) !== pr.head + ' ' + originalBase)
     )
       return;
-    const diff = ['diff', '--no-color', '--no-renames', '--no-ext-diff', '--no-textconv', pr.base];
-    const raw = (await read(...diff, tree, '--raw', '-z')).split('\0');
+    const diff = [
+      'diff',
+      '--no-color',
+      '--no-renames',
+      '--no-ext-diff',
+      '--no-textconv',
+      originalBase,
+    ];
+    const raw = (await read(...diff, tree, '--raw', '--no-abbrev', '-z')).split('\0');
     if (
       raw.length !== 2 * pr.files + 1 ||
       raw.some(
@@ -562,9 +581,29 @@ export async function verifyRepair(
     const count = (index: number) =>
       current.reduce((n, row) => n + (Number(row.split('\t')[index]) || 0), 0);
     if (count(0) !== pr.additions || count(1) !== pr.deletions) return;
+    // Keep the original publication intact. Check and review the actual merge
+    // tree only if every before and after blob, file mode and path still matches.
+    const proposed = moved
+      ? await unchangedMerge(path.join(folder, 'repo'), pr.head, pr.base, originalBase)
+      : tree;
+    if (!proposed) return;
+    // A saved reproduction belongs to the exact test added by this task.
+    const test = made.regression;
+    const regression =
+      task.defect &&
+      test &&
+      regressionId(test.file) === task.id &&
+      oid(test.blob) &&
+      raw.some(
+        (row, i) => i % 2 === 0 && row.endsWith(' ' + test.blob + ' A') && raw[i + 1] === test.file,
+      )
+        ? test.file
+        : undefined;
     return {
       task,
-      tree,
+      tree: proposed,
+      moved,
+      regression,
       ...approved,
       coverage: made.files.some((f) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(f.path)),
       steps,

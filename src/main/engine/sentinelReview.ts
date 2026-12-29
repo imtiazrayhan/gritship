@@ -52,6 +52,9 @@ function answer(value: unknown, task?: Task, coverage = false) {
     : null;
 }
 
+const reproduced = (file: string) =>
+  `Reproduced the defect with an isolated assertion on the original code. The same test passed on this proposed merge in ${file}.`;
+
 /** A PR description may predate a repair. Only report known steps from this exact preview. */
 function evidence(pr: Remote, task?: Task, focused?: readonly string[]) {
   const made = task?.forged;
@@ -88,9 +91,7 @@ function evidence(pr: Remote, task?: Task, focused?: readonly string[]) {
     file &&
     regressionId(file) === task.id &&
     passing(checks)?.regressions?.includes(file)
-      ? [
-          `Reproduced the defect with an isolated assertion on the original code. The same test passed on this proposed merge in ${file}.`,
-        ]
+      ? [reproduced(file)]
       : []),
     ...(empty.length ? [`No tests ran in ${empty.join(', ')}.`] : []),
   ].join(' ');
@@ -105,9 +106,20 @@ interface Verification {
   steps: string[];
   coverage: boolean;
   assets: number;
+  regression?: string;
 }
 
 function checkCoverage(pr: Remote, task?: Task) {
+  const made = task?.forged;
+  const against = made?.ok && made.checks?.ran && made.checks.against;
+  if (
+    against &&
+    against.samePatch &&
+    against.head === pr.head &&
+    against.base === pr.base &&
+    made.files.some((f) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(f.path))
+  )
+    return true;
   return task?.repairs?.script === 'test' && pr.files === 1 && pr.deletions > 0;
 }
 
@@ -147,9 +159,11 @@ export function request(
         : verified
           ? [
               'The complete PR matches saved GritShip work, including any verified test addition. The owner permits automatic merges of verified repairs, including matching separately opened PRs. Review every change independently. Report any unrelated change or remaining defect. Set owner to true for any sensitive change or unresolved uncertainty.',
-              'GitHub checks passed. GritShip ran these checks in isolation on this exact PR head and base and all passed: ' +
+              (pr.ciUnavailable ? 'GitHub CI is unavailable. ' : 'GitHub checks passed. ') +
+                'GritShip ran these checks in isolation on this exact PR head and base and all passed: ' +
                 verified.steps.join(', ') +
                 '. This supersedes stale check descriptions only for those checks.',
+              verified.regression && reproduced(verified.regression),
               verified.assets &&
                 'GritShip verified the bytes of all ' +
                   verified.assets +
@@ -157,7 +171,7 @@ export function request(
             ]
               .filter(Boolean)
               .join(' ')
-          : evidence(pr, task, focused),
+          : (pr.ciUnavailable ? 'GitHub CI is unavailable. ' : '') + evidence(pr, task, focused),
       productContext(load(folder)),
       told(folder, 'all', false),
       task

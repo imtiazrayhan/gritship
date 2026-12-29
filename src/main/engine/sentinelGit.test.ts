@@ -58,6 +58,95 @@ const diff = {
 };
 
 describe('the GitHub requests of Sentinel', () => {
+  const billing = {
+    __typename: 'CheckRun',
+    status: 'COMPLETED',
+    conclusion: 'FAILURE',
+    isRequired: false,
+    checkSuite: { app: { databaseId: 15368, slug: 'github-actions' }, commit: { oid: head } },
+    steps: { totalCount: 0 },
+    annotations: {
+      totalCount: 1,
+      nodes: [
+        {
+          annotationLevel: 'FAILURE',
+          message:
+            "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings",
+        },
+      ],
+    },
+  };
+  const unavailable = (nodes: unknown[], totalCount = nodes.length) => ({
+    ...row,
+    mergeStateStatus: 'UNSTABLE',
+    statusCheckRollup: { state: 'FAILURE', commit: { oid: head }, contexts: { totalCount, nodes } },
+  });
+  it('verifies optional GitHub billing failures on the listed head and again when reading a PR', async () => {
+    const data = unavailable([
+      billing,
+      { __typename: 'StatusContext', state: 'SUCCESS' },
+      { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS' },
+    ]);
+    const calls = response(page([data]), graph({ pr5: data }), graph({ pullRequest: data }));
+    const client = github('https://github.com/owner/site', '/test/gh', true);
+    expect((await client.list())[0]).toMatchObject({
+      ci: 'failed',
+      ciUnavailable: 'billing',
+      merge: 'blocked',
+    });
+    expect(await client.view(5)).toMatchObject({ ci: 'failed', ciUnavailable: 'billing' });
+    for (const call of calls.mock.calls.slice(1)) {
+      const q = JSON.parse(call[2]!.input!).query;
+      expect(q).toMatch(/isRequired\(pullRequestNumber:\s*5\)/);
+      expect(q).toContain('annotations(');
+      expect(q).toContain('steps(');
+    }
+  });
+  it('never treats failed, pending, required, incomplete or untrusted checks as unavailable', async () => {
+    const data = unavailable([billing]);
+    const variants = [
+      unavailable([{ ...billing, isRequired: true }]),
+      unavailable([{ ...billing, isRequired: undefined }]),
+      unavailable([{ ...billing, steps: { totalCount: 1 } }]),
+      unavailable([
+        {
+          ...billing,
+          checkSuite: { ...billing.checkSuite, app: { slug: 'github-actions', databaseId: 999 } },
+        },
+      ]),
+      unavailable([{ ...billing, checkSuite: { ...billing.checkSuite, commit: { oid: base } } }]),
+      unavailable([
+        {
+          ...billing,
+          annotations: {
+            totalCount: 1,
+            nodes: [{ annotationLevel: 'FAILURE', message: 'Process completed with exit code 1.' }],
+          },
+        },
+      ]),
+      unavailable([billing, { __typename: 'StatusContext', state: 'PENDING' }]),
+      unavailable([
+        billing,
+        { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'FAILURE' },
+      ]),
+      unavailable([billing], 2),
+      unavailable([]),
+      { ...data, statusCheckRollup: { ...data.statusCheckRollup, commit: { oid: base } } },
+      { ...data, mergeStateStatus: 'BLOCKED' },
+      { ...data, mergeable: 'CONFLICTING' },
+      { ...row, statusCheckRollup: undefined },
+      { ...row, statusCheckRollup: {} },
+      { ...row, statusCheckRollup: null, mergeStateStatus: 'BLOCKED' },
+    ];
+    response(
+      ...variants.map((pullRequest) => graph({ pullRequest })),
+      graph({ pullRequest: { ...row, statusCheckRollup: null } }),
+    );
+    const client = github('https://github.com/owner/site', '/test/gh', true);
+    for (let i = 0; i < variants.length; i++)
+      expect((await client.view(5)).ciUnavailable).toBeUndefined();
+    expect(await client.view(5)).toMatchObject({ ci: 'missing', ciUnavailable: 'absent' });
+  });
   it('never authorizes local fixes for a truncated branch name or sends a GitHub mutation', async () => {
     const tip = {
       oid: head,
@@ -114,9 +203,23 @@ describe('the GitHub requests of Sentinel', () => {
   });
   it('checks the live target on both list and view when an open PR reports an older base', async () => {
     const latest = 'e'.repeat(40);
-    const moved = { ...row, baseRef: { name: 'main', target: { oid: latest } } };
+    const tree = 'c'.repeat(40);
+    const moved = {
+      ...row,
+      baseRef: { name: 'main', target: { oid: latest } },
+      headRef: {
+        target: {
+          oid: head,
+          tree: { oid: tree },
+          parents: { totalCount: 1, nodes: [{ oid: base }] },
+        },
+      },
+    };
     const calls = response(page([moved]), graph({ pullRequest: moved }));
-    expect((await api.list())[0]?.base).toBe(latest);
+    const [pr] = await api.list();
+    expect(pr?.base).toBe(latest);
+    expect(pr?.tree).toBeUndefined();
+    expect(pr?.earlier).toEqual({ base, tree });
     expect((await api.view(5)).base).toBe(latest);
     for (const call of calls.mock.calls)
       expect(JSON.parse(call[2]!.input!).query).toContain('baseRef { name target { oid } }');
@@ -406,6 +509,46 @@ describe('the GitHub requests of Sentinel', () => {
     expect((await api.diff(other, undefined, new Map([[license.filename, base]]))).owner).toBe(
       true,
     );
+  });
+  it('recognizes manifest fixtures only inside verified tests and keeps real manifest edits sensitive', async () => {
+    const fixture =
+      "+const repo = repoOf({ 'package.json': pack({ test }), 'package-lock.json': lock });";
+    const write =
+      "+const result = await check(\n+  async (repo) => {\n+    const scripts = { test: 'vitest run' };\n+    fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ scripts }));\n+    fs.writeFileSync(path.join(repo, 'package-lock.json'), '{}');\n+  },";
+    const examples = [
+      [fixture, 'code.test.ts', false],
+      [write, 'check.test.ts', false],
+      [fixture, 'source.ts', true],
+      [fixture, 'package.json', true],
+      [write.replace('join(repo,', 'join(project,'), 'check.test.ts', true],
+      [write.replace('async (repo)', 'async (other)'), 'check.test.ts', true],
+      [
+        write.replace('+    const scripts', '@@ next hunk @@\n+    const scripts'),
+        'check.test.ts',
+        true,
+      ],
+      [
+        fixture.replace('lock });', "lock }); fs.writeFileSync('package.json', data);"),
+        'code.test.ts',
+        true,
+      ],
+      [write.replace('vitest run', 'secret'), 'check.test.ts', true],
+      ["+fs.writeFileSync(path.join(repo, 'package.json'), patch);", 'code.test.ts', true],
+    ] as const;
+    const added = (patch: string) => patch.split('\n').filter((l) => l.startsWith('+')).length;
+    const results = examples.map(([patch, filename]) => ({
+      ...diff,
+      files: [{ ...diff.files[0], filename, patch: '-old\n' + patch, additions: added(patch) }],
+    }));
+    response(graph({ pullRequest: row }), ...results, results[0]);
+    const pr = await api.view(5);
+    for (const [patch, , owner] of examples) {
+      expect(
+        (await api.diff({ ...pr, additions: added(patch) }, undefined, new Map())).owner,
+        patch,
+      ).toBe(owner);
+    }
+    expect((await api.diff(pr)).owner).toBe(true);
   });
   it('distinguishes an outdated base from a change that also needs a human reader', async () => {
     response(

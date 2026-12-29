@@ -4827,7 +4827,10 @@ describe('the push', () => {
           false,
           true,
         );
-      expect(await compare()).toMatchObject({ samePatch: true });
+      expect(await compare()).toMatchObject({
+        samePatch: true,
+        checkedTree: gitIn(at.clone, 'merge-tree', '--write-tree', base, head),
+      });
       // Git can merge a mode change without a conflict, but the resulting file differs.
       gitIn(at.from, 'update-index', '--chmod=+x', 'README.md');
       gitIn(at.from, 'commit', '-m', 'Make executable');

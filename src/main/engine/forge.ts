@@ -1668,10 +1668,18 @@ function further(before: Step, steps: readonly Step[]): boolean {
   return now.ok || now.alone === true || failure(now) !== failure(before);
 }
 
+const localObjects = {
+  plain: true,
+  env: { GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
+};
+
 async function mergeTree(clone: string, base: string, head: string) {
-  const merge = await inClone(clone, ['merge-tree', '--write-tree', base, head], 120_000, {
-    plain: true,
-  });
+  const merge = await inClone(
+    clone,
+    ['merge-tree', '--write-tree', base, head],
+    120_000,
+    localObjects,
+  );
   return merge.code === 0 ? commitName(merge.out.trim()) : null;
 }
 
@@ -3799,10 +3807,16 @@ export async function checkBase(
 
 // A clean merge alone can combine edits to the same file. Compare the paths,
 // modes and full before/after blob IDs with the change the reviewer will see.
-async function samePatch(clone: string, head: string, base: string, tree: string) {
-  const ancestor = await inClone(clone, ['merge-base', '--all', head, base]);
+async function samePatch(
+  clone: string,
+  head: string,
+  base: string,
+  tree: string,
+  expected?: string,
+) {
+  const ancestor = await inClone(clone, ['merge-base', '--all', head, base], 60_000, localObjects);
   const from = ancestor.code === 0 && commitName(ancestor.out.trim());
-  if (!from) return false;
+  if (!from || (expected && from !== expected)) return false;
   const diff = (a: string, b: string) =>
     inClone(
       clone,
@@ -3820,12 +3834,18 @@ async function samePatch(clone: string, head: string, base: string, tree: string
         '--',
       ],
       60_000,
-      { plain: true },
+      localObjects,
     );
   const before = await diff(from, head);
   if (before.code !== 0 || !before.out || before.out.includes('\uFFFD')) return false;
   const after = await diff(base, tree);
   return after.code === 0 && before.out === after.out;
+}
+
+/** Called under the clone lock. A clean merge can still change a reviewed file. */
+export async function unchangedMerge(clone: string, head: string, base: string, original: string) {
+  const tree = await mergeTree(clone, base, head);
+  return tree && (await samePatch(clone, head, base, tree, original)) ? tree : undefined;
 }
 
 /** Check the proposed merge in the normal sandbox. Neither checkout is changed. */
@@ -3842,6 +3862,7 @@ export async function checkPull(
   | (Checks & {
       regression?: Made['regression'];
       samePatch?: true;
+      checkedTree?: string;
       failedOnMerge?: string;
       failedOnBase?: Step;
     })
@@ -3894,7 +3915,7 @@ export async function checkPull(
   }
   const checks =
     compare && passedScripts(result, []) && (await samePatch(clone, head, base, tree))
-      ? { ...result, samePatch: true as const }
+      ? { ...result, samePatch: true as const, checkedTree: tree }
       : result;
   if (!missingRegression(task) || !active()) return checks;
   const reported = passing(checks)?.regressions;
