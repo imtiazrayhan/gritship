@@ -11,6 +11,7 @@ import { known as board } from './board';
 import { stopScope } from './exec';
 import {
   type checkPull,
+  type checkRepair,
   ended,
   follow,
   known as forgeState,
@@ -315,6 +316,274 @@ function testGap(kind = 'match') {
   return { ...p, tick, request, check, prepare, publish };
 }
 
+describe('verified repair merges', () => {
+  it('gives the independent reader the new checks and asks for coverage on a multi-file repair', () => {
+    const { folder } = project('autonomous');
+    const job = request(
+      folder,
+      { ...pr, files: 3 },
+      'change',
+      task,
+      ['reader'],
+      undefined,
+      undefined,
+      undefined,
+      { steps: ['test', 'build'], assets: 1, coverage: true },
+    );
+    expect(job.prompt).toContain('test, build');
+    expect(job.prompt).toContain('approved');
+    expect(job.prompt).not.toContain('No current check evidence');
+    expect(job.prompt).toContain('coveragePreserved');
+    expect(
+      job.check?.({
+        summary: 'Evidence',
+        findings: [],
+        owner: false,
+        criteria: [{ number: 1, status: 'supported', evidence: 'test' }],
+      }),
+    ).toBeTruthy();
+  });
+  const options = {
+    mode: 'autonomous',
+    requirePull: true,
+    repairForReview: true,
+    finishRepairs: true,
+    finishVerified: true,
+  };
+  const reviewed: Verdict = {
+    ...good,
+    coveragePreserved: true,
+    criteria: [
+      { criterion: task.done, status: 'supported', evidence: 'Verified on the proposed revision.' },
+    ],
+  };
+  it.each([
+    'verified',
+    'old policy',
+    'decision',
+    'owner',
+    'coverage',
+    'checks',
+    'incomplete',
+    'failed',
+    'no evidence',
+    'live unavailable',
+    'live disabled',
+    'approval withdrawn',
+    'task changed',
+    'lost base',
+    'withdrawn',
+    'moved',
+    'sensitive',
+    'held',
+    'approval',
+    'tree',
+    'worker disabled',
+    'different repo',
+  ])('verifies a larger worker repair at the moment of merge (%s)', async (kind) => {
+    const file = 'ui.test.ts';
+    const { folder, root, run, put, made, row, io, remote, git, get } = archived({
+      file,
+      before: 'old\n',
+      after: 'assert.ok(archive)\n'.repeat(96),
+    });
+    if (!made.checks?.ran) throw new Error();
+    row.additions = 96;
+    row.approval = kind === 'approval' ? 'required' : 'none';
+    const change = {
+      ...made,
+      files: [{ path: file, added: 96, removed: 1 }],
+      opened: { ...made.opened, existing: row.head },
+      checks: { ...made.checks, against: { head: row.head, base: row.base } },
+    };
+    put('board', {
+      tasks: [
+        {
+          ...task,
+          forged: change,
+          repairs: {
+            script: 'test',
+            out: 'FAIL ui.test.ts',
+            base: { at, commit: row.base, passed: false },
+          },
+        },
+      ],
+    });
+    io.review.mockResolvedValue({
+      ...good,
+      owner: true,
+      coveragePreserved: true,
+      ...(kind === 'decision' && { decision: true as const }),
+    });
+    await run();
+    const snapshot = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+    Object.assign(snapshot.pulls[0], {
+      ownerMerge: true,
+      attempts: 3,
+      sensitive: true,
+      held: kind === 'held',
+    });
+    put('sentinel', snapshot);
+    configure('demo', { ...options, finishVerified: kind !== 'old policy' }, root);
+    if (kind === 'verified') expect(get().pulls[0]?.next).toBe('verify');
+    if (kind === 'different repo')
+      git('remote', 'set-url', 'origin', 'https://github.com/other/demo');
+    if (kind === 'sensitive') remote.diff.mockResolvedValue({ owner: true, patch: 'auth.ts' });
+    io.review.mockClear().mockImplementation(async () => {
+      if (kind === 'withdrawn') configure('demo', { ...options, finishVerified: false }, root);
+      if (kind === 'live disabled') put('release', { on: false, url: 'https://example.com/' });
+      if (kind === 'approval withdrawn')
+        remote.view.mockResolvedValue({ ...row, approval: 'required' });
+      if (kind === 'task changed')
+        put('board', { tasks: [{ ...task, forged: change, approval: true }] });
+      if (kind === 'lost base') remote.view.mockResolvedValue({ ...row, base });
+      if (kind === 'moved') remote.view.mockResolvedValue({ ...row, head });
+      if (kind === 'tree') git('update-ref', '-d', 'refs/gritship/pushed/task-1');
+      if (kind === 'no evidence') return { ...good, coveragePreserved: true };
+      return { ...reviewed, owner: kind === 'owner', coveragePreserved: kind !== 'coverage' };
+    });
+    const check = vi
+      .fn<typeof checkRepair>()
+      .mockResolvedValue(kind === 'checks' ? null : made.checks);
+    if (kind === 'incomplete') check.mockResolvedValue({ ...made.checks, steps: [] });
+    if (kind === 'failed')
+      check.mockResolvedValue({
+        ...made.checks,
+        steps: made.checks.steps.map((s) => ({ ...s, ok: false })),
+      });
+    if (kind === 'live unavailable') io.look.mockResolvedValue(false);
+    const tick = () =>
+      refresh('demo', {
+        ...io,
+        automatic: (w) => !(kind === 'worker disabled' && w),
+        checkRepair: check,
+      });
+    const result = await tick();
+    if (kind === 'failed') expect(result.history[0]?.what).toContain('failed test');
+    if (kind === 'verified') {
+      expect(result.error).toBeNull();
+      expect(check).toHaveBeenCalledOnce();
+      expect(io.review).toHaveBeenCalledOnce();
+      expect(remote.merge).toHaveBeenCalledExactlyOnceWith(row, 'merge');
+      expect(get().pulls).toHaveLength(0);
+    } else {
+      if (kind === 'owner' || kind === 'checks') {
+        await tick();
+        expect(check).toHaveBeenCalledOnce();
+      }
+      expect(remote.merge).not.toHaveBeenCalled();
+    }
+  });
+  it.each(['matched', 'wrong tree', 'fork', 'old policy', 'ambiguous'])(
+    'verifies a separately opened text repair (%s)',
+    async (kind) => {
+      const { row, put, io, remote, root, made, git } = archived();
+      const taskData = {
+        ...task,
+        repairs: { script: 'test', out: 'offline' },
+        forged: {
+          ...made,
+          pushed: undefined,
+          opened: undefined,
+          files: [{ path: 'ui.ts', added: 1, removed: 0 }],
+        },
+      };
+      put('board', {
+        tasks: [taskData, ...(kind === 'ambiguous' ? [{ ...taskData, id: 2 }] : [])],
+      });
+      const other = {
+        ...row,
+        branch: 'other',
+        deletions: 0,
+        fork: kind === 'fork',
+        tree: kind === 'wrong tree' ? head : git('rev-parse', 'HEAD^{tree}'),
+      };
+      remote.list.mockResolvedValue([other]);
+      remote.view.mockResolvedValue(other);
+      configure('demo', { ...options, finishVerified: kind !== 'old policy' }, root);
+      io.review.mockResolvedValue(reviewed);
+      const check = vi.fn<typeof checkRepair>().mockResolvedValue(made.checks!);
+      await refresh('demo', { ...io, automatic: () => true, checkRepair: check });
+      expect(check).toHaveBeenCalledTimes(kind === 'matched' ? 1 : 0);
+      expect(remote.merge).toHaveBeenCalledTimes(kind === 'matched' ? 1 : 0);
+    },
+  );
+  it.each([
+    'published',
+    'original',
+    'no proof',
+    'tampered',
+    'other file',
+    'uncertain',
+    'lost grant',
+    'unrelated hold',
+    'changed base',
+  ])('can finish only a fully matched separately opened repair (%s)', async (kind) => {
+    const { other, git, tree, tick, run, remote, put, folder, io, root, made, publish } = testGap();
+    const parent = git('commit-tree', tree, '-p', other.base, '-m', 'assets');
+    other.head = parent;
+    other.additions = 3;
+    other.deletions = 0;
+    const proposal = (await tick()).pulls[0]!.proposal!;
+    const tip = git(
+      'commit-tree',
+      kind === 'other file' ? git('rev-parse', 'HEAD^{tree}') : proposal.tree,
+      '-p',
+      parent,
+      '-m',
+      'test',
+    );
+    const row: Remote =
+      kind === 'original' ? other : { ...other, head: tip, tree: undefined, additions: 4 };
+    if (kind === 'changed base') row.base = base;
+    remote.list.mockResolvedValue([row]);
+    remote.view.mockResolvedValue(row);
+    await run();
+    const snapshot = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+    const item = snapshot.pulls[0];
+    delete item.proposal;
+    item.review = { ...good, owner: true };
+    if (kind !== 'original' && kind !== 'no proof')
+      item.publishedFix = { parent, base: other.base };
+    put('sentinel', snapshot);
+    const saved = board('demo', root).tasks[0]!;
+    if (!saved.forged?.ok) throw new Error();
+    saved.forged.held = [
+      {
+        stops: 'release',
+        said:
+          kind === 'unrelated hold'
+            ? 'Changed database'
+            : 'It is too long for the second reader, who was given a part of it.',
+      },
+    ];
+    put('board', { tasks: [saved] });
+    configure('demo', options, root);
+    const check = vi.fn<typeof checkRepair>().mockResolvedValue(made.checks!);
+    remote.diff.mockClear();
+    io.review.mockClear().mockImplementation(async () => {
+      if (kind === 'tampered')
+        fs.writeFileSync(path.join(folder, 'work/task-1/assets/logo.png'), 'changed');
+      if (kind === 'lost grant') configure('demo', { ...options, requirePull: false }, root);
+      return kind === 'uncertain'
+        ? {
+            ...reviewed,
+            criteria: [{ criterion: task.done, status: 'uncertain', evidence: 'Missing proof.' }],
+          }
+        : reviewed;
+    });
+    const result = await refresh('demo', { ...io, automatic: () => true, checkRepair: check });
+    expect(publish).not.toHaveBeenCalled();
+    if (kind === 'published' || kind === 'original') {
+      expect(result.error).toBeNull();
+      expect(check).toHaveBeenCalledOnce();
+      expect(io.review.mock.calls[0]?.[3]?.id).toBe(task.id);
+      expect(remote.merge).toHaveBeenCalledExactlyOnceWith(row, 'merge');
+      expect(board('demo', root).tasks[0]?.closed).toBeUndefined();
+    } else expect(remote.merge).not.toHaveBeenCalled();
+  });
+});
+
 describe('Sentinel recovery', () => {
   it('accepts an assertion that splits a list with a regular expression ending in a star', () => {
     const patch =
@@ -457,6 +726,29 @@ describe('Sentinel recovery', () => {
       if (kind === 'decision') expect(io.review).toHaveBeenCalledTimes(1);
     }
   });
+  it('keeps the wider repair permission explicit and dependent on the existing grants', () => {
+    const { root, folder } = project();
+    const options = {
+      mode: 'autonomous',
+      requirePull: true,
+      repairForReview: true,
+      finishRepairs: true,
+      finishVerified: true,
+    };
+    configure('demo', options, root);
+    expect(policy(folder)).toEqual(options);
+    for (const override of [
+      { finishRepairs: false },
+      { repairForReview: false },
+      { requirePull: false },
+      { mode: 'assisted' },
+    ]) {
+      configure('demo', { ...options, ...override }, root);
+      expect(policy(folder).finishVerified).toBeUndefined();
+    }
+    expect(() => configure('demo', { ...options, finishVerified: 'yes' }, root)).toThrow();
+  });
+
   it('only remembers permission to finish repairs with autonomous repair and PR routing', () => {
     const { root, folder, put } = project('autonomous');
     const settings = {
@@ -690,68 +982,177 @@ describe('Sentinel recovery', () => {
     },
   );
 
-  it.each(['match', 'wrong PR', 'wrong commit', 'missing attempt', 'changed evidence'])(
-    'recovers a confirmed correction missing its PR number in Activity (%s)',
-    async (kind) => {
-      const { root, put, folder, run, tick, made, row, remote } = archived();
-      if (!made.checks?.ran) throw new Error();
-      const later = '2026-12-02T00:00:00.000Z';
-      const end = '2026-12-03T00:00:00.000Z';
-      put('board', {
-        tasks: [
-          {
-            ...task,
-            forged: {
-              ...made,
+  it.each([
+    'match',
+    'history rolled over',
+    'wrong PR',
+    'wrong commit',
+    'missing attempt',
+    'changed evidence',
+  ])('recovers a confirmed correction missing its PR number in Activity (%s)', async (kind) => {
+    const { root, put, folder, run, tick, made, row, remote, git, io } = archived();
+    if (!made.checks?.ran) throw new Error();
+    const later = '2026-12-02T00:00:00.000Z';
+    const end = '2026-12-03T00:00:00.000Z';
+    put('board', {
+      tasks: [
+        {
+          ...task,
+          forged: {
+            ...made,
+            at: later,
+            pushed: { ...made.pushed, at: end },
+            opened: { ...made.opened, at: end },
+            checks: {
+              ...made.checks,
               at: later,
-              pushed: { ...made.pushed, at: end },
-              opened: { ...made.opened, at: end },
-              checks: {
-                ...made.checks,
-                at: later,
-                against: { head: kind === 'changed evidence' ? head : row.head, base: row.base },
-              },
+              against: { head: kind === 'changed evidence' ? head : row.head, base: row.base },
             },
           },
-        ],
+        },
+      ],
+    });
+    put('activity', {
+      entries: [
+        { who: 'forge', did: 'ended', task: 1, at: end, end: 'pushed', pull: null },
+        { who: 'forge', did: 'began', task: 1, at: later },
+        {
+          who: 'forge',
+          did: 'ended',
+          task: 1,
+          at,
+          end: 'pushed',
+          pull: kind === 'wrong PR' ? 99 : row.number,
+        },
+      ],
+    });
+    await run();
+    const saved = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+    Object.assign(saved.pulls[0], {
+      attempts: kind === 'missing attempt' ? 0 : 1,
+      ownerMerge: true,
+    });
+    saved.history.unshift({
+      ...revision(row),
+      head: kind === 'wrong commit' ? head : row.head,
+      at: end,
+      what: 'Confirmed the corrected branch on GitHub.',
+    });
+    put('sentinel', saved);
+    const result = await tick();
+    expect(result.error).toBeNull();
+    if (kind === 'history rolled over') {
+      const fresh = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+      put('sentinel', { ...fresh, history: [] });
+      row.base = git(
+        'commit-tree',
+        git('rev-parse', row.base + '^{tree}'),
+        '-p',
+        row.base,
+        '-m',
+        'new base',
+      );
+      io.review.mockResolvedValue({ ...good, findings: ['Broken link'] });
+      io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+      await tick();
+      expect(io.repair).toHaveBeenCalledOnce();
+    } else if (kind === 'match') {
+      expect(result.pulls[0]).toMatchObject({
+        managed: 'existing',
+        recovered: true,
+        next: 'owner',
       });
+      expect(known('demo', root).pulls[0]?.managed).toBe('existing');
+    } else expect(result.pulls[0]?.managed).toBeUndefined();
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it.each(['failed', 'different PR', 'different base', 'unrelated stop'])(
+    'checks the last confirmed repair before siblings after a failed correction and base advance (%s)',
+    async (kind) => {
+      const { git, row, made, put, folder, run, tick, remote, io, root } = archived();
+      if (!made.checks?.ran) throw new Error();
+      const later = '2026-12-02T00:00:00.000Z';
+      const failed = '2026-12-03T00:00:00.000Z';
+      const moved = {
+        ...row,
+        base: git(
+          'commit-tree',
+          git('rev-parse', row.base + '^{tree}'),
+          '-p',
+          row.base,
+          '-m',
+          'advance',
+        ),
+      };
+      const activity = { who: 'forge', did: 'ended', task: 1, end: 'pushed' };
       put('activity', {
         entries: [
-          { who: 'forge', did: 'ended', task: 1, at: end, end: 'pushed', pull: null },
-          { who: 'forge', did: 'began', task: 1, at: later },
-          {
-            who: 'forge',
-            did: 'ended',
-            task: 1,
-            at,
-            end: 'pushed',
-            pull: kind === 'wrong PR' ? 99 : row.number,
-          },
+          { ...activity, at: failed, end: 'failed', pull: kind === 'different PR' ? 99 : null },
+          { ...activity, at: later, pull: null },
+          { ...activity, at, pull: row.number },
         ],
       });
+      const forged = {
+        ...made,
+        at: later,
+        pushed: { ...made.pushed, at: later },
+        opened: { ...made.opened, at: later },
+        checks: { ...made.checks, at: later, against: { head: row.head, base: row.base } },
+        unrevised: {
+          at: kind === 'unrelated stop' ? at : failed,
+          stop: 'failed',
+          detail: 'The correction is incomplete. Review the PR before continuing.',
+        },
+      };
+      const repairs = {
+        script: 'test',
+        out: 'FAIL ui.test.ts',
+        base: { commit: moved.base, passed: false, at: failed },
+      };
+      const siblings = [2, 3, 4].map((id) => ({
+        ...task,
+        id,
+        forged: {
+          ...made,
+          branch: 'gritship/task-' + id,
+          checks: {
+            ...made.checks,
+            steps: [{ name: 'test', ok: false, alone: true, secs: 1, out: 'failed' }],
+          },
+        },
+      }));
+      put('board', { tasks: [{ ...task, repairs, forged }, ...siblings] });
       await run();
       const saved = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
-      Object.assign(saved.pulls[0], {
-        attempts: kind === 'missing attempt' ? 0 : 1,
-        ownerMerge: true,
-      });
+      Object.assign(saved.pulls[0], { attempts: 2, ownerMerge: true });
       saved.history.unshift({
         ...revision(row),
-        head: kind === 'wrong commit' ? head : row.head,
-        at: end,
+        base: kind === 'different base' ? base : row.base,
+        at: later,
         what: 'Confirmed the corrected branch on GitHub.',
       });
       put('sentinel', saved);
+      remote.list.mockResolvedValue([
+        ...siblings.map(({ id }) => ({ ...moved, number: id, branch: 'other/' + id })),
+        moved,
+      ]);
+      remote.view.mockResolvedValue(moved);
+      io.review
+        .mockClear()
+        .mockResolvedValue({ ...good, owner: true, findings: ['Keep the runtime assertion'] });
+      io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
       const result = await tick();
       expect(result.error).toBeNull();
-      if (kind === 'match') {
-        expect(result.pulls[0]).toMatchObject({
-          managed: 'existing',
-          recovered: true,
-          next: 'owner',
-        });
-        expect(known('demo', root).pulls[0]?.managed).toBe('existing');
-      } else expect(result.pulls[0]?.managed).toBeUndefined();
+      if (kind === 'failed') {
+        expect(io.review.mock.calls[0]?.[1].number).toBe(row.number);
+        expect(io.repair).toHaveBeenCalledOnce();
+        expect(io.repair.mock.calls[0]?.[2]).toMatchObject({ base: moved.base, integrate: true });
+        expect(io.repair.mock.calls[0]?.[3]).toMatchObject({ recovery: true });
+      } else {
+        expect(result.pulls.find((x) => x.number === row.number)?.managed).toBeUndefined();
+        expect(io.repair).not.toHaveBeenCalled();
+      }
       expect(remote.merge).not.toHaveBeenCalled();
     },
   );
@@ -872,6 +1273,69 @@ describe('Sentinel recovery', () => {
       expect(result.pulls[0]?.next).toBe('owner');
       expect(io.repair).not.toHaveBeenCalled();
       expect(remote.merge).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['published', 'changed files', 'wrong parent', 'fork'])(
+    'recovers the approved files for a fresh read after publishing a test addition (%s)',
+    async (kind) => {
+      const { other, git, tree, tick, run, remote, put, folder, io, publish } = testGap();
+      const parent = git('commit-tree', tree, '-p', other.base, '-m', 'assets');
+      other.head = parent;
+      const proposal = (await tick()).pulls[0]!.proposal!;
+      const tip = git(
+        'commit-tree',
+        kind === 'changed files' ? git('rev-parse', 'HEAD^{tree}') : proposal.tree,
+        '-p',
+        parent,
+        '-m',
+        'test',
+      );
+      const sent = { ...other, tree: undefined, head: tip, fork: kind === 'fork' };
+      remote.list.mockResolvedValue([sent]);
+      remote.view.mockResolvedValue(sent);
+      await run();
+      const saved = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+      const item = saved.pulls[0];
+      delete item.review;
+      item.problem = 'GitHub did not provide a complete text diff. Review this PR on GitHub.';
+      saved.history.unshift({
+        ...revision(other),
+        head: kind === 'wrong parent' ? head : parent,
+        at,
+        what: 'Sentinel published the tested fix. Checking the new revision.',
+      });
+      put('sentinel', saved);
+      remote.diff.mockClear();
+      io.review.mockClear();
+      const after = await tick();
+      expect(after.error).toBeNull();
+      expect(after.pulls[0]?.next).toBe('owner');
+      if (kind === 'published') {
+        expect(remote.diff).toHaveBeenCalledWith(
+          sent,
+          new Map([['assets/logo.png', git('rev-parse', tree + ':assets/logo.png')]]),
+        );
+        expect(io.review).toHaveBeenCalledOnce();
+        expect(after.pulls[0]?.review?.owner).toBe(true);
+        await tick();
+        expect(io.review).toHaveBeenCalledOnce();
+        const fresh = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+        put('sentinel', { ...fresh, history: [] });
+        sent.base = git(
+          'commit-tree',
+          git('rev-parse', other.base + '^{tree}'),
+          '-p',
+          other.base,
+          '-m',
+          'new base',
+        );
+        await tick();
+        expect(remote.diff).toHaveBeenLastCalledWith(sent, expect.any(Map));
+        expect(io.review).toHaveBeenCalledTimes(2);
+      } else expect(remote.diff).not.toHaveBeenCalled();
+      expect(remote.merge).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
     },
   );
 

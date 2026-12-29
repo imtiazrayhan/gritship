@@ -13,11 +13,12 @@ export const chosen = (folder: string) => fs.existsSync(file(folder));
 
 function parse(value: unknown): Policy | null {
   if (!isRecord(value)) return null;
-  const { mode, requirePull, repairForReview, finishRepairs } = value;
+  const { mode, requirePull, repairForReview, finishRepairs, finishVerified } = value;
   if (
     typeof requirePull !== 'boolean' ||
     (repairForReview !== undefined && typeof repairForReview !== 'boolean') ||
     (finishRepairs !== undefined && typeof finishRepairs !== 'boolean') ||
+    (finishVerified !== undefined && typeof finishVerified !== 'boolean') ||
     (mode !== 'off' && mode !== 'review' && mode !== 'assisted' && mode !== 'autonomous')
   )
     return null;
@@ -28,7 +29,7 @@ function parse(value: unknown): Policy | null {
     ...(mode === 'autonomous' &&
       requirePull &&
       repairForReview &&
-      finishRepairs && { finishRepairs: true }),
+      finishRepairs && { finishRepairs: true, ...(finishVerified && { finishVerified: true }) }),
   };
 }
 

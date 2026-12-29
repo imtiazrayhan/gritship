@@ -92,6 +92,8 @@ export interface Policy {
   repairForReview?: boolean;
   /** Separate grant for small verified repairs, only with PR routing. */
   finishRepairs?: boolean;
+  /** Also finish larger and separately opened repairs after fresh verification. */
+  finishVerified?: boolean;
 }
 
 export interface Revision {
@@ -133,7 +135,16 @@ export interface Verdict {
 export interface Entry extends PullRequest {
   /** Next step for an enabled scheduler, before worker and project pauses. */
   next?:
-    'review' | 'prepare' | 'publish' | 'fix' | 'update' | 'merge' | 'recheck' | 'owner' | 'wait';
+    | 'review'
+    | 'prepare'
+    | 'publish'
+    | 'verify'
+    | 'fix'
+    | 'update'
+    | 'merge'
+    | 'recheck'
+    | 'owner'
+    | 'wait';
   proposal?: { tree: string; file: string; manual?: 'review' | 'attempted' };
   review?: Verdict;
   problem?: string;

@@ -782,6 +782,8 @@ export async function shut({
     TMPDIR: path.join(box, 'tmp'),
     LANG: 'en_US.UTF-8',
     CI: '1',
+    // Distinguish this offline, script-free install from a normal CI runner.
+    ...(phase === 'check' && { GRITSHIP_ISOLATED_CHECK: '1' }),
     NO_COLOR: '1',
     NEXT_TELEMETRY_DISABLED: '1',
     ASTRO_TELEMETRY_DISABLED: '1',

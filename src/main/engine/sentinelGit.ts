@@ -179,11 +179,18 @@ function parse(row: unknown, repo: Record<string, unknown>): Remote {
   };
 }
 
+export const incompleteDiff =
+  'GitHub did not provide a complete text diff. Review this PR on GitHub.';
+
 /** Use immutable commits even if the branch changes between the list and the review.
  * A missing file, a binary, or a patch truncated by GitHub is never a clean review. */
-function comparison(result: unknown, pr: PullRequest, pins?: ReadonlyMap<string, string>) {
-  const partial = () =>
-    new Error('GitHub did not provide a complete text diff. Review this PR on GitHub.');
+function comparison(
+  result: unknown,
+  pr: PullRequest,
+  pins?: ReadonlyMap<string, string>,
+  verified?: ReadonlyMap<string, string>,
+) {
+  const partial = () => new Error(incompleteDiff);
   if (
     !isRecord(result) ||
     !isRecord(result.base_commit) ||
@@ -196,6 +203,8 @@ function comparison(result: unknown, pr: PullRequest, pins?: ReadonlyMap<string,
   let plus = 0,
     minus = 0;
   const parts: string[] = [];
+  const changes: string[] = [];
+  let disabled = false;
   const remaining = new Map(pins);
   for (const file of result.files as unknown[]) {
     if (
@@ -209,6 +218,7 @@ function comparison(result: unknown, pr: PullRequest, pins?: ReadonlyMap<string,
       file.patch === undefined
     ) {
       remaining.delete(file.filename);
+      changes.push(file.filename);
       parts.push(JSON.stringify(['added', file.filename, 'Verified binary and license']));
       continue;
     }
@@ -230,6 +240,41 @@ function comparison(result: unknown, pr: PullRequest, pins?: ReadonlyMap<string,
       throw partial();
     plus += file.additions;
     minus += file.deletions;
+    if (verified) {
+      // Scan paths and changed lines, while still showing the reader the entire diff.
+      changes.push(JSON.stringify([file.previous_filename, file.filename]));
+      if (!(file.status === 'added' && oid(file.sha) && verified.get(file.filename) === file.sha)) {
+        let edits = file.patch
+          .split('\n')
+          .filter((line) => /^[+-]/.test(line))
+          .join('\n');
+        if (/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file.filename)) {
+          edits = edits.replace(
+            /^([+-][ \t]*const \w+ = path\.dirname\((?:load|require)\.resolve\(['"][\w@.-]+(?:\/[\w.-]+)*\/)package\.json(['"]\)\);)$/gm,
+            '$1metadata$2',
+          );
+          // A platform-specific case can keep its guard. The independent reader
+          // must still confirm the behaviour is tested on every supported path.
+          const guards = (sign: string, kind: string) =>
+            edits.split('\n').filter((line) => line.startsWith(sign) && line.includes('.' + kind))
+              .length;
+          if (
+            ['skipIf', 'runIf'].some((kind) => guards('+', kind) > guards('-', kind)) ||
+            /^\+.*\.(?:skipIf|runIf)\s*\(\s*(?:true|false|[01])\s*\)/m.test(edits) ||
+            /^\+.*(?:\.(?:skip|only|todo|fails)\b|\b(?:xit|xtest|xdescribe|fit|fdescribe)\s*\(|istanbul ignore|c8 ignore|v8 ignore)/m.test(
+              edits,
+            )
+          )
+            disabled = true;
+        }
+        changes.push(
+          edits.replace(
+            /^([+-][ \t]*const \w+ = )process\.env(?=(?:\.[A-Z_][A-Z0-9_]*|\[['"][A-Z_][A-Z0-9_]*['"]\])[ \t]*[!=]==)/gm,
+            '$1process',
+          ),
+        );
+      }
+    }
     parts.push(
       JSON.stringify([file.status, file.previous_filename, file.filename]) + '\n' + file.patch,
     );
@@ -243,11 +288,11 @@ function comparison(result: unknown, pr: PullRequest, pins?: ReadonlyMap<string,
     /auth|password|session|sign[-_ ]?(?:up|in)|log[-_ ]?in|oauth|permission|credential|secret|token|api[-_ ]?key|payment|checkout|billing|stripe|refund|paypal|charge|subscription|migrat|schema|database|\.sql\b|prisma|supabase|terraform|infra|docker|\.github|workflow|\.env\b|deploy|vercel\.json|netlify|kubernetes|package(?:-lock)?\.json|\.lock\b|\.ya?ml\b|\.tf\b|\.sh\b/i;
   // An ordinary property read is not a dotenv file. Keep the variable name
   // in the scan, and never exempt filenames, computed keys or assignments.
-  const scan = patch.replace(
+  const scan = (verified ? changes.join('\n') : patch).replace(
     /^([+ -](?:.*(?:[=(,:?]|\breturn\b))?[ \t]*)process\.env(?=(?:\.[A-Z_][A-Z0-9_]*|\[['"][A-Z_][A-Z0-9_]*['"]\])[ \t]*(?:[;),}\]]|(?:\|\||&&|\?\?)(?!=)|$))/gm,
     '$1process',
   );
-  const inspect = !!pins?.size || safe !== patch || sensitive.test(scan);
+  const inspect = (!verified && !!pins?.size) || disabled || safe !== patch || sensitive.test(scan);
   return {
     patch: safe,
     owner: result.behind_by !== 0 || inspect,
@@ -343,7 +388,11 @@ export function github(repo: string, bin = find()) {
       if (pr.number !== number) throw invalid();
       return pr;
     },
-    async diff(pr: PullRequest, pins?: ReadonlyMap<string, string>) {
+    async diff(
+      pr: PullRequest,
+      pins?: ReadonlyMap<string, string>,
+      verified?: ReadonlyMap<string, string>,
+    ) {
       if (!oid(pr.head) || !oid(pr.base)) throw invalid();
       const result = await api([
         'api',
@@ -351,7 +400,7 @@ export function github(repo: string, bin = find()) {
         'GET',
         `repos/${owner}/${name}/compare/${pr.base}...${pr.head}?per_page=1`,
       ]);
-      return comparison(result, pr, pins);
+      return comparison(result, pr, pins, verified);
     },
     async merge(pr: Revision, method: PullRequest['method']) {
       if (

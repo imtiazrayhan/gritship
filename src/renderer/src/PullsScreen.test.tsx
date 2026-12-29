@@ -52,6 +52,12 @@ it('explains which separately opened repair can be published while its merge sta
   expect(html).toContain('Sentinel will publish');
   expect(html).toContain('You decide whether to merge');
   expect(html).not.toContain('you also approve publishing');
+  const verified = draw(
+    { mode: 'autonomous', repairForReview: true, finishRepairs: true, finishVerified: true },
+    { next: 'publish', proposal: { file: 'ui.test.ts', tree: 'a'.repeat(40) } },
+  );
+  expect(verified).not.toContain('You decide whether to merge');
+  expect(verified).toContain('verify the whole PR');
   const manual = (manual: 'review' | 'attempted') =>
     draw(
       { mode: 'autonomous', repairForReview: true, finishRepairs: true },
@@ -138,6 +144,12 @@ it('offers finishing low-risk repairs as a separate opt-in only with repair and 
   expect(html).toContain('aria-checked="true" aria-label="' + label + '"');
   expect(html).toContain('80 changed lines');
   expect(html).not.toContain('You still approve the merge.');
+  expect(html).toContain('Automatic repair merges');
+  expect(html).toContain('All verified GritShip repairs');
+  expect(draw(settings)).not.toContain('Automatic repair merges');
+  const expanded = draw({ ...settings, finishRepairs: true, finishVerified: true });
+  expect(expanded).toContain('including separately opened PRs');
+  expect(expanded).not.toContain('80 changed lines');
 });
 
 it('separates Sentinel work, owner decisions and waits with the active PR visible', () => {
