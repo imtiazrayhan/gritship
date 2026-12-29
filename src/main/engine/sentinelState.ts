@@ -4,18 +4,38 @@ import type { Decision, PullRequest, Revision, Verdict } from '../../shared/sent
 import { isEngine, isRecord } from './ask';
 import { write } from './atomic';
 import { isDate } from './board';
+import { KNOWN } from './check';
 import { savedCriteria } from './criteria';
 import { line } from './profile';
 import { redact } from './redact';
 import { numbered, oid } from './sentinelGit';
+
+export const confirmedCorrection = 'Confirmed the corrected branch on GitHub.';
 
 export interface RecordOfPull {
   pr: PullRequest;
   context: string;
   held: boolean;
   attempts: number;
+  /** One retry after the cause of a stalled correction has been repaired. */
+  resumedBase?: string;
+  /** A local stop yields the next turn to another eligible PR. */
+  stopped?: string;
+  /** Still needs owner approval unless a separately permitted repair verifies. */
+  ownerMerge?: true;
+  unverifiedRepair?: true;
+  /** Valid only for this exact PR and the original reviewed publication. */
+  recovered?: { id: number; added: string; at: string; tree: string };
+  verifiedRepair?: number;
+  proposal?: { tree: string; file: string; manual?: 'review' | 'attempted' };
+  /** A failed merge check compared with the same script on this exact base. */
+  failure?: { script: string; shared: boolean };
+  /** A new base invalidates the diagnosis, but the same PR head still owes these checks. */
+  pendingChecks?: string[];
   retried?: string;
   retryAfter?: string;
+  /** Transient failures of a read or preview never spend a correction. */
+  interruptions?: number;
   baseChanged?: true;
   /** The base moved and neither the diff checks nor the reader found any other reason to stop. */
   behindOnly?: true;
@@ -32,7 +52,14 @@ export interface Snapshot {
   error: string | null;
   pulls: RecordOfPull[];
   // Retain holds and the correction count when a PR temporarily leaves the open list.
-  absent?: { number: number; held: boolean; attempts: number; closed?: true }[];
+  absent?: {
+    number: number;
+    held: boolean;
+    attempts: number;
+    ownerMerge?: true;
+    resumedBase?: string;
+    closed?: true;
+  }[];
   history: Decision[];
 }
 
@@ -57,6 +84,8 @@ export function valid(value: unknown): value is Revision {
 
 function verdict(v: unknown) {
   if (!isRecord(v) || !Array.isArray(v.findings)) return false;
+  if (v.decision !== undefined && (v.decision !== true || v.owner !== true)) return false;
+  if (v.coveragePreserved !== undefined && typeof v.coveragePreserved !== 'boolean') return false;
   if (v.criteria !== undefined) {
     const rows = savedCriteria(v.criteria);
     if (
@@ -79,15 +108,49 @@ function verdict(v: unknown) {
 }
 
 function record(v: unknown) {
+  if (!isRecord(v)) return false;
+  const { failure } = v;
   if (
-    !isRecord(v) ||
     typeof v.context !== 'string' ||
     !/^[a-f0-9]{64}$/.test(v.context) ||
     typeof v.held !== 'boolean' ||
     typeof v.attempts !== 'number' ||
     !Number.isSafeInteger(v.attempts) ||
     v.attempts < 0 ||
+    (v.resumedBase !== undefined && !oid(v.resumedBase)) ||
+    (v.stopped !== undefined && !isDate(v.stopped)) ||
+    (v.ownerMerge !== undefined && v.ownerMerge !== true) ||
+    (v.unverifiedRepair !== undefined && (v.unverifiedRepair !== true || v.ownerMerge !== true)) ||
+    (v.recovered !== undefined &&
+      (v.ownerMerge !== true ||
+        !isRecord(v.recovered) ||
+        !numbered(v.recovered.id) ||
+        !isDate(v.recovered.added) ||
+        !isDate(v.recovered.at) ||
+        !oid(v.recovered.tree))) ||
+    (v.verifiedRepair !== undefined && !numbered(v.verifiedRepair)) ||
+    (v.proposal !== undefined &&
+      (!numbered(v.verifiedRepair) ||
+        v.ownerMerge !== true ||
+        !isRecord(v.proposal) ||
+        (v.proposal.manual !== undefined &&
+          v.proposal.manual !== 'review' &&
+          v.proposal.manual !== 'attempted') ||
+        !oid(v.proposal.tree) ||
+        typeof v.proposal.file !== 'string' ||
+        !v.proposal.file ||
+        v.proposal.file.length > 1024)) ||
+    (failure !== undefined &&
+      (!isRecord(failure) ||
+        typeof failure.shared !== 'boolean' ||
+        !KNOWN.some((name) => name === failure.script))) ||
+    (v.pendingChecks !== undefined &&
+      (!Array.isArray(v.pendingChecks) ||
+        !v.pendingChecks.length ||
+        v.pendingChecks.length > KNOWN.length ||
+        !v.pendingChecks.every((s: unknown) => KNOWN.some((name) => name === s)))) ||
     (v.retryAfter !== undefined && !isDate(v.retryAfter)) ||
+    (v.interruptions !== undefined && (!numbered(v.interruptions) || !isDate(v.retryAfter))) ||
     (v.retried !== undefined && !isDate(v.retried)) ||
     (v.baseChanged !== undefined && v.baseChanged !== true) ||
     (v.behindOnly !== undefined && (v.behindOnly !== true || !verdict(v.review))) ||
@@ -136,6 +199,8 @@ export function load(folder: string, repo: string): Snapshot {
               isRecord(item) &&
               numbered(item.number) &&
               typeof item.held === 'boolean' &&
+              (item.ownerMerge === undefined || item.ownerMerge === true) &&
+              (item.resumedBase === undefined || oid(item.resumedBase)) &&
               typeof item.attempts === 'number' &&
               Number.isSafeInteger(item.attempts) &&
               item.attempts >= 0 &&

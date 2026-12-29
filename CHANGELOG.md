@@ -6,13 +6,33 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Added
 
+- Forge and Beacon can investigate draft repairs with up to two isolated diagnostic runs. Git reports the remaining conflict markers and whitespace errors for one more pass before the worker discards a draft.
+- When multiple checks report the same workspace failure on one base commit, Helm assigns the underlying repair once. Overview groups the affected tasks. Each check still runs independently on the new base.
+- **Finish low-risk repairs** lets Autonomous Sentinel merge a verified test or plain documentation repair in one file, up to 80 changed lines. Changes to a failing test setup require a fresh review confirming the original coverage. The switch starts off and requires PR routing and repairs for review.
+- Autonomous Sentinel gives shared repairs priority over routine corrections. After a shared fix lands, it can recheck, review and merge eligible PRs in sequence on each new base. Stalled corrections get one more attempt when their shared checks recover.
+- On a separately opened PR that matches a verified asset repair, Forge can correct a failing test proposal once. With both repair permissions and PR routing enabled, Sentinel can publish a checked and independently reviewed test addition. You decide whether to merge.
+- With repairs for review enabled, Sentinel can verify older worker branches from Helm and Git records, retry interrupted reviews and checks, and make one alternate attempt after two incomplete corrections. Required merge approvals stay in place.
+- Sentinel can verify a separately opened repair against its reviewed files, pinned assets and license. A test introduced after a previous repair can trigger a new priority 1 task without changing the original PR.
+- Autonomous Sentinel has a per-project **Repair PRs that need my review** switch. It starts off. When enabled, Forge and Beacon can push tested fixes to their own flagged PRs. By default you still approve each merge.
+- Sentinel checks whether a failed merge preview also fails on the default branch. It can request a fix on the PR or open one shared repair task for the failing check.
 - Activity shows Sentinel’s current operation and saved PR decisions. Filter by Sentinel or search by PR number. The project list also shows when Sentinel is working.
 - Team Chat and direct chats can check GitHub for PR counts and individual PR status. Ask “How many PRs merged today?” and follow up with “Which ones?” or “What about yesterday?”
 - Project updates include dated board totals, recent activity and work in progress. Agents can recall relevant earlier exchanges and look across this project’s chats when asked.
 - Search saved chats by message or agent, jump to a match, copy a reply and open linked PRs, tasks and conversations.
 
+### Changed
+
+- Sentinel distinguishes ordinary reads such as `process.env.FORCE_COLOR` from changes to `.env` files and flags sensitive variable names for review.
+- Autonomous Sentinel prioritizes shared repairs even when they have conflicts or still fail their assigned check. Helm counts failures found during merge previews and sends eligible PRs back for individual checks when the default branch recovers.
+- Automated PR work leaves the review count while Sentinel can advance it. Overview, Studio and the menu bar group eligible PRs under the shared repair blocking them.
+- Helm excludes outside PRs, drafts and held PRs from the backlog pause when it checks GitHub.
+
 ### Fixed
 
+- A background PR lookup could erase the worker’s ownership of a corrected branch. Sentinel keeps confirmed pushes across restarts and can recover older corrections when the Git and review records match.
+- When two shared checks blocked a PR, resolving the first could return the PR to “Needs you” while the other repair was still in progress.
+- A stopped correction could disconnect an open PR from its task and delay other PRs. Sentinel keeps the published revision through retries, confirms an interrupted push against GitHub and preserves required merge approvals.
+- Stale checks or missing regression evidence could leave a conflicted PR stuck. Sentinel can now request a repair, including when both branches added the same text file. The worker must rerun the required checks before pushing.
 - A reference such as “PR #12” no longer counts as permission to start or comment on task 12.
 - After an in-app update, GritShip now clears the previous app's archive so the next update can download. Older versions could report a connection or verification error during cleanup.
 

@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Forged, Note, Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
+import type { ScheduledPull } from '../../shared/sentinel';
 import type { Screen } from './desk';
 import { TaskScreen } from './TaskScreen';
 
@@ -78,6 +79,7 @@ const drawn = (
     said = {},
     models = {} as object | null,
     others = [] as Task[],
+    work = [] as ScheduledPull[],
     release = null as { on: boolean; url: string } | null,
   } = {},
 ) => {
@@ -94,7 +96,7 @@ const drawn = (
         state: {
           facts: {
             board,
-            helm: { on: true, waits: [] },
+            helm: { on: true, waits: [], ...(work.length && { sentinel: { work } }) },
             forge,
             beacon: null,
             agents: null,
@@ -118,6 +120,32 @@ const press = (text: string) => {
 const headings = (html: string) => [...html.matchAll(/<h2[^>]*>([^<]*)</g)].map(([, text]) => text);
 
 describe('one task', () => {
+  it('lists a preview failure under its repair only for the matching PR revision', () => {
+    const others: Task[] = [
+      {
+        ...task,
+        id: 1,
+        forged: { ...forged, pushed, opened: { ok: true, at, number: 14 } },
+      },
+    ];
+    const plan = {
+      id: 1,
+      number: 14,
+      head: pushed.commit,
+      added: task.added,
+      at,
+      action: 'shared' as const,
+      checks: ['build'],
+    };
+    const repair = { repairs: { script: 'build', out: null } };
+    expect(drawn(repair, { others, work: [plan] })).toContain(
+      '<dt>Affected tasks</dt><dd><p><a href="#/p/thing/tasks/1"',
+    );
+    expect(drawn(repair, { others, work: [{ ...plan, number: 15 }] })).not.toContain(
+      'Affected tasks',
+    );
+  });
+
   it('links a repair to the tasks with that same failure on the base', () => {
     const affected: Task = {
       ...task,

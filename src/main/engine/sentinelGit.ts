@@ -21,6 +21,8 @@ export const numbered = (x: unknown): x is number => count(x) && x > 0 && x <= 2
 const clean = (value: unknown, max: number) => line(redact(visible(value)), max);
 
 export interface Remote extends PullRequest {
+  /** Present only for a single commit directly on the live base. */
+  tree?: string;
   body: string;
   state: 'OPEN' | 'MERGED' | 'CLOSED';
   mergedAt?: string;
@@ -30,6 +32,7 @@ export interface Remote extends PullRequest {
 const fields = `
   number state mergedAt mergeCommit { oid } title body author { login } headRefName headRefOid
   baseRefName baseRefOid baseRef { name target { oid } }
+  headRef { target { ... on Commit { oid tree { oid } parents(first: 1) { totalCount nodes { oid } } } } }
   isCrossRepository isDraft changedFiles additions deletions mergeStateStatus mergeable
   statusCheckRollup { state contexts { totalCount } }
   reviewDecision latestOpinionatedReviews(first: 50) { totalCount nodes { state } }
@@ -125,8 +128,23 @@ function parse(row: unknown, repo: Record<string, unknown>): Remote {
     base = baseRef.target.oid;
   }
   const primary = repo.defaultBranchRef;
+  const tip = isRecord(row.headRef) && row.headRef.target;
+  const tree =
+    clean(branch, 255) === branch &&
+    isRecord(tip) &&
+    tip.oid === head &&
+    isRecord(tip.tree) &&
+    oid(tip.tree.oid) &&
+    isRecord(tip.parents) &&
+    tip.parents.totalCount === 1 &&
+    Array.isArray(tip.parents.nodes) &&
+    tip.parents.nodes.length === 1 &&
+    isRecord(tip.parents.nodes[0]) &&
+    tip.parents.nodes[0].oid === base &&
+    tip.tree.oid;
   return {
     number,
+    ...(tree && { tree }),
     head,
     base,
     branch: clean(branch, 255),
@@ -163,7 +181,7 @@ function parse(row: unknown, repo: Record<string, unknown>): Remote {
 
 /** Use immutable commits even if the branch changes between the list and the review.
  * A missing file, a binary, or a patch truncated by GitHub is never a clean review. */
-function comparison(result: unknown, pr: PullRequest) {
+function comparison(result: unknown, pr: PullRequest, pins?: ReadonlyMap<string, string>) {
   const partial = () =>
     new Error('GitHub did not provide a complete text diff. Review this PR on GitHub.');
   if (
@@ -178,7 +196,22 @@ function comparison(result: unknown, pr: PullRequest) {
   let plus = 0,
     minus = 0;
   const parts: string[] = [];
+  const remaining = new Map(pins);
   for (const file of result.files as unknown[]) {
+    if (
+      isRecord(file) &&
+      typeof file.filename === 'string' &&
+      oid(file.sha) &&
+      remaining.get(file.filename) === file.sha &&
+      file.status === 'added' &&
+      file.additions === 0 &&
+      file.deletions === 0 &&
+      file.patch === undefined
+    ) {
+      remaining.delete(file.filename);
+      parts.push(JSON.stringify(['added', file.filename, 'Verified binary and license']));
+      continue;
+    }
     if (
       !isRecord(file) ||
       typeof file.filename !== 'string' ||
@@ -201,14 +234,20 @@ function comparison(result: unknown, pr: PullRequest) {
       JSON.stringify([file.status, file.previous_filename, file.filename]) + '\n' + file.patch,
     );
   }
-  if (plus !== pr.additions || minus !== pr.deletions) throw partial();
+  if (remaining.size || plus !== pr.additions || minus !== pr.deletions) throw partial();
   const patch = parts.join('\n\n');
   if (patch.length > 60_000)
     throw new Error('This diff exceeds the 60,000 character review limit. Review it on GitHub.');
   const safe = redact(patch);
   const sensitive =
     /auth|password|session|sign[-_ ]?(?:up|in)|log[-_ ]?in|oauth|permission|credential|secret|token|api[-_ ]?key|payment|checkout|billing|stripe|refund|paypal|charge|subscription|migrat|schema|database|\.sql\b|prisma|supabase|terraform|infra|docker|\.github|workflow|\.env\b|deploy|vercel\.json|netlify|kubernetes|package(?:-lock)?\.json|\.lock\b|\.ya?ml\b|\.tf\b|\.sh\b/i;
-  const inspect = safe !== patch || sensitive.test(patch);
+  // An ordinary property read is not a dotenv file. Keep the variable name
+  // in the scan, and never exempt filenames, computed keys or assignments.
+  const scan = patch.replace(
+    /^([+ -](?:.*(?:[=(,:?]|\breturn\b))?[ \t]*)process\.env(?=(?:\.[A-Z_][A-Z0-9_]*|\[['"][A-Z_][A-Z0-9_]*['"]\])[ \t]*(?:[;),}\]]|(?:\|\||&&|\?\?)(?!=)|$))/gm,
+    '$1process',
+  );
+  const inspect = !!pins?.size || safe !== patch || sensitive.test(scan);
   return {
     patch: safe,
     owner: result.behind_by !== 0 || inspect,
@@ -304,7 +343,7 @@ export function github(repo: string, bin = find()) {
       if (pr.number !== number) throw invalid();
       return pr;
     },
-    async diff(pr: PullRequest) {
+    async diff(pr: PullRequest, pins?: ReadonlyMap<string, string>) {
       if (!oid(pr.head) || !oid(pr.base)) throw invalid();
       const result = await api([
         'api',
@@ -312,7 +351,7 @@ export function github(repo: string, bin = find()) {
         'GET',
         `repos/${owner}/${name}/compare/${pr.base}...${pr.head}?per_page=1`,
       ]);
-      return comparison(result, pr);
+      return comparison(result, pr, pins);
     },
     async merge(pr: Revision, method: PullRequest['method']) {
       if (

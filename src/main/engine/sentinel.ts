@@ -1,27 +1,61 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { initiativeOf } from '../../shared/initiative';
-import { affectedByCheck, passedScripts } from '../../shared/repairs';
+import { passedScripts, publication, repairsCheck } from '../../shared/repairs';
 import type { Task, Worker } from '../../shared/board';
 import type { Request, Sentinel } from '../../shared/sentinel';
 import { isRecord } from './ask';
-import { followed, known as board, rechecked } from './board';
+import { checkedBase, followed, forged, known as board, mending, rechecked } from './board';
 import { apart } from './diffGate';
 import { focusedSteps } from './check';
 import { halted, withScope } from './exec';
-import { atWork, checkPull, clear, repairPull } from './forge';
+import {
+  atWork,
+  branchOf,
+  checkPull,
+  clear,
+  incompleteCorrection,
+  prepareTestFix,
+  publishTestFix,
+  repairPull,
+  testAddition,
+  verifiedCorrection,
+} from './forge';
 import { jobs } from './jobs';
 import { find, short } from './profile';
 import { projectsRoot } from './project';
 import { missingRegression, regressionHold } from './regression';
 import { fine, stateOf as release } from './release';
 import { excerpts } from './sentinelContext';
-import { due, entry, linked, preview, repairKey } from './sentinelGate';
-import { github, numbered, type Remote } from './sentinelGit';
+import {
+  blockedByCheck,
+  due,
+  entry,
+  linked,
+  preview,
+  repairKey,
+  sharedChecks,
+} from './sentinelGate';
+import { github, numbered, oid, type Remote } from './sentinelGit';
+import {
+  addsAssertions,
+  matchingRepair,
+  recover,
+  verifyAssets,
+  verifyRoutine,
+} from './sentinelRecovery';
 import { autonomyOf } from './autonomy';
 import { fallback, policy, savePolicy } from './sentinelPolicy';
 import { review } from './sentinelReview';
-import { load, log, matches, save, valid, type RecordOfPull } from './sentinelState';
+import {
+  confirmedCorrection,
+  load,
+  log,
+  matches,
+  save,
+  valid,
+  type RecordOfPull,
+} from './sentinelState';
 import { stateOf } from './services';
 
 const busy = new Map<string, string>();
@@ -68,9 +102,10 @@ export function configure(value: unknown, next: unknown, root = projectsRoot) {
 // Store neither the PR body nor the patch. A change in intent also invalidates a
 // review, even if the commits are the same.
 function current(remote: Remote, tasks: Task[], old?: RecordOfPull): RecordOfPull {
-  const { body, state, ...pr } = remote;
+  const { body, state, tree, ...pr } = remote;
   if (state !== 'OPEN') throw new Error('This PR is no longer open. Refresh the list.');
   const task = linked(pr, tasks);
+  const separate = !task && tree && matchingRepair(remote, tasks);
   const context = crypto
     .createHash('sha256')
     .update(
@@ -89,6 +124,7 @@ function current(remote: Remote, tasks: Task[], old?: RecordOfPull): RecordOfPul
         task?.todo,
         task?.done,
         task && initiativeOf(tasks, task.id)?.acceptance,
+        ...(separate ? [tree, separate.id, separate.added, separate.forged?.at] : []),
       ]),
     )
     .digest('hex');
@@ -96,43 +132,48 @@ function current(remote: Remote, tasks: Task[], old?: RecordOfPull): RecordOfPul
     return { ...old, pr };
   // A fix can arrive outside the board. A change of base is a reason to run
   // fresh checks on the same branch, never evidence that the failure is gone.
-  const baseChanged =
-    old &&
-    old.pr.head === pr.head &&
-    old.pr.branch === pr.branch &&
-    old.pr.target === pr.target &&
-    old.pr.base !== pr.base;
+  const sameHead =
+    old && old.pr.head === pr.head && old.pr.branch === pr.branch && old.pr.target === pr.target;
+  const pendingChecks = sameHead ? sharedChecks(old) : [];
   return {
     pr,
     context,
     held: old?.held ?? false,
     attempts: old?.attempts ?? 0,
-    ...(baseChanged && { baseChanged: true as const }),
+    ...(old?.ownerMerge && { ownerMerge: true as const }),
+    ...(old?.resumedBase && { resumedBase: old.resumedBase }),
+    ...(sameHead && old.pr.base !== pr.base && { baseChanged: true as const }),
+    ...(pendingChecks.length && { pendingChecks }),
   };
 }
 
 interface Io {
   root: string;
   remote: ReturnType<typeof github>;
+  publish: typeof publishTestFix;
   review: typeof review;
+  prepare: typeof prepareTestFix;
   repair: typeof repairPull;
   recheck: typeof checkPull;
   look: (url: string, revision?: (commit: string) => void) => Promise<boolean>;
   /** Supplied only by Helm. Re-read switches after each wait. */
   automatic: (worker?: Worker) => boolean;
+  workerStarted: (folder: string, task: Task) => boolean;
   correcting: (worker: Worker) => void;
   /** Only the background scheduler can request a follow-up pass. */
   again: () => void;
   listed: () => void;
+  baseline: (commit: string) => Promise<boolean | undefined>;
 }
 
 function requested(value: unknown): value is Request {
   return (
     isRecord(value) &&
     valid(value) &&
-    ['review', 'merge', 'fix', 'hold', 'resume', 'recheck', 'update'].some(
-      (action) => value.action === action,
-    )
+    (((value.action === 'inspectFix' || value.action === 'publishFix') && oid(value.tree)) ||
+      ['review', 'merge', 'fix', 'hold', 'resume', 'recheck', 'update'].some(
+        (action) => value.action === action,
+      ))
   );
 }
 
@@ -163,6 +204,8 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     item.retryAfter = new Date(Date.now() + minutes * 60_000).toISOString();
   };
   let advanced = false;
+  let previewFix: Sentinel['previewFix'];
+  let stopped: number | undefined;
   let stale = false;
   let changedBase = false;
   const active = (worker?: Worker) =>
@@ -181,6 +224,17 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
   };
   const checkpoint = () => save(folder, state);
   const describe = (item: RecordOfPull) => entry(folder, item, policy(folder), tasks());
+  const retryLater = (item: RecordOfPull) => {
+    if (!io.automatic || !policy(folder).repairForReview || !describe(item).managed) return;
+    item.interruptions = Math.min(7, (item.interruptions ?? 0) + 1);
+    const minutes = Math.min(1440, 30 * 2 ** (item.interruptions - 1));
+    item.retryAfter = new Date(Date.now() + minutes * 60_000).toISOString();
+  };
+  const resumed = (item: RecordOfPull) => {
+    if (!item.interruptions) return;
+    delete item.interruptions;
+    delete item.retryAfter;
+  };
   const replace = (item: RecordOfPull) => {
     const at = state.pulls.findIndex((x) => x.pr.number === item.pr.number);
     if (at < 0) throw new Error('Refresh to find this pull request.');
@@ -188,18 +242,109 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     checkpoint();
   };
 
-  async function read(item: RecordOfPull, pr: Remote, scheduled = false) {
+  // A push may have reached GitHub just before a timeout or a restart. Only the
+  // exact commit recorded before that write can replace the last publication.
+  function reconcile(rows: Remote[]) {
+    const all = tasks();
+    let changed = false;
+    for (const task of all) {
+      const made = task.forged;
+      if (!made?.ok || !made.repair?.sending || atWork(folder, task.id)) continue;
+      const { repair, ...candidate } = made;
+      const { published, sending, tested } = repair;
+      if (!published.opened?.ok || !published.pushed?.ok || !sending) continue;
+      const { number, routed } = published.opened;
+      const pr = rows.find((p) => p.number === number);
+      if (
+        !pr ||
+        pr.fork ||
+        !pr.main ||
+        pr.state !== 'OPEN' ||
+        pr.branch !== branchOf(task.id) ||
+        pr.branch !== published.branch ||
+        pr.target !== published.pushed.base ||
+        pr.head !== sending ||
+        pr.head === published.pushed.commit ||
+        repo !== repair.repo ||
+        task.added !== repair.added ||
+        (made.pushed && made.pushed.commit !== sending) ||
+        made.released ||
+        made.cleared ||
+        !made.checks?.ran ||
+        !verifiedCorrection(task)
+      )
+        continue;
+      const at = made.pushed?.at ?? new Date().toISOString();
+      const saved = forged(
+        name,
+        task.id,
+        {
+          ...candidate,
+          pushed: { ok: true, at, commit: sending, base: pr.target },
+          opened: {
+            ok: true,
+            at,
+            number,
+            ...(routed === published.pushed.commit && { routed: sending }),
+            ...(!routed && repair.existing && { existing: sending }),
+          },
+          checks: tested
+            ? { ...made.checks, against: { head: sending, base: tested } }
+            : made.checks,
+        },
+        '',
+        root,
+      );
+      if (!saved.ok)
+        throw new Error('Could not record the confirmed correction on task #' + task.id + '.');
+      log(state, pr, confirmedCorrection);
+      changed = true;
+    }
+    return changed ? tasks() : all;
+  }
+
+  async function read(
+    item: RecordOfPull,
+    pr: Remote,
+    scheduled = false,
+    published?: ReadonlyMap<string, string>,
+  ) {
     check();
+    const retryingRead = !!item.problem;
     busy.set(folder, 'Reviewing #' + pr.number);
     delete item.review;
     delete item.problem;
     delete item.behindOnly;
     delete item.sensitive;
+    delete item.unverifiedRepair;
     delete item.reviewedChecks;
+    delete item.verifiedRepair;
+    delete item.proposal;
     checkpoint();
     try {
-      const diff = await remote.diff(pr);
+      const separate =
+        mode === 'autonomous' && policy(folder).repairForReview && matchingRepair(pr, tasks());
+      const pins = published ?? (separate && (await verifyAssets(folder, repo, pr, separate)));
       check();
+      const diff = pins ? await remote.diff(pr, pins) : await remote.diff(pr);
+      check();
+      if (
+        pins &&
+        separate &&
+        policy(folder).repairForReview &&
+        matchingRepair(pr, tasks())?.id === separate.id
+      ) {
+        item.verifiedRepair = separate.id;
+        log(
+          state,
+          pr,
+          'Matched the full reviewed tree of task #' +
+            separate.id +
+            ' and verified ' +
+            pins.size +
+            ' approved files and their license. Owner review required.',
+        );
+      }
       // On a busy branch most PRs trail the tip. Collect evidence before using
       // a review slot so the reviewer can assess the current merge in one pass.
       if (
@@ -237,10 +382,11 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       );
       check();
       const owner = result.owner || !!result.criteria?.some((row) => row.status === 'uncertain');
-      item.review = { ...result, owner: owner || diff.owner };
+      if (retryingRead || !item.retried) resumed(item);
+      item.review = { ...result, owner: owner || diff.owner || !!pins };
       if (focused) item.focused = 'reviewed';
       if (diff.owner && !diff.behindOnly) item.sensitive = true;
-      const proof = task?.forged?.ok && task.forged.checks;
+      const proof = task && publication(task)?.checks;
       if (proof && proof.ran && proof.against?.head === pr.head && proof.against.base === pr.base)
         item.reviewedChecks = proof.at;
       if (diff.behindOnly && !owner) item.behindOnly = true;
@@ -264,6 +410,13 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       if (!state.pulls.includes(item)) throw error;
       defer(item);
       item.problem = reason(error);
+      if (
+        /timed? out|timeout|ETIMEDOUT|ECONNRESET|temporarily unavailable|could not confirm a review/i.test(
+          item.problem,
+        )
+      )
+        retryLater(item);
+      else resumed(item);
       log(state, pr, item.problem);
     }
     checkpoint();
@@ -281,6 +434,170 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     return { item, pr };
   }
 
+  async function verified(old: RecordOfPull) {
+    const { item, pr } = await fresh(old);
+    const task = matchingRepair(pr, tasks());
+    if (
+      !task ||
+      !pr.tree ||
+      task.id !== item.verifiedRepair ||
+      !item.review?.findings.length ||
+      item.review.decision ||
+      !policy(folder).repairForReview ||
+      mode !== 'autonomous' ||
+      item.held ||
+      pr.branch === pr.target ||
+      (pr.approval !== 'approved' && pr.approval !== 'none')
+    )
+      throw new Error('This PR is no longer eligible for a local test fix.');
+    const pins = await verifyAssets(folder, repo, pr, task);
+    check();
+    if (!pins) {
+      delete item.proposal;
+      delete item.verifiedRepair;
+      throw new Error('Could not verify the original repair and approved assets.');
+    }
+    return { item, pr, task, pins, original: pr.tree, findings: item.review.findings };
+  }
+
+  async function prepare(old: RecordOfPull) {
+    busy.set(folder, 'Preparing a local test fix for #' + old.pr.number);
+    const { item, pr, task, pins, original, findings } = await verified(old);
+    const allowed = () =>
+      active('forge') &&
+      !!policy(folder).repairForReview &&
+      matchingRepair(pr, tasks())?.id === task.id;
+    if (!allowed() || describe(item).next !== 'prepare') return;
+    io.correcting?.('forge');
+    item.attempts++;
+    item.ownerMerge = true;
+    log(state, pr, 'Preparing a local test fix for task #' + task.id + '.');
+    checkpoint();
+    advanced = true;
+    const change = await (io.prepare ?? prepareTestFix)(
+      name,
+      task,
+      pr.base,
+      original,
+      findings,
+      allowed,
+      { root },
+    );
+    if (!change || !allowed()) {
+      log(state, pr, 'Could not verify a test-only correction. The branch is unchanged.');
+      return;
+    }
+    const diff = await remote.diff(pr, pins);
+    if (!allowed() || diff.patch.length + change.patch.length > 60_000) {
+      log(state, pr, 'Could not review the complete test fix. The branch is unchanged.');
+      return;
+    }
+    busy.set(folder, 'Reviewing the tested fix for #' + pr.number);
+    const result = await (io.review ?? review)(
+      folder,
+      pr,
+      diff.patch,
+      undefined,
+      undefined,
+      undefined,
+      { patch: change.patch, findings },
+    );
+    if (!allowed() || result.findings.length || result.decision) {
+      log(state, pr, 'The local test fix did not clear review. The branch is unchanged.');
+      return;
+    }
+    const latest = await verified(item);
+    if (!allowed()) return;
+    latest.item.proposal = {
+      tree: change.tree,
+      file: change.file,
+      ...(result.owner && { manual: 'review' as const }),
+    };
+    log(
+      state,
+      pr,
+      result.owner
+        ? 'A local test fix passed checks. The reviewer requested your approval to publish.'
+        : describe(latest.item).next === 'publish'
+          ? 'A test fix passed checks and a fresh review. Sentinel will verify the branch before publishing.'
+          : 'A local test fix passed checks and a fresh review. You can review and publish it.',
+    );
+  }
+
+  // Both paths use the tested tree, never a caller-supplied path or destination.
+  async function proposal(old: RecordOfPull, tree: string, publish: boolean) {
+    const invalid = () => new Error('The tested fix is no longer available. Refresh this PR.');
+    const automatic = !!io.automatic;
+    if (
+      describe(old).proposal?.tree !== tree ||
+      (automatic && (!publish || describe(old).next !== 'publish'))
+    )
+      throw invalid();
+    const { item, pr, task, pins, original } = await verified(old);
+    const change = await testAddition(folder, task, original, tree);
+    check();
+    if (!change || describe(item).proposal?.file !== change.file) {
+      if (!automatic) throw invalid();
+      delete item.proposal;
+      log(state, pr, 'The saved test fix could not be verified. The branch is unchanged.');
+      checkpoint();
+      return;
+    }
+    if (!publish) {
+      previewFix = { number: pr.number, tree, patch: change.patch };
+      return;
+    }
+    if (automatic && !addsAssertions(change.patch)) {
+      item.proposal!.manual = 'review';
+      log(state, pr, 'The test change needs your review before publication.');
+      checkpoint();
+      return;
+    }
+    const latest = await fresh(item);
+    const allowed = () =>
+      active(automatic ? 'forge' : undefined) &&
+      !!policy(folder).repairForReview &&
+      (!automatic || !!policy(folder).finishRepairs) &&
+      matchingRepair(latest.pr, tasks())?.id === task.id &&
+      !atWork(folder, task.id);
+    const next = describe(latest.item);
+    if (next.proposal?.tree !== tree || !allowed() || (automatic && next.next !== 'publish'))
+      throw invalid();
+    if (automatic) {
+      // A crash or lost response must never cause a second unattended push.
+      latest.item.proposal!.manual = 'attempted';
+      log(
+        state,
+        pr,
+        'Sentinel is publishing a verified test addition. You decide whether to merge.',
+      );
+      checkpoint();
+    }
+    const commit = await (io.publish ?? publishTestFix)(folder, repo, latest.pr, tree, allowed);
+    delete latest.item.proposal;
+    checkpoint();
+    log(
+      state,
+      pr,
+      (automatic ? 'Sentinel' : 'You') + ' published the tested fix. Checking the new revision.',
+    );
+    advanced = true;
+    const updated = await remote.view(pr.number);
+    const after = current(updated, tasks(), latest.item);
+    replace(after);
+    if (
+      updated.head !== commit ||
+      updated.base !== pr.base ||
+      updated.target !== pr.target ||
+      updated.branch !== pr.branch ||
+      updated.fork ||
+      !updated.main ||
+      updated.draft
+    )
+      throw invalid();
+    await read(after, updated, false, pins);
+  }
+
   async function perform(old: RecordOfPull, kind: 'merge' | 'fix' | 'review' | 'update') {
     const automatic = !!io.automatic;
     const origin = automatic ? 'Sentinel' : 'You';
@@ -288,13 +605,26 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     if (kind !== 'review' && mode !== 'assisted' && mode !== 'autonomous')
       throw new Error('Review only mode cannot merge or request corrections.');
     const before = release(folder);
-    const routing = policy(folder).requirePull;
+    const { requirePull: routing, repairForReview } = policy(folder);
     if (
       automatic &&
       kind === 'merge' &&
       (before.url ? !(await look(before.url)) : !fallback(folder))
     )
       throw new Error('The live page did not answer. Automatic merge paused.');
+    // Leave the owner restriction intact. Verify the exact local publication
+    // before the final GitHub read, then evaluate the live grant once more.
+    const finishing = automatic && kind === 'merge' && old.ownerMerge;
+    const checked = finishing && linked(old.pr, tasks());
+    if (finishing) {
+      if (!checked || describe(old).next !== 'merge') return;
+      if (!(await verifyRoutine(folder, repo, old, checked))) {
+        old.unverifiedRepair = true;
+        log(state, old.pr, 'Could not verify a low-risk repair. Owner review needed.');
+        checkpoint();
+        return;
+      }
+    }
     const { item, pr } = await fresh(old);
     if (pr.draft || item.held) throw new Error('Resume the PR or mark it ready before continuing.');
     if (kind === 'review') {
@@ -303,6 +633,11 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     }
     const now = describe(item);
     const task = now.task;
+    if (
+      finishing &&
+      (now.next !== 'merge' || JSON.stringify(checked) !== JSON.stringify(linked(pr, tasks())))
+    )
+      return;
     if (
       automatic &&
       (mode !== 'autonomous' ||
@@ -315,16 +650,61 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       const update = kind === 'update';
       if (!(update ? now.canUpdate : now.canFix) || !task || !item.review)
         throw new Error('This change cannot be corrected automatically.');
+      const linkedTask = linked(pr, tasks());
+      const pending = linkedTask?.forged?.ok && linkedTask.forged.repair;
+      // A staged correction already has its own expected tree and base. Forge
+      // checks those against the local files before touching the worktree.
+      if (automatic && item.recovered && !pending) {
+        const proof =
+          linkedTask &&
+          io.workerStarted?.(folder, linkedTask) &&
+          (await recover(folder, repo, item, linkedTask, state.history));
+        check();
+        if (!proof || proof === 'obsolete' || proof.tree !== item.recovered.tree) {
+          delete item.recovered;
+          log(
+            state,
+            pr,
+            'The original worker push could no longer be verified. Automatic repair stopped.',
+          );
+          return;
+        }
+        if (!describe(item).automaticFix || !active(task.worker)) return;
+      }
+      const original = linkedTask && publication(linkedTask);
+      const regression = original?.held?.some(regressionHold);
+      const checks = original?.checks;
+      const forReview =
+        automatic && repairForReview && (item.sensitive || (item.review.owner && !item.behindOnly));
+      const resume = automatic && now.resuming;
+      const recovery =
+        automatic && repairForReview && item.attempts === 2 && !continuous() && !resume;
+      const integrate =
+        !update &&
+        pr.merge !== 'conflicts' &&
+        (forReview ||
+          pending ||
+          item.failure ||
+          regression ||
+          item.baseChanged ||
+          (checks && checks.ran && (checks.against || checks.steps.some((s) => s.alone))));
+      // Persist the merge restriction before the worker can push. A new head,
+      // a green review or a lost response must not turn this into a release grant.
+      if (forReview) item.ownerMerge = true;
       busy.set(folder, 'Requesting changes on #' + pr.number);
+      if (resume) item.resumedBase = pr.base;
       item.attempts++;
+      delete item.stopped;
       defer(item);
       io.correcting?.(task.worker);
       log(
         state,
         pr,
-        update
-          ? origin + ' requested an update to the repaired base.'
-          : origin +
+        resume
+          ? 'The shared checks passed. Retrying the correction on the repaired base.'
+          : update
+            ? origin + ' requested an update to the repaired base.'
+            : origin +
               ' requested a correction from ' +
               (task.worker === 'forge' ? 'Forge.' : 'Beacon.'),
       );
@@ -334,11 +714,45 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         task.id,
         {
           head: pr.head,
+          ...(now.managed === 'existing' && { existing: true as const }),
+          verify: async () => {
+            if (!active(task.worker)) return false;
+            const latest = await remote.view(pr.number);
+            if (
+              latest.state !== 'OPEN' ||
+              latest.draft ||
+              !latest.main ||
+              latest.fork ||
+              latest.approval === 'changes' ||
+              latest.approval === 'unknown' ||
+              !matches(pr, latest) ||
+              latest.branch !== pr.branch
+            )
+              return false;
+            const all = tasks();
+            const bound = linked(latest, all);
+            return (
+              bound?.id === task.id &&
+              bound.added === linkedTask?.added &&
+              current(latest, all).context === item.context
+            );
+          },
           ...(pr.merge === 'conflicts' && { base: pr.base }),
           ...(update && { base: pr.base, update: true as const }),
+          ...(integrate && { base: pr.base, integrate: true as const }),
           found: update
             ? []
             : [
+                ...(resume
+                  ? [
+                      'The shared checks have passed on the current base. Reconcile this PR with that fix, keeping the original intent and all tests.',
+                    ]
+                  : []),
+                ...(recovery
+                  ? [
+                      'Two earlier attempts left an incomplete correction. Start from the current files, check every finding, resolve all conflict markers and check changed lines for whitespace errors. Preserve both intended behaviors and all tests. Report a decision only if the requirements conflict.',
+                    ]
+                  : []),
                 ...(pr.merge === 'conflicts'
                   ? [
                       'Resolve the text conflict, keeping the current default branch changes and the intended behavior of this task.',
@@ -349,31 +763,108 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
                       'GitHub CI failed for this revision. Fix only a cause you can verify in this change. Do not weaken checks. If the cause is unclear, report the blocker.',
                     ]
                   : []),
+                ...(item.failure && !item.failure.shared
+                  ? [
+                      'The ' +
+                        item.failure.script +
+                        ' check fails on the proposed merge and passes on the default branch. Reproduce and fix the cause in this change. Preserve the checks.',
+                    ]
+                  : []),
+                ...(item.failure?.shared &&
+                repairsCheck(linkedTask, item.failure.script, pr.base, tasks())
+                  ? [
+                      'This repair still fails the ' +
+                        item.failure.script +
+                        ' check on the proposed merge. Fix the underlying cause on the current base. Preserve every check and its dependencies.',
+                    ]
+                  : []),
+                ...(regression
+                  ? [
+                      'Repair the standalone regression test for this task. It must demonstrate the original defect with an isolated assertion failure on the unchanged base, then pass on the fix. Do not weaken existing tests.',
+                    ]
+                  : []),
+                ...(item.review.criteria ?? [])
+                  .filter((row) => row.status === 'uncertain')
+                  .map(
+                    (row) =>
+                      'Supply a focused test or a verifiable fix for this requirement. If it needs a product decision, report the blocker. Do not weaken checks. Requirement: ' +
+                      row.criterion +
+                      ' Evidence gap: ' +
+                      row.evidence,
+                  ),
                 ...item.review.findings,
               ],
           allowed: () => {
             if (!active(task.worker)) return false;
+            const permitted = tasks().find((t) => t.id === task.id);
+            if (
+              !permitted?.auto ||
+              permitted.added !== linkedTask?.added ||
+              permitted.closed ||
+              permitted.outside ||
+              permitted.approval
+            )
+              return false;
             if (!automatic) return true;
             const current = release(folder);
+            const settings = policy(folder);
             return (
-              policy(folder).requirePull === routing &&
-              !tasks().find((t) => t.id === task.id)?.approval &&
+              settings.requirePull === routing &&
+              settings.repairForReview === repairForReview &&
               current.on === before.on &&
               current.url === before.url &&
               current.script === before.script
             );
           },
         },
-        { root },
+        { root, ...(recovery && { recovery: true }) },
       );
-      if (!result.ok)
-        throw new Error('Correction could not start. ' + (result.detail ?? result.why));
-      const changed = result.board.tasks.find((t) => t.id === task.id)?.forged;
-      if (!changed?.ok || !changed.pushed?.ok || changed.pushed.commit === pr.head)
-        throw new Error('No new revision was pushed. Check task #' + task.id + '.');
+      const changed = result.ok && result.board.tasks.find((t) => t.id === task.id)?.forged;
+      if (!changed || !changed.ok || !changed.pushed?.ok || changed.pushed.commit === pr.head) {
+        const failed =
+          changed &&
+          changed.ok &&
+          changed.repair &&
+          changed.checks?.ran &&
+          changed.checks.steps.filter((s) => !s.ok).map((s) => s.name);
+        const why =
+          failed && failed.length
+            ? 'The local correction for task #' +
+              task.id +
+              ' did not pass ' +
+              failed.join(', ') +
+              '. The published PR is unchanged.'
+            : result.ok
+              ? changed &&
+                changed.ok &&
+                changed.unrevised?.stop === 'failed' &&
+                changed.unrevised.detail === incompleteCorrection
+                ? 'Correction incomplete on task #' + task.id + '. The published PR is unchanged.'
+                : 'No new revision was confirmed for task #' + task.id + '.'
+              : 'Correction could not start. ' + (result.detail ?? result.why);
+        if (!automatic) throw new Error(why);
+        check();
+        if (!result.ok && result.why === 'busy' && repairForReview) {
+          // A competing job won the slot. No worker began a correction.
+          item.attempts--;
+          if (resume) delete item.resumedBase;
+          retryLater(item);
+        } else resumed(item);
+        item.stopped = new Date().toISOString();
+        stopped = pr.number;
+        log(
+          state,
+          pr,
+          item.interruptions ? 'The worker is busy. Sentinel will retry automatically.' : why,
+        );
+        advanced = true;
+        checkpoint();
+        return;
+      }
       check();
       const updated = await remote.view(pr.number);
-      const next = current(updated, tasks(), item);
+      check();
+      const next = current(updated, reconcile([updated]), item);
       replace(next);
       if (updated.head !== changed.pushed.commit || !linked(updated, tasks()))
         throw new Error('The corrected branch changed. Refresh to review it.');
@@ -387,7 +878,13 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     // hold in place until the PR disappears or the owner explicitly resumes it.
     item.held = true;
     busy.set(folder, 'Merging #' + pr.number);
-    log(state, pr, origin + ' requested a merge into ' + pr.target + '.');
+    log(
+      state,
+      pr,
+      finishing
+        ? 'Sentinel verified a low-risk repair and requested a merge into ' + pr.target + '.'
+        : origin + ' requested a merge into ' + pr.target + '.',
+    );
     checkpoint();
     check();
     const commit = await remote.merge(pr, pr.method);
@@ -441,7 +938,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     const { item, pr } = await fresh(old);
     const start = candidate(item, reviewing);
     if (!start) throw new Error('This proposed merge is no longer eligible for a recheck.');
-    if (io.automatic && !due(item, start, continuous())) return;
+    if (io.automatic && !due(item, start, continuous() || !!item.interruptions)) return;
     busy.set(folder, 'Rechecking #' + pr.number);
     // Checkpoint before starting the sandbox. A failed run must not spin every round.
     if (start.focused) item.focused = 'attempted';
@@ -459,21 +956,10 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       start.focused,
       pr.merge === 'clean' && pr.method === 'merge',
     );
-    if (!passedScripts(result, start.required)) {
-      // A changed base gets a full attempt first. If it still fails, the next
-      // round can collect independent evidence without lifting the shared hold.
-      if (
-        io.automatic &&
-        item.baseChanged &&
-        !start.focused &&
-        candidate({ ...item, baseChanged: undefined })?.focused
-      )
-        delete item.baseChanged;
-      log(state, pr, 'Local recheck did not pass. The original checks still apply.');
-      checkpoint();
-      return;
-    }
-    const latest = (await fresh(item)).item;
+    const failed = !start.focused && result?.ran ? result.failedOnMerge : undefined;
+    const shared = !start.focused && result?.ran ? result.failedOnBase : undefined;
+    const passed = passedScripts(result, start.required);
+    const latest = failed || shared || passed ? (await fresh(item)).item : item;
     const end = candidate(latest, reviewing);
     if (
       !end ||
@@ -483,6 +969,81 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       end.focused !== start.focused
     )
       throw new Error('The task changed during checks. The result was discarded.');
+    if (!passed) {
+      if (
+        !result ||
+        (!result.ran &&
+          !result.marks &&
+          (result.why === 'failed' || result.why === 'install') &&
+          /timed? out|timeout|ETIMEDOUT|ECONNRESET|temporarily unavailable/i.test(
+            result.detail ?? '',
+          ))
+      ) {
+        retryLater(latest);
+        if (latest.interruptions) {
+          log(state, pr, 'The merge preview was interrupted. Sentinel will retry automatically.');
+          checkpoint();
+          return;
+        }
+      }
+      resumed(latest);
+      // A changed base gets a full attempt first. If it still fails, the next
+      // round can collect independent evidence without lifting the shared hold.
+      if (
+        io.automatic &&
+        latest.baseChanged &&
+        !start.focused &&
+        candidate({ ...latest, baseChanged: undefined })?.focused
+      )
+        delete latest.baseChanged;
+      if (latest.failure?.shared && (shared || failed)) latest.pendingChecks = sharedChecks(latest);
+      if (shared && !shared.ok) {
+        latest.failure = { script: shared.name, shared: true };
+        const current = linked(pr, tasks());
+        const own = current?.repairs?.script === shared.name;
+        if (
+          io.automatic &&
+          mode === 'autonomous' &&
+          active('forge') &&
+          describe(latest).managed &&
+          current?.forged?.ok
+        ) {
+          if (!own) mending(name, shared.name, shared.out, current.forged.by, root);
+          const repair = own
+            ? current
+            : tasks().find(
+                (t) => !t.closed && !t.repairs?.replacedBy && t.repairs?.script === shared.name,
+              );
+          if (repair)
+            checkedBase(
+              name,
+              repair,
+              new Date().toISOString(),
+              { commit: pr.base, step: shared },
+              root,
+            );
+        }
+        log(
+          state,
+          pr,
+          repairsCheck(current, shared.name, pr.base, tasks())
+            ? 'The proposed repair still fails the ' + shared.name + ' check.'
+            : 'The ' +
+                shared.name +
+                ' check also failed on the default branch. Repair that check before retrying this PR.',
+        );
+      } else if (failed) {
+        latest.failure = { script: failed, shared: false };
+        log(
+          state,
+          pr,
+          'The ' + failed + ' check failed on the proposed merge but passed on the default branch.',
+        );
+      } else log(state, pr, 'Local recheck did not pass. The original checks still apply.');
+      checkpoint();
+      return;
+    }
+    resumed(latest);
     if (start.focused) {
       latest.focused = 'passed';
       log(state, pr, 'Focused tests passed. The base failure still blocks release.');
@@ -503,11 +1064,16 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       ).ok
     )
       throw new Error('The task changed during checks. The result was discarded.');
+    delete latest.failure;
+    delete latest.pendingChecks;
     if (missingRegression(linked(pr, tasks()))) {
       // Keep an inconclusive preview from scheduling itself again under its new timestamp.
       latest.retried = checks.at;
       log(state, pr, 'Local checks passed, but the regression test still needs proof.');
-    } else log(state, pr, 'Local checks passed on the proposed merge.');
+    } else {
+      log(state, pr, 'Local checks passed on the proposed merge.');
+      return latest;
+    }
   }
 
   let reviews = 3;
@@ -522,7 +1088,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       return;
     }
     changedBase = false;
-    const all = tasks();
+    let all = reconcile(rows);
     const prior = new Map(state.pulls.map((item) => [item.pr.number, item]));
     const absent = new Map(state.absent?.map((item) => [item.number, item]));
     state.pulls = rows.map((pr) => {
@@ -530,13 +1096,88 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       const was = absent.get(pr.number);
       prior.delete(pr.number);
       absent.delete(pr.number);
-      return was ? { ...item, held: was.held, attempts: was.attempts } : item;
+      return was
+        ? {
+            ...item,
+            held: was.held,
+            attempts: was.attempts,
+            ownerMerge: was.ownerMerge,
+            resumedBase: was.resumedBase,
+          }
+        : item;
     });
-    for (const { pr, held, attempts } of prior.values())
-      absent.set(pr.number, { number: pr.number, held, attempts });
+    for (const { pr, held, attempts, ownerMerge, resumedBase } of prior.values())
+      absent.set(pr.number, { number: pr.number, held, attempts, ownerMerge, resumedBase });
     state.absent = [...absent.values()];
     state.at = new Date().toISOString();
     checkpoint();
+    if (
+      io.automatic &&
+      io.workerStarted &&
+      mode === 'autonomous' &&
+      policy(folder).repairForReview
+    ) {
+      for (const item of state.pulls) {
+        const task = linked(item.pr, all);
+        const made = task?.forged;
+        if (
+          !task ||
+          !made?.ok ||
+          !made.opened?.ok ||
+          item.held ||
+          item.pr.draft ||
+          (!task.repairs &&
+            (item.recovered ||
+              made.opened.routed ||
+              made.opened.existing ||
+              entry(folder, item, policy(folder), all).managed)) ||
+          !io.workerStarted(folder, task) ||
+          !active(made.worker ?? 'forge')
+        )
+          continue;
+        const proof = await recover(folder, repo, item, task, state.history);
+        check();
+        if (!policy(folder).repairForReview) break;
+        if (
+          !proof ||
+          !active(made.worker ?? 'forge') ||
+          JSON.stringify(linked(item.pr, tasks())) !== JSON.stringify(task)
+        )
+          continue;
+        if (proof === 'obsolete') {
+          if (
+            task.repairs &&
+            active('forge') &&
+            mending(name, task.repairs.script, task.repairs.out, made.by, root, task)
+          ) {
+            all = tasks();
+            log(
+              state,
+              item.pr,
+              'A failing test was added after this repair. Queued a fresh repair for ' +
+                task.repairs.script +
+                '.',
+            );
+          }
+        } else if (!item.recovered && !entry(folder, item, policy(folder), all).managed) {
+          item.recovered = proof;
+          item.ownerMerge = true;
+          delete item.review;
+          delete item.reviewedChecks;
+          delete item.problem;
+          delete item.retried;
+          delete item.behindOnly;
+          log(
+            state,
+            item.pr,
+            policy(folder).finishRepairs
+              ? 'Verified the original worker push and reviewed files. Checking whether this repair qualifies for automatic merging.'
+              : 'Verified the original worker push and reviewed files. Resuming repairs with owner approval required to merge.',
+          );
+        }
+      }
+      checkpoint();
+    }
     // Count the whole queue before any merges in this batch shrink it.
     if (!after && io.automatic) io.listed?.();
     // Resolve missing entries separately. A failed read is no evidence of
@@ -551,7 +1192,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         absent.delete(item.number);
       } else {
         log(state, latest, 'Closed on GitHub.');
-        if (item.held || item.attempts) item.closed = true;
+        if (item.held || item.attempts || item.ownerMerge) item.closed = true;
         else absent.delete(item.number);
       }
     }
@@ -577,16 +1218,53 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         last.confirmed = true;
     }
     const settings = policy(folder);
+    // A shared fix can land outside GritShip. Let one check on the new base
+    // inform every dependent before running individual merge previews.
+    const bases = new Set(rows.filter((p) => p.main).map((p) => p.base));
+    const [target] = bases;
+    if (
+      io.automatic &&
+      io.baseline &&
+      settings.mode === 'autonomous' &&
+      target &&
+      bases.size === 1 &&
+      all.some(
+        (t) =>
+          t.repairs?.base?.commit &&
+          !t.closed &&
+          !t.repairs.base.passed &&
+          !t.repairs.replacedBy &&
+          t.repairs.base.commit !== target,
+      ) &&
+      active('forge')
+    ) {
+      busy.set(folder, 'Checking shared repairs on the new base');
+      const checked = await io.baseline(target);
+      check();
+      if (checked) {
+        io.again?.();
+        return;
+      }
+      all = tasks();
+    }
     const queue = state.pulls.map((item, i) => ({
       item,
       remote: rows[i]!,
       next: entry(folder, item, settings, all),
     }));
     if (io.automatic) {
-      const affected = affectedByCheck(all);
-      const rank = ({ item, next: now }: (typeof queue)[number]) => {
+      const affected = blockedByCheck(folder, all, state.pulls);
+      const rank = ({ item, next: now, remote }: (typeof queue)[number]) => {
         const { pr } = item;
         const task = linked(pr, all);
+        if (
+          !task &&
+          settings.repairForReview &&
+          (now.next === 'review' || now.next === 'prepare' || now.next === 'publish')
+        ) {
+          const repair = matchingRepair(remote, all)?.repairs;
+          if (repair) return -Math.max(1, affected.get(repair.script)?.length ?? 0);
+        }
         if (!task || !task.forged?.ok) return 9;
         if (!now.managed || !pr.main || item.held || pr.draft) return 8;
         const clean =
@@ -604,12 +1282,24 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
           )
         )
           return 7;
-        if (clean && task.repairs && !failed.length)
-          return -(affected.get(task.repairs.script)?.length ?? 0);
+        // A repair with a conflict may be the only way to unblock the queue.
+        // A stopped attempt still yields to unrelated work in the sort below.
+        const dependencies = [...failed, ...sharedChecks(item).map((name) => ({ name }))];
+        // A sibling can just have landed on the last passing base. Give the
+        // next dependent a preview of the new commit, never the old result.
+        const restored =
+          dependencies.length &&
+          (!failed.length || shared) &&
+          (repairKey(pr, dependencies, checks?.at ?? task.forged.at, all) ||
+            (item.baseChanged && preview(folder, item, all, true, task)?.broken === false));
+        if (task.repairs && (!dependencies.length || restored)) {
+          const count = affected.get(task.repairs.script)?.length ?? 0;
+          if (clean || (count && (now.next === 'review' || now.automaticFix))) return -count;
+        }
+        if (clean && (restored || (now.rechecked && now.next === 'review'))) return -0.5;
         if (!now.manual.length && !now.blockers.length) return 0;
         if (now.rechecked || now.canUpdate || now.automaticFix) return 1;
-        // Finish a verified repair before another merge invalidates its evidence.
-        if (clean && shared && checks && repairKey(pr, failed, checks.at, all)) return 2;
+        if (pr.merge === 'conflicts' || pr.ci === 'failed') return 3;
         if (!clean || failed.length) return 6;
         if (now.managed === 'routed') return 3;
         return initiativeOf(all, task.id) ? 4 : 5;
@@ -627,14 +1317,20 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       queue.sort(({ item: a }, { item: b }) => {
         const x = order.get(a)!,
           y = order.get(b)!;
-        return x.rank - y.rank || y.age - x.age || a.pr.number - b.pr.number;
+        return (
+          (a.stopped ?? '').localeCompare(b.stopped ?? '') ||
+          x.rank - y.rank ||
+          y.age - x.age ||
+          a.pr.number - b.pr.number
+        );
       });
     }
     // A merge invalidates all other reviews. Spend the remaining budget on the new base.
     for (const queued of queue) {
       let { item, next: now } = queued;
       if (now.next === 'review') {
-        if (!reviews || (item.problem && !continuous())) continue;
+        if (!reviews || (item.problem && !continuous() && !(io.automatic && now.retrying)))
+          continue;
         item = await read(item, queued.remote, mode === 'autonomous' && !!io.automatic);
         reviews--;
         now = describe(item);
@@ -647,12 +1343,47 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         now.next !== 'wait'
       ) {
         check();
+        if (now.next === 'publish' && now.proposal) {
+          if (!reviews || !active('forge')) continue;
+          busy.set(folder, 'Verifying the tested fix for #' + item.pr.number);
+          await proposal(item, now.proposal.tree, true);
+          return;
+        }
+        if (now.next === 'prepare') {
+          if (!reviews || !active('forge')) continue;
+          await prepare(item);
+          return;
+        }
         if (!now.task || !active(now.task.worker)) continue;
+        if (now.next === 'recheck') {
+          const change = linked(item.pr, all)?.forged;
+          const dependent =
+            sharedChecks(item).length ||
+            (change?.ok && change.checks?.ran && change.checks.steps.some((s) => !s.ok && s.alone));
+          const verified = await retry(item);
+          // Finish a newly unblocked PR on this exact base while the evidence
+          // is still current. A failed preview always ends this turn.
+          if (
+            !verified ||
+            !dependent ||
+            !now.managed ||
+            !reviews ||
+            !io.again ||
+            !queue.some(
+              (other) => other.item !== queued.item && other.next.managed && other.item.pr.main,
+            )
+          )
+            return;
+          const freshReview = await fresh(verified);
+          if (describe(freshReview.item).next !== 'review' || !active(now.task.worker)) return;
+          item = await read(freshReview.item, freshReview.pr, true);
+          reviews--;
+          now = describe(item);
+        }
         if (now.next === 'fix' || now.next === 'update') {
           await perform(item, now.next);
           return;
         }
-        if (now.next === 'recheck') return retry(item);
         if (now.next === 'merge') {
           const commit = await perform(item, 'merge');
           if (!commit) return;
@@ -682,6 +1413,8 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
           throw new Error('Review only mode cannot run local checks.');
         return retry(item);
       }
+      if (action.action === 'inspectFix' || action.action === 'publishFix')
+        return proposal(item, action.tree!, action.action === 'publishFix');
       return perform(item, action.action);
     });
   } catch (error) {
@@ -692,10 +1425,12 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     if (find(name, root)?.repo === repo) checkpoint();
   }
   const report = view();
+  if (previewFix) report.previewFix = previewFix;
   if (io.automatic && io.again && !action && advanced && !stale && !report.error && active()) {
     const more = report.pulls.some((pr) => {
-      if (pr.held || pr.draft) return false;
+      if (pr.held || pr.draft || pr.number === stopped) return false;
       if (changedBase || pr.next === 'review') return true;
+      if (pr.next === 'prepare' || pr.next === 'publish') return active('forge');
       return (
         mode === 'autonomous' &&
         pr.task &&

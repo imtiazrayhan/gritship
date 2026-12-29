@@ -44,6 +44,48 @@ const report: Sentinel = {
   history: [],
 };
 
+it('explains which separately opened repair can be published while its merge stays manual', () => {
+  const html = draw(
+    { mode: 'autonomous', repairForReview: true, finishRepairs: true },
+    { next: 'publish', proposal: { file: 'ui.test.ts', tree: 'a'.repeat(40) } },
+  );
+  expect(html).toContain('Sentinel will publish');
+  expect(html).toContain('You decide whether to merge');
+  expect(html).not.toContain('you also approve publishing');
+  const manual = (manual: 'review' | 'attempted') =>
+    draw(
+      { mode: 'autonomous', repairForReview: true, finishRepairs: true },
+      { next: 'owner', proposal: { file: 'ui.test.ts', tree: 'a'.repeat(40), manual } },
+    );
+  expect(manual('review')).toContain('Please review it before publishing');
+  expect(manual('attempted')).toContain('Check GitHub before retrying');
+});
+
+it('offers the tested local patch before asking to publish on a separately opened PR', () => {
+  const html = draw(
+    { mode: 'autonomous', repairForReview: true },
+    {
+      next: 'owner',
+      proposal: { file: 'ui.test.ts', tree: 'a'.repeat(40) },
+      blockers: ['Missing test'],
+    },
+  );
+  expect(html).toContain('Review tested fix');
+  expect(html).toContain('ui.test.ts');
+  expect(html).not.toContain('Squash and merge');
+  const preview = draw(
+    {
+      mode: 'autonomous',
+      repairForReview: true,
+      previewFix: { number: 24, tree: pr.head, patch: '+assert(<test>)' },
+    },
+    { proposal: { file: 'ui.test.ts', tree: pr.head }, blockers: ['Missing test'] },
+  );
+  expect(preview).toContain('+assert(&lt;test&gt;)');
+  expect(preview).toContain('Publish fix to docs');
+  expect(preview).toContain('leaves the PR open');
+});
+
 function draw(change: Partial<Sentinel> = {}, row: Partial<Entry> = {}) {
   return renderToStaticMarkup(
     <PullsView
@@ -75,6 +117,27 @@ it('shows the exact commit, target, review and matching one-click merge action',
   ])
     expect(html).toContain(words);
   expect(draw({}, { method: 'merge' })).toContain('Merge reviewed commit');
+});
+
+it('offers repairs on PRs awaiting owner review only in Autonomous mode and defaults them off', () => {
+  const label = 'Repair PRs that need my review';
+  expect(draw()).not.toContain(label);
+  expect(draw({ mode: 'autonomous' })).toContain('aria-checked="false" aria-label="' + label + '"');
+  const html = draw({ mode: 'autonomous', repairForReview: true });
+  expect(html).toContain('aria-checked="true" aria-label="' + label + '"');
+  expect(html).toContain('You still approve the merge');
+});
+
+it('offers finishing low-risk repairs as a separate opt-in only with repair and routing enabled', () => {
+  const label = 'Finish low-risk repairs';
+  const settings = { mode: 'autonomous' as const, repairForReview: true };
+  expect(draw({ mode: 'autonomous' })).not.toContain(label);
+  expect(draw({ ...settings, requirePull: false })).not.toContain(label);
+  expect(draw(settings)).toContain('aria-checked="false" aria-label="' + label + '"');
+  const html = draw({ ...settings, finishRepairs: true });
+  expect(html).toContain('aria-checked="true" aria-label="' + label + '"');
+  expect(html).toContain('80 changed lines');
+  expect(html).not.toContain('You still approve the merge.');
 });
 
 it('separates Sentinel work, owner decisions and waits with the active PR visible', () => {
@@ -169,6 +232,14 @@ it('counts an existing PR pending verification once and distinguishes focused te
   expect(html).toContain('Run focused tests');
   expect(html).not.toContain('-1 still blocked');
   expect(draw({ mode: 'autonomous' }, { focused: 'passed' })).toContain('Focused tests passed');
+});
+it('distinguishes a recovered worker push from a surviving Activity entry', () => {
+  const html = draw(
+    { mode: 'autonomous' },
+    { managed: 'existing', recovered: true, task: { worker: 'forge', id: 3 } },
+  );
+  expect(html).toContain('Verified from Forge’s saved push and reviewed files');
+  expect(html).not.toContain('Forge’s activity');
 });
 it('shows a repair for CI and conflicts even when the reader found nothing', () => {
   for (const issue of [{ ci: 'failed' }, { merge: 'conflicts' }] as const) {

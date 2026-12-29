@@ -846,9 +846,16 @@ function openedOf(value: unknown): Opened | null {
     if (typeof number !== 'number' || !Number.isSafeInteger(number) || number <= 0) return null;
     const end = value['end'];
     const routed = commitName(value['routed']);
+    const existing = commitName(value['existing']);
     return isRecord(end) && (end['as'] === 'merged' || end['as'] === 'closed') && isDate(end['at'])
       ? { ok: true, at, number, end: { as: end['as'], at: end['at'] } }
-      : { ok: true, at, number, ...(routed ? { routed } : {}) };
+      : {
+          ok: true,
+          at,
+          number,
+          ...(routed && { routed }),
+          ...(existing && !routed && { existing }),
+        };
   }
   const why = UNOPENED.find((one) => one === value['why']);
   if (value['ok'] !== false || !why) return null;
@@ -857,6 +864,50 @@ function openedOf(value: unknown): Opened | null {
 
 /** What Forge or Beacon did for a task, as it was saved. Null when it does not show. */
 export function forgedOf(value: unknown): Forged | null {
+  const candidate = revisionOf(value);
+  if (!candidate?.ok || !isRecord(value) || value.repair === undefined) return candidate;
+  const r = value.repair;
+  if (!isRecord(r) || !isRecord(r.published) || r.published.repair !== undefined) return null;
+  const published = revisionOf(r.published);
+  const base = commitName(r.base),
+    tree = commitName(r.tree);
+  const sending = commitName(r.sending),
+    tested = commitName(r.tested);
+  if (
+    !published?.ok ||
+    !published.opened?.ok ||
+    published.opened.end ||
+    !published.pushed?.ok ||
+    !published.pushed.base ||
+    published.cleared ||
+    published.released ||
+    published.branch !== candidate.branch ||
+    published.worker !== candidate.worker ||
+    typeof r.repo !== 'string' ||
+    !r.repo ||
+    r.repo.length > 2000 ||
+    !isDate(r.added) ||
+    !tree ||
+    !base ||
+    (r.existing !== undefined && r.existing !== true) ||
+    (r.sending !== undefined && !sending) ||
+    (r.tested !== undefined && !tested)
+  )
+    return null;
+  candidate.repair = {
+    repo: r.repo,
+    added: r.added,
+    published,
+    base,
+    tree,
+    ...(r.existing && { existing: true }),
+    ...(sending && { sending }),
+    ...(tested && { tested }),
+  };
+  return candidate;
+}
+
+function revisionOf(value: unknown): Forged | null {
   if (!isRecord(value)) return null;
   const { at, by, why, detail } = value;
   if (!isDate(at)) return null;
@@ -1025,6 +1076,8 @@ function savedOf(raw: string): Saved | null {
     const script = mends ? line(mends['script'], 64) : '';
     if (mends && script && by !== 'you') {
       task.repairs = { script, out: printed(mends['out'], PRINTED) || null };
+      const replacedBy = count(mends.replacedBy);
+      if (replacedBy && replacedBy > task.id) task.repairs.replacedBy = replacedBy;
       const base = mends.base;
       if (isRecord(base) && isDate(base.at) && typeof base.passed === 'boolean') {
         const commit = commitName(base.commit);
@@ -2307,6 +2360,8 @@ export function mending(
   out: string | null,
   by: EngineName,
   root = projectsRoot,
+  prior?: Task,
+  failedAt?: string,
 ): boolean {
   const project = find(name, root);
   if (!project || !line(script, 64)) return false;
@@ -2314,17 +2369,32 @@ export function mending(
   try {
     const board = load(folder);
     const there = board?.tasks.find(
-      (task) => task.repairs?.script === script && (!task.closed || task.closed.as === 'unwanted'),
+      (task) =>
+        task.repairs?.script === script &&
+        !task.repairs.replacedBy &&
+        (!task.closed || task.closed.as === 'unwanted'),
     );
     if (!board) return false;
-    if (there) {
+    if (
+      prior &&
+      (!there?.repairs ||
+        there.closed ||
+        JSON.stringify(there) !== JSON.stringify(prior) ||
+        board.tasks.some((t) => t.repairs?.script === script && t.closed?.as === 'unwanted'))
+    )
+      return false;
+    const commit = commitName(failedAt);
+    const failure = {
+      script,
+      out: printed(out, PRINTED) || null,
+      ...(commit && { base: { at: now(), commit, passed: false } }),
+    };
+    if (there && !prior) {
       // A later failure on the unchanged branch supersedes the old pass.
       if (!there.closed && there.repairs?.base?.passed)
         save(folder, {
           ...board,
-          tasks: board.tasks.map((t) =>
-            t === there ? { ...t, repairs: { script, out: printed(out, PRINTED) || null } } : t,
-          ),
+          tasks: board.tasks.map((t) => (t === there ? { ...t, repairs: failure } : t)),
         });
       return false;
     }
@@ -2341,8 +2411,20 @@ export function mending(
       done: `The script "${script}" passes when GritShip runs the checks.`,
       added: now(),
       by,
-      repairs: { script, out: printed(out, PRINTED) || null },
+      repairs: {
+        ...failure,
+        ...(prior?.repairs?.base && { base: prior.repairs.base }),
+      },
     };
+    if (prior && there?.repairs) {
+      // Save both sides together. A repeated scan cannot start a second successor.
+      there.repairs.replacedBy = task.id;
+      task.title = 'Repair the new failure of "' + script + '" after task #' + prior.id;
+      task.evidence +=
+        ' The failing test was added after the change on task #' +
+        prior.id +
+        '. Investigate the new failure separately.';
+    }
     save(folder, { ...board, tasks: [...board.tasks, task] });
     return true;
   } catch {
@@ -2361,7 +2443,12 @@ export function checkedBase(
 ): Changed {
   return change(name, root, (tasks) =>
     one(tasks, seen.id, (task) => {
-      if (!task.repairs || task.closed || JSON.stringify(task) !== JSON.stringify(seen))
+      if (
+        !task.repairs ||
+        task.repairs.replacedBy ||
+        task.closed ||
+        JSON.stringify(task) !== JSON.stringify(seen)
+      )
         return not('gone');
       const passed = result?.step.ok === true;
       const base = { at, commit: result?.commit ?? null, passed };

@@ -81,6 +81,32 @@ describe('standing', () => {
     expect(standing(task(1, { forged: made({ released: live() }) }), none)).toBeNull();
   });
 
+  it('counts the exact PR that Sentinel can advance as work until a real owner decision is needed', () => {
+    const head = 'a'.repeat(40);
+    const one = task(1, {
+      auto: true,
+      forged: made({
+        opened: { ok: true, at: at(20), number: 12 },
+        pushed: { ok: true, at: at(20), commit: head, base: 'main' },
+      }),
+    });
+    const work = [{ id: 1, added: one.added, at: at(20), number: 12, head, action: 'fix' }];
+    const now = facts([one], { helm: { waits: [], sentinel: { work } } as never });
+    expect(standing(one, now)).toMatchObject({ kind: 'works', text: 'PR repair queued' });
+    work[0]!.action = 'retry';
+    expect(standing(one, now)).toMatchObject({ kind: 'works', text: 'Sentinel will retry' });
+    work[0]!.action = 'fix';
+    expect(totalWaiting(now)).toBe(0);
+    expect(
+      standing({ ...one, notes: [{ at: at(21), by: 'helm', text: 'Which?', asks: true }] }, now)
+        ?.kind,
+    ).toBe('question');
+    expect(standing({ ...one, approval: true }, now)?.kind).not.toBe('works');
+    work[0]!.head = 'b'.repeat(40);
+    expect(totalWaiting(now)).toBe(1);
+    expect(standing(one, none)?.kind).toBe('change');
+  });
+
   it('keeps repairs on the board without counting them as owner approvals', () => {
     const one = task(1, { forged: made({ checks: broken }) });
     const two = task(2, { auto: true, approval: true });
@@ -209,6 +235,85 @@ describe('waitsForYou', () => {
         ]),
       ),
     ).toBe(2);
+  });
+
+  it('groups a multi-check wait only under a visible repair and keeps independent decisions', () => {
+    const head = 'a'.repeat(40);
+    const pr = (id: number) =>
+      task(id, {
+        auto: true,
+        forged: made({
+          pushed: { ok: true, at: at(20), commit: head, base: 'main' },
+          opened: { ok: true, at: at(20), number: id },
+          checks: {
+            ran: true,
+            at: at(20),
+            steps: ['build', 'test'].map((name) => ({
+              name,
+              ok: false,
+              alone: true as const,
+              out: null,
+              secs: 1,
+            })),
+            left: [],
+          },
+        }),
+      });
+    const first = pr(1),
+      held = pr(2),
+      parent = task(3, { repairs: { script: 'test', out: null }, forged: made() });
+    const now = (tasks: Task[]) =>
+      facts(tasks, {
+        helm: {
+          waits: [],
+          sentinel: {
+            mode: 'autonomous',
+            work: [{ id: 1, number: 1, head, at: at(20), added: at(1), action: 'shared' }],
+          },
+        } as never,
+      });
+    expect(totalWaiting(now([first, held, parent]))).toBe(2);
+    expect(totalWaiting(now([first, held]))).toBe(2);
+    expect(
+      totalWaiting(
+        now([
+          { ...first, notes: [{ at: at(21), by: 'helm', text: 'Choose?', asks: true }] },
+          held,
+          parent,
+        ]),
+      ),
+    ).toBe(3);
+  });
+
+  it('counts one decision for shared preview failures only while both published revisions match', () => {
+    const head = 'a'.repeat(40);
+    const work = [1, 2].map((id) => ({
+      id,
+      number: id,
+      head,
+      at: at(20),
+      added: at(id),
+      action: 'shared',
+      checks: ['build'],
+    }));
+    const tasks = work.map(({ id, added }) =>
+      task(id, {
+        auto: true,
+        added,
+        forged: made({
+          checks: passed,
+          pushed: { ok: true, at: at(20), commit: head, base: 'main' },
+          opened: { ok: true, at: at(20), number: id },
+        }),
+      }),
+    );
+    const parent = task(3, { repairs: { script: 'build', out: null }, forged: made() });
+    const now = facts([...tasks, parent], {
+      helm: { waits: [], sentinel: { mode: 'autonomous', work } } as never,
+    });
+    expect(totalWaiting(now)).toBe(1);
+    work[1]!.head = 'b'.repeat(40);
+    expect(totalWaiting(now)).toBe(3);
   });
 
   it('counts waiting drafts and pending Forge setup in totalWaiting', () => {

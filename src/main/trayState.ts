@@ -6,16 +6,21 @@ import { known as helmOf } from './engine/helm';
 import { list } from './engine/project';
 import { known as signalOf } from './engine/signal';
 import type { Task } from '../shared/board';
+import type { Helm } from '../shared/helm';
+import { repairGroups, scheduledPull } from '../shared/sentinel';
 import type { ProjectSummary } from './menu';
 
 /**
  * True when an open task on which no agent works waits for the owner. The screens count the same
  * way, in `standing` of src/renderer/src/counting.ts, and the two numbers stand side by side.
  */
-export function waits(task: Task): boolean {
+export function waits(task: Task, helm?: Pick<Helm, 'retries' | 'sentinel'>): boolean {
   const asked = task.notes?.findLast((note) => note.by !== 'forge' && note.by !== 'beacon');
   if (asked?.by === 'helm' && asked.asks === true) return true;
   const did = task.forged;
+  if (task.approval && (!did || (!did.ok && did.why === 'later'))) return true;
+  const next = scheduledPull(task, helm?.sentinel?.work);
+  if ((next && next !== 'shared') || helm?.retries?.includes(task.id)) return false;
   if (!did) {
     return (
       task.outside?.able === true ||
@@ -54,11 +59,11 @@ export function summarizeProjects(): {
     let projectWaiting = 0;
     if (h.asks) projectWaiting++;
     projectWaiting += s.drafts.filter((d) => !d.closed).length;
-    for (const task of b.tasks) {
-      if (task.closed) continue;
-      if (f.task === task.id || bc.work?.task === task.id) continue;
-      if (waits(task)) projectWaiting++;
-    }
+    const attention = b.tasks.filter(
+      (task) => !task.closed && f.task !== task.id && bc.work?.task !== task.id && waits(task, h),
+    );
+    const { folded } = repairGroups(b.tasks, attention, h.sentinel);
+    projectWaiting += attention.filter((t) => !folded.has(t.id)).length;
     waiting += projectWaiting;
 
     let activeLabel: string | null = null;

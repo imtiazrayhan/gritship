@@ -26,6 +26,8 @@ export interface Closed {
 
 /** A check of the project that fails on the repo as it is, as the task about it holds it. */
 export interface Repairs {
+  /** A newer failure of this script has its own work. Keep the original PR intact. */
+  replacedBy?: number;
   /** The script of package.json. */
   script: string;
   /** What it printed on the repo without any change: all of it, or the beginning and the end. */
@@ -255,7 +257,15 @@ export interface Pulled {
  * as made, and so does one that the owner made. `end` is not there while GitHub has it open.
  */
 export type Opened =
-  | { ok: true; at: string; number: number; end?: Pulled; routed?: string }
+  | {
+      ok: true;
+      at: string;
+      number: number;
+      end?: Pulled;
+      routed?: string;
+      /** Confirmed replacement for a worker push verified through activity. Still needs merge checks. */
+      existing?: string;
+    }
   | { ok: false; at: string; why: Unopened; detail: string | null };
 
 /** Why a change was not released, or why a release was not undone. */
@@ -449,6 +459,20 @@ export type Forged =
       prevention?: Prevention;
       /** Not there before a push of the change was tried. */
       pushed?: Pushed;
+      /** While checks run, GitHub still has the previous publication. Its proof belongs to that head only. */
+      repair?: {
+        repo: string;
+        added: string;
+        published: Extract<Forged, { ok: true }>;
+        /** Only recorded after verifying the older worker's actual push history. */
+        existing?: true;
+        /** The local branch tip and staged tree. Never replace a hand edit on retry. */
+        base: string;
+        tree: string;
+        /** Set before git writes, so an interrupted push can be reconciled by exact commit. */
+        sending?: string;
+        tested?: string;
+      };
       /** Not there unless a release of the change was tried. */
       released?: Released;
       /**

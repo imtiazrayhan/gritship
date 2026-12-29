@@ -3,7 +3,7 @@ import { Compare } from './Compare';
 import type { ReviewItem } from './ReviewQueue';
 import type { Priority, TaskKind } from '../../shared/board';
 import { waitingForStep } from '../../shared/initiative';
-import { affectedByCheck } from '../../shared/repairs';
+import { repairDependencies } from '../../shared/sentinel';
 import { Evidence } from './Evidence';
 import { Initiative } from './Initiative';
 import { RelatedMail } from './InboxTools';
@@ -178,7 +178,7 @@ export function TaskScreen({
   const affected =
     task.repairs &&
     board?.tasks.findLast((t) => t.repairs?.script === task.repairs?.script) === task
-      ? affectedByCheck(board.tasks).get(task.repairs.script)
+      ? repairDependencies(board.tasks, helm?.sentinel?.work).affected.get(task.repairs.script)
       : undefined;
   const kind = kindOf(task);
   const worker = workerOf(task);

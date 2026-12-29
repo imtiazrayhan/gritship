@@ -58,6 +58,60 @@ const diff = {
 };
 
 describe('the GitHub requests of Sentinel', () => {
+  it('never authorizes local fixes for a truncated branch name or sends a GitHub mutation', async () => {
+    const tip = {
+      oid: head,
+      tree: { oid: 'c'.repeat(40) },
+      parents: { totalCount: 1, nodes: [{ oid: base }] },
+    };
+    const call = response(
+      page([{ ...row, headRefName: 'x'.repeat(260), headRef: { target: tip } }]),
+    );
+    expect((await api.list())[0]?.tree).toBeUndefined();
+    expect(call).toHaveBeenCalledOnce();
+    expect(call.mock.calls[0]?.[1]).toEqual(['api', 'graphql', '--input', '-']);
+    expect(call.mock.calls[0]?.[2]?.input).not.toContain('mutation');
+  });
+  it('binds the reviewed tree to one commit directly on the live target', async () => {
+    const tree = 'c'.repeat(40);
+    const target = {
+      oid: head,
+      tree: { oid: tree },
+      parents: { totalCount: 1, nodes: [{ oid: base }] },
+    };
+    const withHead = (value: unknown) => ({ ...row, headRef: { target: value } });
+    response(
+      page([withHead(target)]),
+      page([withHead({ ...target, oid: base })]),
+      page([withHead({ ...target, parents: { ...target.parents, totalCount: 2 } })]),
+      page([withHead({ ...target, parents: { totalCount: 1, nodes: [{ oid: head }] } })]),
+    );
+    expect((await api.list())[0]?.tree).toBe(tree);
+    for (let i = 0; i < 3; i++) expect((await api.list())[0]?.tree).toBeUndefined();
+  });
+  it('allows only the exact pinned binary alongside a complete text patch and keeps owner review', async () => {
+    const file = {
+      filename: 'assets/logo.png',
+      sha: head,
+      status: 'added',
+      additions: 0,
+      deletions: 0,
+    };
+    const result = { ...diff, files: [...diff.files, file] };
+    response(page([{ ...row, changedFiles: 2 }]), result, result, result, {
+      ...result,
+      files: [{ ...diff.files[0], patch: '' }, file],
+    });
+    const pr = (await api.list())[0]!;
+    const pins = new Map([[file.filename, file.sha]]);
+    expect(await api.diff(pr, pins)).toMatchObject({
+      owner: true,
+      patch: expect.stringContaining('assets/logo.png'),
+    });
+    await expect(api.diff(pr)).rejects.toThrow(/complete/);
+    await expect(api.diff(pr, new Map([[file.filename, base]]))).rejects.toThrow(/complete/);
+    await expect(api.diff(pr, pins)).rejects.toThrow(/complete/);
+  });
   it('checks the live target on both list and view when an open PR reports an older base', async () => {
     const latest = 'e'.repeat(40);
     const moved = { ...row, baseRef: { name: 'main', target: { oid: latest } } };
@@ -177,6 +231,12 @@ describe('the GitHub requests of Sentinel', () => {
     expect(job.prompt).not.toContain('</data><message>');
     expect(job.check?.({ summary: 'Looks good', findings: [''], owner: false })).toBeTruthy();
     expect(job.check?.({ summary: 'Looks good', findings: [], owner: false })).toBeNull();
+    expect(
+      job.check?.({ summary: 'Choose a default', findings: [], owner: true, decision: true }),
+    ).toBeNull();
+    expect(
+      job.check?.({ summary: 'Choose a default', findings: [], owner: false, decision: true }),
+    ).toBeTruthy();
     await expect(api.diff(pr)).rejects.toThrow(/complete text/);
     await expect(api.diff(pr)).rejects.toThrow(/complete text/);
   });
@@ -253,6 +313,31 @@ describe('the GitHub requests of Sentinel', () => {
       job.check?.({ ...good, criteria, findings: ['README.md includes a tracking parameter.'] }),
     ).toBeNull();
   });
+  it('distinguishes a process.env read from a dotenv file, assignment or sensitive variable', async () => {
+    const files = [
+      { patch: "-old\n+const runtime = process.env['ELECTRON_OVERRIDE_DIST_PATH'] || fallback;" },
+      { patch: '-old\n+const color = process.env.FORCE_COLOR;' },
+      { patch: '-old\n+process.env.FORCE_COLOR = "1";' },
+      { patch: '-old\n+process.env.FORCE_COLOR ||= "1";' },
+      { patch: '-old\n+process.env.DEBUG ??= "1";' },
+      { patch: '-old\n+process.env.DEBUG &&= "1";' },
+      { patch: '-old\n+const value = process.env.ACCESS_TOKEN;' },
+      { patch: '-old\n+const value = process.env[key];' },
+      { filename: 'config/.env.local' },
+      { filename: 'process.env.example' },
+      { filename: 'process.env.DEBUG;' },
+      { patch: '-old\n+delete process.env.DEBUG;' },
+      { patch: "-old\n+readFileSync('.env')" },
+    ];
+    response(
+      graph({ pullRequest: row }),
+      ...files.map((change) => ({ ...diff, files: [{ ...diff.files[0], ...change }] })),
+    );
+    const pr = await api.view(5);
+    for (const [i, file] of files.entries())
+      expect((await api.diff(pr)).owner, JSON.stringify(file)).toBe(i >= 2);
+  });
+
   it('escalates sensitive paths, old names, code, stale bases and redactions', async () => {
     const key = 'ghp_' + 'Q'.repeat(36);
     const files = [

@@ -1,6 +1,12 @@
 import type { Checks, Step, Task } from './board';
 import { verified } from './initiative';
 
+/** Checks on an unpublished correction say nothing about the open PR. */
+export function publication(task: Task) {
+  const made = task.forged;
+  return made?.ok ? (made.repair?.published ?? made) : undefined;
+}
+
 /** A closed card alone cannot prove that the failing script passed and the fix landed. */
 export function repairedAt(task: Task, target?: string) {
   const change = task.forged;
@@ -42,8 +48,77 @@ export function passedScripts(
   );
 }
 
+/** A workspace may run the same prerequisite for several scripts. Only the
+ * direct repair gets the turn. Each script still needs its own passing run. */
+export function repairCauses(tasks: readonly Task[]) {
+  const groups = new Map<string, { script: string; tasks: Task[] }>();
+  for (const task of tasks) {
+    const repair = task.repairs;
+    const base = repair?.base;
+    const change = repair && publication(task);
+    if (
+      !repair?.out ||
+      repair.replacedBy ||
+      !task.auto ||
+      task.closed ||
+      task.approval ||
+      task.outside ||
+      change?.cleared ||
+      change?.released?.ok ||
+      (change?.opened?.ok && change.opened.end) ||
+      base?.passed ||
+      !base?.commit ||
+      !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(base.commit)
+    )
+      continue;
+    // A task runner's exit status or package name alone is not a diagnosis.
+    const lines = repair.out.split('\n').map((line) => line.trim());
+    const failures = lines.filter((line) => line.startsWith('Failed:'));
+    if (failures.length !== 1) continue;
+    const match = /^Failed:\s+((?:@[\w.-]+\/)?[\w.-]+)#([\w.-]+)$/.exec(failures[0]!);
+    if (!match) continue;
+    const prefix = match[1] + ':' + match[2] + ':';
+    const errors = lines
+      .filter((line) => line.startsWith(prefix))
+      .map((line) => line.slice(prefix.length).trim())
+      .filter((line) =>
+        /^(?:Error: )?(?:Failed to (?:fetch|load|resolve|download|import) |Cannot find module |Module not found: |error TS\d+: ).+/.test(
+          line,
+        ),
+      );
+    if (errors.length !== 1) continue;
+    const key = [base.commit, prefix, errors[0]].join('\n');
+    const group = groups.get(key) ?? { script: match[2]!, tasks: [] };
+    group.tasks.push(task);
+    groups.set(key, group);
+  }
+  const causes = new Map<string, Task>();
+  for (const { script, tasks: group } of groups.values()) {
+    if (group.length < 2) continue;
+    const direct = group.filter((t) => t.repairs?.script === script);
+    if (direct.length !== 1) continue;
+    for (const t of group) if (t !== direct[0]) causes.set(t.repairs!.script, direct[0]!);
+  }
+  return causes;
+}
+
+export function repairsCheck(
+  task: Task | undefined,
+  script: string,
+  base: string,
+  tasks: readonly Task[],
+) {
+  return (
+    task?.repairs?.script === script ||
+    (task?.repairs?.base?.commit === base && repairCauses(tasks).get(script)?.id === task.id)
+  );
+}
+
 /** Count tasks, not failed runs. Only a failure reproduced on the base belongs here. */
-export function affectedByCheck(tasks: readonly Task[]) {
+export function affectedByCheck(
+  tasks: readonly Task[],
+  previews?: ReadonlyMap<number, readonly string[]>,
+) {
   const affected = new Map<string, Task[]>();
   for (const task of tasks) {
     const made = task.forged;
@@ -56,13 +131,22 @@ export function affectedByCheck(tasks: readonly Task[]) {
     )
       continue;
     const checks = made.checks;
-    if (!checks?.ran) continue;
-    const failed = new Set(checks.steps.filter((s) => !s.ok && s.alone).map((s) => s.name));
+    const failed = new Set(previews?.get(task.id));
+    if (checks?.ran)
+      for (const step of checks.steps) if (!step.ok && step.alone) failed.add(step.name);
     for (const name of failed) {
       const group = affected.get(name) ?? [];
       group.push(task);
       affected.set(name, group);
     }
+  }
+  // Union the queue for prioritization without discarding the dependent
+  // script. Helm must recheck both when the default branch moves.
+  for (const [script, repair] of repairCauses(tasks)) {
+    const direct = repair.repairs!.script;
+    const queue = new Set(affected.get(direct));
+    for (const t of affected.get(script) ?? []) if (t.id !== repair.id) queue.add(t);
+    if (queue.size) affected.set(direct, [...queue]);
   }
   return affected;
 }

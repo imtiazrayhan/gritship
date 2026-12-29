@@ -18,7 +18,7 @@ const help: Record<Mode, string> = {
   assisted:
     'Sentinel reviews open PRs. You decide when to recheck, update, request a fix or merge a reviewed commit.',
   autonomous:
-    'Sentinel can recheck proposed merges, ask Forge or Beacon for fixes and merge eligible GritShip PRs. Sensitive changes and outside contributions wait for you.',
+    'Sentinel can recheck proposed merges, ask Forge or Beacon for fixes and merge eligible GritShip PRs. You decide whether to merge sensitive changes and outside contributions.',
 };
 
 type Command = Policy | Request | 'refresh' | { page: number };
@@ -34,11 +34,20 @@ const status = (pr: Entry) => {
   return 'Ready';
 };
 
-function Pull({ name, pr, mode, send, locked }: Controls & { pr: Entry; mode: Mode }) {
+function Pull({
+  name,
+  pr,
+  mode,
+  send,
+  locked,
+  preview,
+}: Controls & { pr: Entry; mode: Mode; preview?: Sentinel['previewFix'] }) {
   const { number, head, base, target, review, task } = pr;
   const request = (action: Request['action']) => send({ number, head, base, target, action });
   const write = mode === 'assisted' || mode === 'autonomous';
   const ready = status(pr) === 'Ready';
+  const fix = mode === 'autonomous' && !pr.held && !pr.draft && pr.proposal;
+  const patch = fix && preview?.number === number && preview.tree === fix.tree && preview.patch;
   return (
     <article className="pull">
       <div className="pull-title">
@@ -77,7 +86,13 @@ function Pull({ name, pr, mode, send, locked }: Controls & { pr: Entry; mode: Mo
       </p>
       {mode === 'autonomous' && pr.managed === 'existing' && task && (
         <p className="hint">
-          Existing PR verified from {task.worker === 'forge' ? 'Forge' : 'Beacon'}’s activity.
+          {pr.recovered
+            ? 'Verified from ' +
+              (task.worker === 'forge' ? 'Forge' : 'Beacon') +
+              '’s saved push and reviewed files.'
+            : 'Existing PR verified from ' +
+              (task.worker === 'forge' ? 'Forge' : 'Beacon') +
+              '’s activity.'}
         </p>
       )}
       {mode === 'autonomous' && pr.automaticFix && (
@@ -106,6 +121,45 @@ function Pull({ name, pr, mode, send, locked }: Controls & { pr: Entry; mode: Mo
       )}
       {pr.blockers.length > 0 && <p className="note problem">{pr.blockers.join(' ')}</p>}
       {write && pr.manual.length > 0 && <p className="hint">{pr.manual.join(' ')}</p>}
+      {fix && (
+        <div className="pull-review">
+          <p>
+            A test fix in <code>{fix.file}</code> passed checks
+            {fix.manual === 'review'
+              ? '. Please review it before publishing.'
+              : ' and a second review.'}{' '}
+            {pr.next === 'publish'
+              ? 'Sentinel will publish it after verifying the branch again. You decide whether to merge.'
+              : fix.manual === 'attempted'
+                ? 'Publication was not confirmed. Check GitHub before retrying.'
+                : 'It’s saved locally.'}
+          </p>
+          {patch && (
+            <pre className="pull-patch" tabIndex={0}>
+              {patch}
+            </pre>
+          )}
+          <div className="row">
+            <button
+              className="button primary"
+              disabled={locked}
+              onClick={() =>
+                send({
+                  number,
+                  head,
+                  base,
+                  target,
+                  tree: fix.tree,
+                  action: patch ? 'publishFix' : 'inspectFix',
+                })
+              }
+            >
+              {patch ? 'Publish fix to ' + pr.branch : 'Review tested fix'}
+            </button>
+            {patch && <span className="hint">This adds one commit and leaves the PR open.</span>}
+          </div>
+        </div>
+      )}
       <div className="row">
         {write && pr.canRecheck && (
           <button className="button primary" disabled={locked} onClick={() => request('recheck')}>
@@ -216,6 +270,7 @@ export function PullsView({
       pause ||
       !pr.next ||
       pr.next === 'wait' ||
+      ((pr.next === 'prepare' || pr.next === 'publish') && workers && !workers.forge) ||
       (pr.next !== 'review' && pr.task && workers && !workers[pr.task.worker])
     )
       return 'Waiting';
@@ -316,9 +371,34 @@ export function PullsView({
           title="Require pull requests"
           on={requirePull}
           locked={!!pending}
-          turn={(on) => send({ mode, requirePull: on })}
+          turn={(on) => send({ mode, requirePull: on, repairForReview: report.repairForReview })}
           words="Route Forge and Beacon changes through PRs, including manual branch pushes. This prevents direct releases to the default branch."
         />
+        {mode === 'autonomous' && (
+          <Switch
+            label="Repair PRs that need my review"
+            title="Repair PRs that need my review"
+            on={report.repairForReview === true}
+            locked={!!pending}
+            turn={(on) => send({ mode, requirePull, repairForReview: on })}
+            words={
+              'Let Forge and Beacon push tested fixes to their own PRs, including older work Sentinel can verify. ' +
+              (report.finishRepairs
+                ? 'You still decide on sensitive changes.'
+                : 'You still approve the merge. For separately opened asset repairs, you also approve publishing a tested fix.')
+            }
+          />
+        )}
+        {mode === 'autonomous' && requirePull && report.repairForReview && (
+          <Switch
+            label="Finish low-risk repairs"
+            title="Finish low-risk repairs"
+            on={report.finishRepairs === true}
+            locked={!!pending}
+            turn={(on) => send({ mode, requirePull, repairForReview: true, finishRepairs: on })}
+            words="Allow Sentinel to merge verified test or documentation repairs in one file, up to 80 changed lines. Auto-deploy, checks, reviews and GitHub approvals still apply. For separately opened asset repairs that exactly match saved work, Sentinel may publish tested additions to one test file. You decide whether to merge."
+          />
+        )}
       </Panel>
       {working && (
         <p role="status" className="hint">
@@ -421,7 +501,13 @@ export function PullsView({
               <p className="body hint">Review and merge decisions will appear here.</p>
             )
           ) : rows.length ? (
-            rows.map((pr) => <Pull key={pr.number} {...{ name, pr, mode, send, locked }} />)
+            rows.map((pr) => (
+              <Pull
+                key={pr.number}
+                preview={report.previewFix}
+                {...{ name, pr, mode, send, locked }}
+              />
+            ))
           ) : (
             <p className="body hint">
               {pulls.length
@@ -462,7 +548,15 @@ export function PullsScreen({ desk, state }: Screen) {
       try {
         const next = await window.gritship.sentinel.known(name);
         if (start === version.current) {
-          show(next);
+          show((previous) => {
+            const preview = previous?.previewFix;
+            return preview &&
+              next.pulls.some(
+                (p) => p.number === preview.number && p.proposal?.tree === preview.tree,
+              )
+              ? { ...next, previewFix: preview }
+              : next;
+          });
           fail('');
         }
       } catch {

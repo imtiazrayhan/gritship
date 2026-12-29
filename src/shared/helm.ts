@@ -217,6 +217,7 @@ export interface Helm {
   /** Routing switches for the PRs on the board. Reading Overview never polls GitHub. */
   sentinel?: import('./sentinel').Policy & {
     github: boolean;
+    work?: import('./sentinel').ScheduledPull[];
     busy?: string;
     latest?: Pick<import('./sentinel').Decision, 'number' | 'what' | 'at'>;
   };
