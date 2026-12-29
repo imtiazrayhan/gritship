@@ -473,6 +473,27 @@ describe('add', () => {
     expect(fs.readdirSync(path.join(root, 'example.com'))).toEqual(['project.json']);
   });
 
+  it('refuses a website whose encoded address is too long without creating a folder', async () => {
+    const root = freshRoot();
+    const link = `example.com/${'界'.repeat(225)}`;
+
+    const added = await add(link, { root, reach: async () => true });
+
+    expect(added).toEqual({ ok: false, why: 'link', detail: null });
+    expect(fs.existsSync(root)).toBe(false);
+  });
+
+  it('lists a Unicode website address that encodes to exactly 2000 characters', async () => {
+    const root = freshRoot();
+    const link = `example.com/${'界'.repeat(220)}`;
+
+    const added = await add(link, { root, reach: async () => true });
+
+    if (!added.ok) throw new Error(added.why);
+    expect(added.project.site).toBe(`https://example.com/${'%E7%95%8C'.repeat(220)}`);
+    expect(list(root)).toEqual([added.project]);
+  });
+
   it('does not add a website that gives no answer', async () => {
     const root = freshRoot();
 

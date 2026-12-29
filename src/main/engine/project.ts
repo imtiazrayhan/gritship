@@ -45,11 +45,13 @@ function repoTarget(owner: string, name: string, ssh: boolean): Target {
   return { kind: 'repo', owner, repo, ssh };
 }
 
+const MAX_LINK_LENGTH = 2000;
+
 /** Reads what the user typed or pasted. Nothing is fetched. */
 export function target(link: unknown): Target {
   if (typeof link !== 'string') return none('link');
   const text = link.trim();
-  if (!text || text.length > 2000 || /\s/.test(text)) return none('link');
+  if (!text || text.length > MAX_LINK_LENGTH || /\s/.test(text)) return none('link');
 
   const ssh = text.match(/^(?:ssh:\/\/)?git@github\.com[:/]([^/]+)\/([^/]+?)\/?$/i);
   if (ssh?.[1] && ssh[2]) return repoTarget(ssh[1], ssh[2], true);
@@ -75,9 +77,11 @@ export function target(link: unknown): Target {
   if (net.isIP(host) || host.startsWith('[') || !/^[a-z\d-]+(\.[a-z\d-]+)+$/.test(host)) {
     return none('link');
   }
+  const address = `${url.protocol}//${url.host}${url.pathname}`;
+  if (address.length > MAX_LINK_LENGTH) return none('link');
   return {
     kind: 'site',
-    url: `${url.protocol}//${url.host}${url.pathname}`,
+    url: address,
     host,
     // A colon in a folder's name shows as a slash in the Finder.
     name: url.port ? `${host}-${url.port}` : host,
