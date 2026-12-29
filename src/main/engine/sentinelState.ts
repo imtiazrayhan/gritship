@@ -25,6 +25,8 @@ export interface RecordOfPull {
   /** Still needs owner approval unless a separately permitted repair verifies. */
   ownerMerge?: true;
   unverifiedRepair?: true;
+  /** Avoid repeating a declined verification when upgrading older saved holds. */
+  revalidated?: true | 'regression';
   /** Valid only for this exact PR and the original reviewed publication. */
   recovered?: { id: number; added: string; at: string; tree: string };
   /** Original base of a verified legacy correction, even after history rotates. */
@@ -129,6 +131,8 @@ function record(v: unknown) {
     (v.ownerMerge !== undefined && v.ownerMerge !== true) ||
     (v.confirmedBase !== undefined && (v.ownerMerge !== true || !oid(v.confirmedBase))) ||
     (v.unverifiedRepair !== undefined && (v.unverifiedRepair !== true || v.ownerMerge !== true)) ||
+    (v.revalidated !== undefined &&
+      ((v.revalidated !== true && v.revalidated !== 'regression') || !v.unverifiedRepair)) ||
     (v.recovered !== undefined &&
       (v.ownerMerge !== true ||
         !isRecord(v.recovered) ||
@@ -188,6 +192,9 @@ function record(v: unknown) {
       (x) => typeof x === 'number' && Number.isSafeInteger(x) && x >= 0,
     ) &&
     ['passed', 'pending', 'failed', 'missing'].some((x) => x === p.ci) &&
+    (p.ciUnavailable === undefined ||
+      (p.ciUnavailable === 'billing' && p.ci === 'failed' && p.merge === 'blocked') ||
+      (p.ciUnavailable === 'absent' && p.ci === 'missing' && p.merge === 'clean')) &&
     ['approved', 'required', 'changes', 'none', 'unknown'].some((x) => x === p.approval) &&
     ['clean', 'conflicts', 'behind', 'blocked', 'unknown'].some((x) => x === p.merge) &&
     ['merge', 'squash', 'rebase', null].some((x) => x === p.method)

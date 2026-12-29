@@ -81,13 +81,19 @@ function Pull({
         )}
       </p>
       <p className="pull-checks">
-        CI {pr.ci} · GitHub review{' '}
+        CI{' '}
+        {pr.ciUnavailable === 'billing'
+          ? 'unavailable (GitHub billing)'
+          : pr.ciUnavailable === 'absent'
+            ? 'unavailable (no checks reported)'
+            : pr.ci}{' '}
+        · GitHub review{' '}
         {pr.approval === 'none'
           ? 'not required'
           : pr.approval === 'changes'
             ? 'requested changes'
             : pr.approval}{' '}
-        · Merge {pr.merge}
+        · Merge {pr.ciUnavailable === 'billing' ? 'unstable' : pr.merge}
         {pr.rechecked && ' · Local checks passed against ' + base.slice(0, 8)}
       </p>
       {mode === 'autonomous' && pr.managed === 'existing' && task && (
@@ -418,21 +424,31 @@ export function PullsView({
             Automatic repair merges{' '}
             <select
               disabled={!!pending}
-              value={report.finishVerified ? 'verified' : 'limited'}
+              value={report.localChecks ? 'local' : report.finishVerified ? 'verified' : 'limited'}
               onChange={(event) =>
                 send({
                   mode,
                   requirePull,
                   repairForReview: true,
                   finishRepairs: true,
-                  finishVerified: event.target.value === 'verified',
+                  finishVerified:
+                    event.target.value === 'verified' || event.target.value === 'local',
+                  localChecks: event.target.value === 'local',
                 })
               }
             >
               <option value="limited">Small test and documentation repairs</option>
               <option value="verified">All verified GritShip repairs</option>
+              <option value="local">Allow local checks when CI is unavailable</option>
             </select>
           </label>
+        )}
+        {report.localChecks && (
+          <p className="hint">
+            All verified repairs can merge if GitHub reports no checks or billing prevented optional
+            jobs from starting. Local tests and independent review must pass. Pending or failed
+            checks and required approvals still block merging.
+          </p>
         )}
       </Panel>
       {working && (

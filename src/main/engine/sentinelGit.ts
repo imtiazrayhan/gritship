@@ -23,18 +23,36 @@ const clean = (value: unknown, max: number) => line(redact(visible(value)), max)
 export interface Remote extends PullRequest {
   /** Present only for a single commit directly on the live base. */
   tree?: string;
+  /** A single commit on another parent can be verified locally for merging only. */
+  earlier?: { base: string; tree: string };
   body: string;
   state: 'OPEN' | 'MERGED' | 'CLOSED';
   mergedAt?: string;
   mergeCommit?: string;
 }
 
-const fields = `
+const fields = (number?: number) => `
   number state mergedAt mergeCommit { oid } title body author { login } headRefName headRefOid
   baseRefName baseRefOid baseRef { name target { oid } }
   headRef { target { ... on Commit { oid tree { oid } parents(first: 1) { totalCount nodes { oid } } } } }
   isCrossRepository isDraft changedFiles additions deletions mergeStateStatus mergeable
-  statusCheckRollup { state contexts { totalCount } }
+  statusCheckRollup { state commit { oid } ${
+    number
+      ? `
+    contexts(first: 10) {
+      totalCount nodes {
+        __typename
+        ... on StatusContext { state }
+        ... on CheckRun {
+          status conclusion isRequired(pullRequestNumber: ${number})
+          checkSuite { app { databaseId slug } commit { oid } }
+          steps(first: 1) { totalCount }
+          annotations(first: 1) { totalCount nodes { annotationLevel message } }
+        }
+      }
+    }`
+      : 'contexts { totalCount }'
+  } }
   reviewDecision latestOpinionatedReviews(first: 50) { totalCount nodes { state } }
 `;
 
@@ -71,6 +89,58 @@ function checks(rollup: unknown): PullRequest['ci'] {
     return 'missing';
   if (rollup.state === 'SUCCESS') return 'passed';
   return rollup.state === 'FAILURE' || rollup.state === 'ERROR' ? 'failed' : 'pending';
+}
+
+// A failed check is never enough. GitHub Actions must confirm that every
+// non-passing job was optional and never ran a step on this exact commit.
+function billingOnly(rollup: unknown, head: string) {
+  if (
+    !isRecord(rollup) ||
+    rollup.state !== 'FAILURE' ||
+    !isRecord(rollup.commit) ||
+    rollup.commit.oid !== head ||
+    !isRecord(rollup.contexts) ||
+    !Array.isArray(rollup.contexts.nodes) ||
+    rollup.contexts.totalCount !== rollup.contexts.nodes.length
+  )
+    return false;
+  let unavailable = false;
+  for (const check of rollup.contexts.nodes as unknown[]) {
+    if (!isRecord(check)) return false;
+    if (check.__typename === 'StatusContext' && check.state === 'SUCCESS') continue;
+    if (check.__typename !== 'CheckRun' || check.status !== 'COMPLETED') return false;
+    if (check.conclusion === 'SUCCESS') continue;
+    const { checkSuite: suite, steps, annotations } = check;
+    if (
+      check.conclusion !== 'FAILURE' ||
+      check.isRequired !== false ||
+      !isRecord(suite) ||
+      !isRecord(suite.app) ||
+      suite.app.slug !== 'github-actions' ||
+      suite.app.databaseId !== 15368 ||
+      !isRecord(suite.commit) ||
+      suite.commit.oid !== head ||
+      !isRecord(steps) ||
+      steps.totalCount !== 0 ||
+      !isRecord(annotations) ||
+      annotations.totalCount !== 1 ||
+      !Array.isArray(annotations.nodes) ||
+      annotations.nodes.length !== 1
+    )
+      return false;
+    const note: unknown = annotations.nodes[0];
+    if (
+      !isRecord(note) ||
+      note.annotationLevel !== 'FAILURE' ||
+      typeof note.message !== 'string' ||
+      !note.message.startsWith(
+        'The job was not started because recent account payments have failed or your spending limit needs to be increased.',
+      )
+    )
+      return false;
+    unavailable = true;
+  }
+  return unavailable;
 }
 
 function status(pr: Record<string, unknown>): PullRequest['merge'] {
@@ -129,8 +199,7 @@ function parse(row: unknown, repo: Record<string, unknown>): Remote {
   }
   const primary = repo.defaultBranchRef;
   const tip = isRecord(row.headRef) && row.headRef.target;
-  const tree =
-    clean(branch, 255) === branch &&
+  const direct = clean(branch, 255) === branch &&
     isRecord(tip) &&
     tip.oid === head &&
     isRecord(tip.tree) &&
@@ -140,11 +209,13 @@ function parse(row: unknown, repo: Record<string, unknown>): Remote {
     Array.isArray(tip.parents.nodes) &&
     tip.parents.nodes.length === 1 &&
     isRecord(tip.parents.nodes[0]) &&
-    tip.parents.nodes[0].oid === base &&
-    tip.tree.oid;
+    oid(tip.parents.nodes[0].oid) &&
+    tip.parents.nodes[0].oid !== head && { base: tip.parents.nodes[0].oid, tree: tip.tree.oid };
+  const merge = status(row);
+  const rollup = row.statusCheckRollup;
   return {
     number,
-    ...(tree && { tree }),
+    ...(direct && (direct.base === base ? { tree: direct.tree } : { earlier: direct })),
     head,
     base,
     branch: clean(branch, 255),
@@ -165,9 +236,13 @@ function parse(row: unknown, repo: Record<string, unknown>): Remote {
     title: clean(row.title, 256),
     body: clean(row.body, 4000),
     author: isRecord(row.author) ? clean(row.author.login, 100) || 'unknown' : 'unknown',
-    ci: checks(row.statusCheckRollup),
+    ci: checks(rollup),
+    ...(merge === 'clean' && rollup === null && { ciUnavailable: 'absent' as const }),
+    ...(row.mergeable === 'MERGEABLE' &&
+      row.mergeStateStatus === 'UNSTABLE' &&
+      billingOnly(rollup, head) && { ciUnavailable: 'billing' as const }),
     approval: approval(row),
-    merge: status(row),
+    merge,
     method:
       repo.mergeCommitAllowed === true
         ? 'merge'
@@ -181,6 +256,38 @@ function parse(row: unknown, repo: Record<string, unknown>): Remote {
 
 export const incompleteDiff =
   'GitHub did not provide a complete text diff. Review this PR on GitHub.';
+
+// Only ignore the manifest name in test data. Keep paths, script contents,
+// real manifest edits and writes outside the temporary check callback visible.
+function testManifests(patch: string) {
+  // Match contiguous added lines before discarding context and hunk boundaries.
+  const rows = patch.split('\n');
+  const added = rows.map((line) => (line.startsWith('+') ? line.slice(1).trim() : ''));
+  for (const [i, line] of added.entries()) {
+    if (/^const \w+ = repoOf\(\{/.test(line)) {
+      const end = line.endsWith('});') ? i : i + 3;
+      if (end !== i && (added[end] !== '});' || !added[i + 1] || !added[i + 2])) continue;
+      for (let j = i; j <= end; j++) {
+        rows[j] = rows[j]!.replace(
+          /(['"])package(?:-lock)?\.json\1(?=: (?:pack\(\{ test\b|lock\b))/g,
+          'fixture',
+        );
+      }
+    }
+    if (
+      /^const \w+ = await check\($/.test(line) &&
+      added[i + 1] === 'async (repo) => {' &&
+      /^const scripts = \{ test: '[^']+' \};$/.test(added[i + 2] ?? '') &&
+      added[i + 3] ===
+        "fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ scripts }));" &&
+      added[i + 4] === "fs.writeFileSync(path.join(repo, 'package-lock.json'), '{}');"
+    ) {
+      rows[i + 3] = rows[i + 3]!.replace('package.json', 'fixture');
+      rows[i + 4] = rows[i + 4]!.replace('package-lock.json', 'fixture');
+    }
+  }
+  return rows.join('\n');
+}
 
 /** Use immutable commits even if the branch changes between the list and the review.
  * A missing file, a binary, or a patch truncated by GitHub is never a clean review. */
@@ -244,11 +351,12 @@ function comparison(
       // Scan paths and changed lines, while still showing the reader the entire diff.
       changes.push(JSON.stringify([file.previous_filename, file.filename]));
       if (!(file.status === 'added' && oid(file.sha) && verified.get(file.filename) === file.sha)) {
-        let edits = file.patch
+        const testFile = /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file.filename);
+        let edits = (testFile ? testManifests(file.patch) : file.patch)
           .split('\n')
           .filter((line) => /^[+-]/.test(line))
           .join('\n');
-        if (/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file.filename)) {
+        if (testFile) {
           edits = edits.replace(
             /^([+-][ \t]*const \w+ = path\.dirname\((?:load|require)\.resolve\(['"][\w@.-]+(?:\/[\w.-]+)*\/)package\.json(['"]\)\);)$/gm,
             '$1metadata$2',
@@ -302,7 +410,7 @@ function comparison(
   };
 }
 
-export function github(repo: string, bin = find()) {
+export function github(repo: string, bin = find(), localChecks = false) {
   const to = target(repo);
   if (to.kind !== 'repo') throw invalid();
   const { owner, repo: name } = to;
@@ -319,22 +427,29 @@ export function github(repo: string, bin = find()) {
     if (did.out.length >= LONG) throw invalid();
     return json(did.out);
   }
-  async function query(which: number | null, after: string | null = null) {
-    if (which !== null && !numbered(which)) throw invalid();
+  async function query(which: number | number[] | null, after: string | null = null) {
+    if (
+      which !== null &&
+      !(Array.isArray(which) ? which.length && which.every(numbered) : numbered(which))
+    )
+      throw invalid();
     const many = which === null;
-    const query = `query($owner:String!,$name:String!,${many ? '$after:String' : '$number:Int!'}){
+    const batch = Array.isArray(which);
+    const query = `query($owner:String!,$name:String!${many ? ',$after:String' : batch ? '' : ',$number:Int!'}){
       repository(owner:$owner,name:$name){
         nameWithOwner defaultBranchRef { name } mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
         ${
           many
             ? `pullRequests(first:50,after:$after,states:[OPEN],orderBy:{field:CREATED_AT,direction:ASC}){
-          pageInfo { hasNextPage endCursor } nodes { ${fields} }
+          pageInfo { hasNextPage endCursor } nodes { ${fields()} }
         }`
-            : `pullRequest(number:$number){ ${fields} }`
+            : batch
+              ? which.map((n) => `pr${n}:pullRequest(number:${n}){ ${fields(n)} }`).join('\n')
+              : `pullRequest(number:$number){ ${fields(localChecks ? which : undefined)} }`
         }
       }
     }`;
-    const variables = { owner, name, ...(many ? { after } : { number: which }) };
+    const variables = { owner, name, ...(many ? { after } : batch ? {} : { number: which }) };
     const result = await api(
       ['api', 'graphql', '--input', '-'],
       JSON.stringify({ query, variables }),
@@ -364,10 +479,33 @@ export function github(repo: string, bin = find()) {
         const page = project.pullRequests;
         if (!isRecord(page) || !Array.isArray(page.nodes) || !isRecord(page.pageInfo))
           throw invalid();
+        const candidates: number[] = [];
         for (const node of page.nodes as unknown[]) {
           const pr = parse(node, project);
           if (pr.state !== 'OPEN') throw invalid();
           rows.set(pr.number, pr);
+          if (
+            localChecks &&
+            pr.ci === 'failed' &&
+            pr.main &&
+            !pr.fork &&
+            !pr.draft &&
+            isRecord(node) &&
+            node.mergeable === 'MERGEABLE' &&
+            node.mergeStateStatus === 'UNSTABLE'
+          )
+            candidates.push(pr.number);
+        }
+        // isRequired needs the individual PR number. Fetch only the candidates
+        // in small groups, then read all of the evidence again before merging.
+        while (candidates.length) {
+          const batch = candidates.splice(0, 10);
+          const details = await query(batch);
+          for (const n of batch) {
+            const pr = parse(details['pr' + n], details);
+            if (pr.number !== n || pr.state !== 'OPEN') throw invalid();
+            rows.set(n, pr);
+          }
         }
         const { hasNextPage, endCursor } = page.pageInfo;
         if (hasNextPage === false) return [...rows.values()];

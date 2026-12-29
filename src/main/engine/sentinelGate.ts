@@ -16,12 +16,12 @@ import { supported } from './criteria';
 import { atWork, branchOf, incompleteCorrection, lastReading, repairableHolds } from './forge';
 import { load as activity } from './log';
 import { find } from './profile';
-import { missingRegression, regressionHold } from './regression';
+import { missingRegression, passing, regressionHold, regressionId } from './regression';
 import { stateOf } from './release';
 import { routineRepair } from './sentinelRecovery';
 import type { RecordOfPull } from './sentinelState';
 import { autonomyOf } from './autonomy';
-import { fallback, policy as policyOf } from './sentinelPolicy';
+import { fallback, policy as policyOf, useLocalChecks } from './sentinelPolicy';
 import { workflowHold } from './workflow';
 
 export function linked(pr: PullRequest, tasks: readonly Task[]) {
@@ -158,7 +158,9 @@ export function preview(
     (!review && !reviewing) ||
     pr.draft ||
     !pr.main ||
-    ((pr.merge !== 'clean' || pr.ci !== 'passed') && !outdated(saved)) ||
+    ((pr.merge !== 'clean' || pr.ci !== 'passed') &&
+      !outdated(saved) &&
+      !useLocalChecks(pr, policyOf(folder))) ||
     release.workflow ||
     !task?.auto ||
     task.approval ||
@@ -320,6 +322,8 @@ export function entry(
   tasks: readonly Task[],
 ): Entry {
   const { pr, held, problem, attempts } = saved;
+  const localChecks = useLocalChecks(pr, policy);
+  const readyForChecks = localChecks || (pr.merge === 'clean' && pr.ci === 'passed');
   const task = linked(pr, tasks);
   const made = task && publication(task);
   const local = task?.forged?.ok && task.forged.repair ? task.forged : undefined;
@@ -381,8 +385,7 @@ export function entry(
     saved.review &&
     !saved.review.findings.length &&
     saved.reviewedChecks === made.checks?.at &&
-    pr.merge === 'clean' &&
-    pr.ci === 'passed' &&
+    readyForChecks &&
     pr.method === 'merge';
   const review = independent && saved.review ? { ...saved.review, owner: false } : saved.review;
   const needsEvidence =
@@ -516,8 +519,7 @@ export function entry(
       !problem &&
       (!review?.findings.length || repairForReview) &&
       (!review?.owner || repairForReview) &&
-      ((pr.merge === 'clean' && pr.ci === 'passed') ||
-        (repairForReview && (pr.merge === 'conflicts' || pr.ci === 'failed'))) &&
+      (readyForChecks || (repairForReview && (pr.merge === 'conflicts' || pr.ci === 'failed'))) &&
       pr.method &&
       (pr.approval === 'approved' || pr.approval === 'none') &&
       !browser &&
@@ -584,7 +586,10 @@ export function entry(
   }
   const correction =
     review &&
-    (review.findings.length || pr.ci === 'failed' || pr.merge === 'conflicts' || needsEdits);
+    (review.findings.length ||
+      (pr.ci === 'failed' && !pr.ciUnavailable) ||
+      pr.merge === 'conflicts' ||
+      needsEdits);
   const full = autonomyOf(folder)?.mode === 'full';
   const temporary = !!(
     saved.interruptions &&
@@ -626,7 +631,7 @@ export function entry(
         : 'Two corrections attempted. Review the remaining findings.',
     );
   else if (review?.findings.length) blockers.push('Resolve the review findings before merging.');
-  if (pr.ci !== 'passed')
+  if (!localChecks && pr.ci !== 'passed')
     blockers.push(
       { pending: 'Waiting for CI.', failed: 'CI failed.', missing: 'No CI checks reported.' }[
         pr.ci
@@ -640,7 +645,7 @@ export function entry(
         unknown: 'GitHub review status is incomplete.',
       }[pr.approval],
     );
-  if (pr.merge !== 'clean' && !(update && pr.merge === 'behind'))
+  if (!localChecks && pr.merge !== 'clean' && !(update && pr.merge === 'behind'))
     blockers.push(
       {
         conflicts: 'Resolve merge conflicts.',
@@ -734,12 +739,29 @@ export function entry(
     return 'wait';
   }
   const pendingAction = next();
+  // Older builds stopped even after proving the patch was unchanged. Give
+  // that revision one chance to pass the complete check under the new rules.
+  const retryVerification =
+    saved.unverifiedRepair &&
+    rechecked &&
+    saved.reviewedChecks === made.checks?.at &&
+    (!saved.revalidated
+      ? independent ||
+        (saved.sensitive && made.files.some((f) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(f.path)))
+      : saved.revalidated === true &&
+        independent &&
+        saved.review?.owner &&
+        saved.review.coveragePreserved &&
+        task?.defect &&
+        made.regression &&
+        regressionId(made.regression.file) === task.id &&
+        passing(made.checks)?.regressions?.includes(made.regression.file));
   const verify =
     policy.finishVerified &&
     (pendingAction === 'owner' || pendingAction === 'merge') &&
     !blockers.length &&
     !problem &&
-    !saved.unverifiedRepair &&
+    (!saved.unverifiedRepair || retryVerification) &&
     !saved.proposal &&
     !saved.failure &&
     !saved.pendingChecks &&
@@ -751,16 +773,25 @@ export function entry(
     review &&
     !review.decision &&
     !review.findings.length &&
-    pr.ci === 'passed' &&
-    pr.merge === 'clean' &&
+    readyForChecks &&
     release.on &&
     release.url &&
     !release.workflow &&
     !release.script &&
     (task
-      ? managed && (task.repairs || attempts)
+      ? managed && (task.repairs || attempts || (localChecks && pendingAction === 'merge'))
       : saved.matchingTree || saved.publishedFix || saved.verifiedRepair);
-  const action = verify ? 'verify' : pendingAction;
+  // Only finishVerified can substitute local evidence. Keep the normal and
+  // manual merge paths blocked until GitHub reports a pass.
+  if (localChecks)
+    blockers.push(
+      'CI is unavailable. Sentinel must run local tests and independently verify this PR before merging.',
+    );
+  const action = verify
+    ? 'verify'
+    : localChecks && pendingAction === 'merge'
+      ? 'owner'
+      : pendingAction;
   return {
     ...pr,
     next: action,
@@ -781,7 +812,7 @@ export function entry(
     blockers,
     manual: verify
       ? [
-          'Sentinel will verify the complete repair, rerun checks and get an independent review before merging.',
+          'Sentinel requires fresh checks and an independent review of the complete repair before merging.',
         ]
       : manual,
     canFix,

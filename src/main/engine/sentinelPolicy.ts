@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Policy } from '../../shared/sentinel';
+import type { Policy, PullRequest } from '../../shared/sentinel';
 import { automatic } from '../../shared/autonomy';
 import { autonomyOf } from './autonomy';
 import { isRecord } from './ask';
@@ -13,12 +13,13 @@ export const chosen = (folder: string) => fs.existsSync(file(folder));
 
 function parse(value: unknown): Policy | null {
   if (!isRecord(value)) return null;
-  const { mode, requirePull, repairForReview, finishRepairs, finishVerified } = value;
+  const { mode, requirePull, repairForReview, finishRepairs, finishVerified, localChecks } = value;
   if (
     typeof requirePull !== 'boolean' ||
     (repairForReview !== undefined && typeof repairForReview !== 'boolean') ||
     (finishRepairs !== undefined && typeof finishRepairs !== 'boolean') ||
     (finishVerified !== undefined && typeof finishVerified !== 'boolean') ||
+    (localChecks !== undefined && typeof localChecks !== 'boolean') ||
     (mode !== 'off' && mode !== 'review' && mode !== 'assisted' && mode !== 'autonomous')
   )
     return null;
@@ -29,8 +30,31 @@ function parse(value: unknown): Policy | null {
     ...(mode === 'autonomous' &&
       requirePull &&
       repairForReview &&
-      finishRepairs && { finishRepairs: true, ...(finishVerified && { finishVerified: true }) }),
+      finishRepairs && {
+        finishRepairs: true,
+        ...(finishVerified && { finishVerified: true, ...(localChecks && { localChecks: true }) }),
+      }),
   };
+}
+
+/** This grants a local verification attempt only. A normal merge still needs green CI. */
+export function useLocalChecks(pr: PullRequest, settings: Policy) {
+  return !!(
+    settings.localChecks &&
+    settings.finishVerified &&
+    settings.finishRepairs &&
+    settings.repairForReview &&
+    settings.requirePull &&
+    settings.mode === 'autonomous' &&
+    pr.main &&
+    !pr.fork &&
+    !pr.draft &&
+    pr.branch !== pr.target &&
+    pr.method &&
+    (pr.approval === 'none' || pr.approval === 'approved') &&
+    ((pr.ciUnavailable === 'absent' && pr.ci === 'missing' && pr.merge === 'clean') ||
+      (pr.ciUnavailable === 'billing' && pr.ci === 'failed' && pr.merge === 'blocked'))
+  );
 }
 
 /** An explicit release grant covers PR fallback when the default branch rejects direct pushes. */

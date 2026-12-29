@@ -10,6 +10,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - When multiple checks report the same workspace failure on one base commit, Helm assigns the underlying repair once. Overview groups the affected tasks. Each check still runs independently on the new base.
 - **Finish low-risk repairs** lets Autonomous Sentinel merge a verified test or plain documentation repair in one file, up to 80 changed lines. Changes to a failing test setup require a fresh review confirming the original coverage. The switch starts off and requires PR routing and repairs for review.
 - **All verified GritShip repairs** lets Sentinel merge larger and multi-file repairs, including separately opened PRs that exactly match saved work. It requires fresh checks, independent review, a reachable live page and the usual GitHub approvals. Existing projects keep their current permissions.
+- **Allow local checks when CI is unavailable** lets Autonomous Sentinel merge verified GritShip work after fresh local tests and independent review when GitHub has no checks or billing prevents optional jobs from starting. Required checks, approvals and real failures still block the merge.
 - Autonomous Sentinel gives shared repairs priority over routine corrections. After a shared fix lands, it can recheck, review and merge eligible PRs in sequence on each new base. Stalled corrections get one more attempt when their shared checks recover.
 - On a separately opened PR that matches a verified asset repair, Forge can correct a failing test proposal once. With both repair permissions and PR routing enabled, Sentinel can publish a checked and independently reviewed test addition. By default you decide whether to merge.
 - With repairs for review enabled, Sentinel can verify older worker branches from Helm and Git records, retry interrupted reviews and checks, and make one alternate attempt after two incomplete corrections. Required merge approvals stay in place.
@@ -30,6 +31,9 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - Helm excludes outside PRs, drafts and held PRs from the backlog pause when it checks GitHub.
 
 ### Fixed
+
+- Sentinel can finish a verified repair after the target branch advances when the proposed merge preserves the exact patch. It prioritizes green repairs and uses fresh checks and independent review from the same pass without repeating them. The final reviewer now receives evidence when the same test failed on the original code and passed on the proposed merge.
+- Sentinel recognizes temporary package manifests in verified test fixtures and checks GitHub again when a pushed repair still shows the previous commit.
 
 - A failed local correction or an updated default branch could strand a verified worker PR. Sentinel now checks the original push and gives a due repair blocking several tasks priority.
 - Sentinel can verify approved assets again after publishing a test addition on a separately opened PR. The limited permission keeps the merge manual.

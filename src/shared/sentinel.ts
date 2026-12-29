@@ -94,6 +94,8 @@ export interface Policy {
   finishRepairs?: boolean;
   /** Also finish larger and separately opened repairs after fresh verification. */
   finishVerified?: boolean;
+  /** Allow fresh local verification when optional CI could not start. */
+  localChecks?: boolean;
 }
 
 export interface Revision {
@@ -114,6 +116,8 @@ export interface PullRequest extends Revision {
   additions: number;
   deletions: number;
   ci: 'passed' | 'failed' | 'pending' | 'missing';
+  /** GitHub reported no checks or confirmed an optional job never started. */
+  ciUnavailable?: 'absent' | 'billing';
   approval: 'approved' | 'required' | 'changes' | 'none' | 'unknown';
   merge: 'clean' | 'conflicts' | 'behind' | 'blocked' | 'unknown';
   method: 'merge' | 'squash' | 'rebase' | null;
