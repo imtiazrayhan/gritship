@@ -1463,37 +1463,38 @@ describe('a change whose check failed', () => {
     expect(stopped).toBe(2);
   });
 
-  it('is corrected no more when a failure comes back that a correction had got past', async () => {
+  describe('is corrected no more when a failure comes back that a correction had got past', () => {
     const a = (ms: number) =>
       fails('test', `FAIL a.test.ts\nFAIL c.test.ts\n 2 failed in ${ms} ms`, ['lint']);
     // The same two tests, and the other one ended first.
     const turned = fails('test', 'FAIL c.test.ts\nFAIL a.test.ts\n 2 failed in 7 ms');
     const b = fails('test', 'FAIL b.test.ts');
     const lint = fails('lint', 'a.ts: unused variable', [], ['test']);
-    for (const [ways, made, stop] of [
-      [[a(310), b, a(295), b, a(280)], 2, 'round'],
-      [[a(310), b, turned], 2, 'round'],
-      // A longer way round.
-      [[a(310), b, fails('test', 'FAIL d.test.ts'), b], 3, 'round'],
+    for (const [why, ways, made, stop] of [
+      ['the times differ', [a(310), b, a(295), b, a(280)], 2, 'round'],
+      ['the order differs', [a(310), b, turned], 2, 'round'],
+      ['a longer way round', [a(310), b, fails('test', 'FAIL d.test.ts'), b], 3, 'round'],
       // The linter failed in between, so the test did not run: no correction had got past it. It
       // is corrected two times, as ever.
-      [[a(310), lint, a(295), a(280)], 3, null],
+      ['lint prevented the test from running', [a(310), lint, a(295), a(280)], 3, null],
     ] as const) {
-      const at = projects();
-      const ai = acts(
-        { edit: fixLink },
-        ...['a', 'b', 'c', 'd', 'e'].map((name) => ({ edit: add(name) })),
-      );
+      it(why, async () => {
+        const at = projects();
+        const ai = acts(
+          { edit: fixLink },
+          ...['a', 'b', 'c', 'd', 'e'].map((name) => ({ edit: add(name) })),
+        );
 
-      await work('thing', 1, {
-        root: at.root,
-        models,
-        ask: ai.ask,
-        check: inTurn(...ways).check,
+        await work('thing', 1, {
+          root: at.root,
+          models,
+          ask: ai.ask,
+          check: inTurn(...ways).check,
+        });
+
+        expect(ai.jobs).toHaveLength(1 + made);
+        expect(at.task(1)?.forged).toMatchObject({ ok: true, fixes: { made, stop } });
       });
-
-      expect(ai.jobs).toHaveLength(1 + made);
-      expect(at.task(1)?.forged).toMatchObject({ ok: true, fixes: { made, stop } });
     }
   });
 
@@ -3234,7 +3235,7 @@ describe('the push', () => {
     expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit: there(at) } });
   });
 
-  it('does not push by itself a change that the owner should look at first', async () => {
+  describe('does not push by itself a change that the owner should look at first', () => {
     const unrun: Checks = { ran: false, at: passed.at, why: 'none', detail: null };
     const marked: Checks = {
       ...passed,
@@ -3281,21 +3282,23 @@ describe('the push', () => {
       // GitHub runs a workflow when its branch arrives, with what the repo trusts it with.
       ['it changes a workflow of GitHub', readers, [{ edit: workflow }, { value: fine }], [passed]],
     ] as const) {
-      const at = projects();
-      signed();
+      it(why, async () => {
+        const at = projects();
+        signed();
 
-      await work('thing', 1, {
-        root: at.root,
-        models: team,
-        ask: acts(...list).ask,
-        check: inTurn(...ways).check,
+        await work('thing', 1, {
+          root: at.root,
+          models: team,
+          ask: acts(...list).ask,
+          check: inTurn(...ways).check,
+        });
+
+        expect(at.task(1)?.forged, why).toMatchObject({ ok: true });
+        expect(at.task(1)?.forged, why).not.toHaveProperty('pushed');
+        expect(there(at), why).toBeNull();
+        // No commit was made either.
+        expect(local(at), why).toBe(start(at));
       });
-
-      expect(at.task(1)?.forged, why).toMatchObject({ ok: true });
-      expect(at.task(1)?.forged, why).not.toHaveProperty('pushed');
-      expect(there(at), why).toBeNull();
-      // No commit was made either.
-      expect(local(at), why).toBe(start(at));
     }
   });
 

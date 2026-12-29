@@ -725,20 +725,24 @@ describe('refresh', () => {
     expect(fs.readFileSync(path.join(clone, 'NEW.md'), 'utf8')).toBe('new\n');
   });
 
-  it('fails neither one when an agent and Forge fetch at the same time', async () => {
-    const { clone } = await cloned();
-    const said: unknown[] = [];
+  // Try all fifteen delays in groups so the thirty fetches do not share one test timeout.
+  it.each([0, 20, 40])(
+    'fails neither one when an agent and Forge fetch at the same time (from %i ms)',
+    async (first) => {
+      const { clone } = await cloned();
+      const said: unknown[] = [];
 
-    // The second one begins a little later each time, so that it meets each step of the first.
-    for (let late = 0; late < 60; late += 4) {
-      const agent = refresh(clone);
-      await new Promise((done) => setTimeout(done, late));
-      const forge = withCloneLock(clone, () => newest(clone));
-      said.push(await agent, (await forge).ok);
-    }
+      // The second one begins a little later each time, so that it meets each step of the first.
+      for (let late = first; late < first + 20; late += 4) {
+        const agent = refresh(clone);
+        await new Promise((done) => setTimeout(done, late));
+        const forge = withCloneLock(clone, () => newest(clone));
+        said.push(await agent, (await forge).ok);
+      }
 
-    expect(new Set(said)).toEqual(new Set([null, true]));
-  });
+      expect(new Set(said)).toEqual(new Set([null, true]));
+    },
+  );
 
   it('follows a repo whose history was written anew, or whose main branch got another name', async () => {
     const { from, clone } = await cloned();

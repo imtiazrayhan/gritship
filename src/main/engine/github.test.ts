@@ -877,20 +877,18 @@ describe('the preview of a pushed change', () => {
     expect(await preview(REPO, sha, bin)).toEqual({ url });
   });
 
-  it('gives the browser of the user a page of the web and nothing else', async () => {
-    for (const bad of [
-      'http://thing.example/',
-      'file:///etc/passwd',
-      'javascript:alert(1)',
-      'https://name:word@thing.example/',
-      'thing.example',
-      '',
-      null,
-      7,
-    ]) {
-      hosted([made(7), [state('success', '10:00', bad)]]);
-      expect(await preview(REPO, sha, bin), String(bad)).toBeNull();
-    }
+  it.each([
+    'http://thing.example/',
+    'file:///etc/passwd',
+    'javascript:alert(1)',
+    'https://name:word@thing.example/',
+    'thing.example',
+    '',
+    null,
+    7,
+  ])('gives the browser of the user a page of the web and nothing else (%j)', async (bad) => {
+    hosted([made(7), [state('success', '10:00', bad)]]);
+    expect(await preview(REPO, sha, bin), String(bad)).toBeNull();
   });
 
   it('is nothing when GitHub has none, gives no answer, or answers in another form', async () => {

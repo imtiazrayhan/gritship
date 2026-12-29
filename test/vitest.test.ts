@@ -7,9 +7,10 @@ import { configDefaults } from 'vitest/config';
 import config from '../vitest.config';
 
 /** The config as a run reads it on a machine with that many cores, in CI or not. */
-async function read(cores: number, ci: string) {
+async function read(cores: number, ci: string, isolated?: string) {
   vi.spyOn(os, 'availableParallelism').mockReturnValue(cores);
   vi.stubEnv('CI', ci);
+  vi.stubEnv('GRITSHIP_ISOLATED_CHECK', isolated);
   vi.resetModules();
   return (await import('../vitest.config')).default;
 }
@@ -38,7 +39,13 @@ describe('the workers of one run', () => {
     expect((await read(1, '')).test?.maxWorkers).toBe(1);
   });
 
+  it('share the Mac when GritShip sets CI for an isolated check', async () => {
+    expect((await read(10, '1', '1')).test?.maxWorkers).toBe(5);
+    expect((await read(1, '1', '1')).test?.maxWorkers).toBe(1);
+  });
+
   it('are left to Vitest and to the command line in CI, which has its machine alone', async () => {
+    expect((await read(10, '1')).test?.maxWorkers).toBeUndefined();
     expect((await read(10, 'true')).test?.maxWorkers).toBeUndefined();
   });
 });
