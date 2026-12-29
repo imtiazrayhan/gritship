@@ -275,12 +275,33 @@ describe('Team Chat', () => {
       file(root, 'activity'),
       JSON.stringify({ entries: [{ did: 'began', who: 'forge', at, task: 1 }] }),
     );
+    fs.writeFileSync(
+      file(root, 'sentinel'),
+      JSON.stringify({
+        repo: 'https://github.com/owner/thing',
+        at,
+        error: null,
+        pulls: [],
+        history: [
+          {
+            number: 23,
+            at,
+            head: 'a'.repeat(40),
+            base: 'b'.repeat(40),
+            target: 'main',
+            what: 'Private error details.',
+          },
+        ],
+      }),
+    );
     const pulls = vi.fn(async () => ({ ok: true as const, total: 0, items: [] }));
     await said(root, { who: 'helm' }, 'What changed today?', { ...io, now: () => now, pulls });
     const prompt = jobs.at(-1)?.prompt;
     expect(prompt).toContain('Full board: 2 tasks, 1 open');
     expect(prompt).toContain('1 added, 1 closed as done');
     expect(prompt).toContain('forge started task 1');
+    expect(prompt).toContain('sentinel recorded a decision on PR #23');
+    expect(prompt).not.toContain('Private error details.');
     expect(prompt).toContain('closed 2026-12-28 08:00');
     expect(pulls).toHaveBeenCalledExactlyOnceWith(
       'https://github.com/owner/thing',
@@ -288,6 +309,9 @@ describe('Team Chat', () => {
       new Date(2026, 11, 28),
       now,
     );
+    fs.writeFileSync(file(root, 'services'), JSON.stringify({ github: false }));
+    await said(root, { who: 'helm' }, 'What happened today?', { ...io, now: () => now, pulls });
+    expect(jobs.at(-1)?.prompt).not.toContain('PR #23');
   });
 
   it('uses calendar boundaries and keeps short follow-ups on the same PR question', async () => {

@@ -5,6 +5,8 @@ import { isEngine, isRecord } from './ask';
 import { write } from './atomic';
 import { isDate } from './board';
 import { savedCriteria } from './criteria';
+import { line } from './profile';
+import { redact } from './redact';
 import { numbered, oid } from './sentinelGit';
 
 export interface RecordOfPull {
@@ -160,6 +162,23 @@ export function load(folder: string, repo: string): Snapshot {
   throw new Error(
     'Cannot read sentinel.json. Restore the project’s Sentinel history before continuing.',
   );
+}
+
+/** Overview and Activity need only the short decision, never the diff or reviewer notes. */
+export function decisions(folder: string, repo: string | null, limit: number) {
+  if (!repo) return [];
+  try {
+    return load(folder, repo)
+      .history.slice(0, limit)
+      .map(({ number, at, what }) => ({
+        number,
+        at,
+        what: line(redact(what), 180),
+      }));
+  } catch {
+    // Pull requests reports unreadable history. Keep the other agents visible.
+    return [];
+  }
 }
 
 export function save(folder: string, state: Snapshot) {

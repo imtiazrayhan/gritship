@@ -5,10 +5,12 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Task } from '../../shared/board';
 import type { Mode, Verdict } from '../../shared/sentinel';
+import { known as activity } from './activity';
 import { known as board } from './board';
 import { stopScope } from './exec';
 import type { checkPull, repairPull } from './forge';
 import { apart } from './diffGate';
+import { known as helm } from './helm';
 import { act, configure, known, pullPage, refresh } from './sentinel';
 import type { Remote } from './sentinelGit';
 import { policy } from './sentinelPolicy';
@@ -117,6 +119,23 @@ function project(mode: Mode = 'assisted') {
 }
 
 describe('Sentinel', () => {
+  it('shows the current operation until the review becomes a saved Activity entry', async () => {
+    const { root, io, run, remote } = project();
+    const current = () => helm('demo', root).sentinel?.busy;
+    let during;
+    io.review.mockImplementation(async () => {
+      during = current();
+      return good;
+    });
+    await run();
+    expect(during).toBe('Reviewing #12');
+    expect(current()).toBeFalsy();
+    expect(activity('demo', root).filter((entry) => entry.who === 'sentinel')).toMatchObject([
+      { number: 12, what: 'Reviewed by Sentinel.' },
+    ]);
+    expect(remote.list).toHaveBeenCalledOnce();
+  });
+
   it('supplies bounded, fenced context from committed files only for verified task PRs', async () => {
     const { io, folder, put, remote, run } = project();
     const clone = path.join(folder, 'repo');

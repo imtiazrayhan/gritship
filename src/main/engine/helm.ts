@@ -92,11 +92,11 @@ import {
 } from './forge';
 import { isQuiet, quietOf } from './hours';
 import { onSleep, strain } from './power';
-import { refresh as reviewPulls } from './sentinel';
+import { operation, refresh as reviewPulls } from './sentinel';
 import { autonomyOf, parseAutonomy, sameSender, saveAutonomy } from './autonomy';
 import { known as senders } from './mail';
 import { chosen, policy } from './sentinelPolicy';
-import { load as sentinelState } from './sentinelState';
+import { decisions, load as sentinelState } from './sentinelState';
 import { redact } from './redact';
 import { stateOf as services } from './services';
 import {
@@ -2243,17 +2243,6 @@ let strained: Strain | null = null;
 /** The rounds that are going on, by project folder. */
 const going = new Map<string, Promise<void>>();
 
-function latestReview(folder: string, repo: string | null) {
-  if (!repo) return;
-  try {
-    const last = sentinelState(folder, repo).history[0];
-    if (last) return { number: last.number, at: last.at, what: line(redact(last.what), 180) };
-  } catch {
-    // Pull requests reports unreadable history. Keep Overview available.
-  }
-  return undefined;
-}
-
 function helmOf(folder: string, project: Project, root: string, now: Date): Helm {
   const saved = load(folder);
   const {
@@ -2372,7 +2361,8 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
           sentinel: {
             ...sentinel,
             github: services(folder).github,
-            latest: latestReview(folder, project.repo),
+            busy: operation(folder),
+            latest: decisions(folder, project.repo, 1)[0],
           },
         }
       : {}),

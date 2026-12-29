@@ -43,6 +43,7 @@ const places: [Place, string][] = [
   ],
   [{ on: 'activity', who: null }, '/activity'],
   [{ on: 'activity', who: 'forge' }, '/activity?who=forge'],
+  [{ on: 'activity', who: 'sentinel' }, '/activity?who=sentinel'],
   [{ on: 'activity', who: 2 }, '/activity?who=2'],
   [{ on: 'agent', who: 'radar' }, '/agents/radar'],
   [{ on: 'agent', who: 4 }, '/agents/4'],
@@ -105,6 +106,8 @@ describe('the address of a screen', () => {
       expect(place(rest), rest).toEqual({ on: 'studio' });
     }
     expect(place('activity?who=nobody')).toEqual({ on: 'activity', who: null });
+    expect(place('agents/sentinel')).toEqual({ on: 'overview' });
+    expect(place('?agent=sentinel')).toEqual({ on: 'overview' });
     expect(place('settings?tab=unknown')).toEqual({ on: 'settings' });
     expect(place('settings?tab=agents&connect=search')).toEqual({
       on: 'settings',

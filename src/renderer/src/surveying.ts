@@ -498,6 +498,8 @@ const ENDS: Record<End, (task: string) => string> = {
 /** A line of the log in short, for a narrow list. It names its task, because no column does. */
 export function brief(entry: Entry, { board }: Pick<Facts, 'board'>): string {
   switch (entry.did) {
+    case 'decided':
+      return `PR #${entry.number} · ${entry.what}`;
     case 'note':
       return `Left a note for ${nameOf(entry.to)}.`;
     case 'ran':

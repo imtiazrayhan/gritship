@@ -5,7 +5,7 @@ import type { Entry } from '../../shared/activity';
 import type { AiState } from '../../shared/ai';
 import { ActivityScreen, matching } from './ActivityScreen';
 import type { Desk, Facts, State } from './desk';
-import type { Who } from './route';
+import type { ActivityWho, Who } from './route';
 import { brief } from './surveying';
 
 /** A moment by the clock of this Mac, in December 2026. The 25th is a Friday. */
@@ -37,10 +37,10 @@ const facts = {
   agents: { agents: [{ id: 2, name: 'Issue reader' }] },
   log,
 };
-const drawn = (who: Who | null = null, known: object = {}, said: object = {}) =>
+const drawn = (who: ActivityWho | null = null, known: object = {}, said: object = {}) =>
   renderToStaticMarkup(
     <ActivityScreen
-      desk={{ project: { name: 'thing' } } as Desk}
+      desk={{ project: { name: 'thing', repo: 'https://github.com/o/thing' } } as Desk}
       state={{ facts: { ...facts, ...known }, doing: {}, said, posted: {} } as unknown as State}
       ai={{} as AiState}
       who={who}
@@ -59,6 +59,35 @@ const days = (html: string) =>
 const many = (count: number) => Array.from({ length: count }, (_, n) => began(at(25), n + 1));
 
 describe('ActivityScreen', () => {
+  it('links Sentinel history to Pull requests and finds decisions by PR, agent and outcome', () => {
+    const decision: Entry = {
+      did: 'decided',
+      who: 'sentinel',
+      number: 14,
+      at: at(25),
+      what: 'Owner review needed.',
+    };
+    const known = { ...facts, log: [decision, ...log] } as unknown as Facts;
+    const row = ['#/p/thing/pulls', '12:00', 'Sentinel', 'Owner review needed.', 'PR #14'];
+    expect(days(drawn(null, known))[0]?.[1]).toEqual(row);
+    expect(days(drawn('sentinel', known))).toEqual([['Today', row]]);
+    expect(drawn('forge', known)).not.toContain(decision.what);
+    expect(matching(known.log!, 'sentinel pr #14 owner', known)).toEqual([decision]);
+    expect(matching(known.log!, 'task 14', known)).not.toContain(decision);
+    expect(brief(decision, { board: null })).toBe('PR #14 · Owner review needed.');
+  });
+
+  it('shows a live Sentinel operation even before the first decision, only in relevant views', () => {
+    const working = { log: [], helm: { sentinel: { busy: 'Rechecking #12' } } };
+    for (const who of [null, 'sentinel'] as const) {
+      const html = drawn(who, working);
+      expect(html).toContain('Rechecking #12');
+      expect(html).toContain('href="#/p/thing/pulls"');
+      expect(html).not.toContain('did nothing');
+    }
+    expect(drawn('helm', working)).not.toContain('Rechecking #12');
+  });
+
   it('shows a note under both agents and finds it by its recipient, contents and outcome', () => {
     const note: Entry = {
       did: 'note',
@@ -142,6 +171,7 @@ describe('ActivityScreen', () => {
       ['#/p/thing/activity?who=forge', 'Forge'],
       ['#/p/thing/activity?who=beacon', 'Beacon'],
       ['#/p/thing/activity?who=signal', 'Signal'],
+      ['#/p/thing/activity?who=sentinel', 'Sentinel'],
       ['#/p/thing/activity?who=2', 'Issue reader'],
       ['#/p/thing/activity?who=5', 'Gone &lt;one&gt;'],
     ]);
