@@ -1,11 +1,97 @@
 import type { EngineName } from './ai';
-import type { CriterionReview, Worker } from './board';
+import type { CriterionReview, Task, Worker } from './board';
+import { affectedByCheck, apart, publication, repairCauses } from './repairs';
 
 export type Mode = 'off' | 'review' | 'assisted' | 'autonomous';
+
+export interface ScheduledPull {
+  id: number;
+  added: string;
+  at: string;
+  number: number;
+  head: string;
+  action: 'fix' | 'update' | 'recheck' | 'merge' | 'shared' | 'retry';
+  /** Checks that failed on the proposed merge and on the default branch. */
+  checks?: string[];
+}
+
+/** The board and Helm arrive separately. Never hide a later revision under an old plan. */
+function scheduled(task: Task, work?: readonly ScheduledPull[]) {
+  if (!work?.length || !task.auto || task.outside || task.approval || task.closed) return;
+  const change = publication(task);
+  if (!change?.pushed?.ok || !change.opened?.ok || change.opened.end || change.released) return;
+  const { number } = change.opened;
+  const { commit } = change.pushed;
+  return work.find(
+    (p) =>
+      p.id === task.id &&
+      p.added === task.added &&
+      p.at === task.forged?.at &&
+      p.number === number &&
+      p.head === commit,
+  );
+}
+
+export function scheduledPull(task: Task, work?: readonly ScheduledPull[]) {
+  return scheduled(task, work)?.action;
+}
+
+export function repairDependencies(tasks: readonly Task[], work?: readonly ScheduledPull[]) {
+  const shared = new Map<number, string[]>();
+  for (const task of tasks) {
+    const plan = scheduled(task, work);
+    if (plan?.action === 'shared') shared.set(task.id, plan.checks ?? []);
+  }
+  return { shared, affected: affectedByCheck(tasks, shared), causes: repairCauses(tasks) };
+}
+
+/** Summaries may group a dependent only while a repair is itself visible.
+ * The board and PR list still show each change and every individual hold. */
+export function repairGroups(
+  tasks: Task[],
+  waiting: Task[],
+  sentinel?: { work?: ScheduledPull[] },
+) {
+  const { shared, affected, causes } = repairDependencies(tasks, sentinel?.work);
+  const repairs = new Map<number, number>(),
+    folded = new Set<number>();
+  for (const task of waiting) {
+    if (!task.repairs || task.repairs.replacedBy || causes.has(task.repairs.script)) continue;
+    const group = affected.get(task.repairs.script);
+    if (!group || group.length < 2) continue;
+    repairs.set(task.id, group.length);
+    for (const other of group) {
+      const made = other.forged;
+      if (
+        other.repairs ||
+        other.approval ||
+        other.outside ||
+        !made?.ok ||
+        !made.opened?.ok ||
+        !made.checks?.ran ||
+        other.notes?.findLast((n) => n.by !== 'forge' && n.by !== 'beacon')?.asks
+      )
+        continue;
+      if (sentinel) {
+        if (shared.has(other.id)) folded.add(other.id);
+        continue;
+      }
+      const failures = made.checks.steps.filter((s) => !s.ok);
+      if (failures.length !== 1 || failures[0]?.name !== task.repairs.script) continue;
+      const hold = apart(failures);
+      if (!made.held?.some((h) => h.stops !== 'release' || h.said !== hold)) folded.add(other.id);
+    }
+  }
+  return { repairs, folded };
+}
 
 export interface Policy {
   mode: Mode;
   requirePull: boolean;
+  /** Permission to repair an agent branch that needs review. */
+  repairForReview?: boolean;
+  /** Separate grant for small verified repairs, only with PR routing. */
+  finishRepairs?: boolean;
 }
 
 export interface Revision {
@@ -37,12 +123,18 @@ export interface Verdict {
   summary: string;
   findings: string[];
   owner: boolean;
+  /** A product choice or permission is needed before work can continue. */
+  decision?: true;
+  /** A test setup change needs explicit evidence that the original cases still run. */
+  coveragePreserved?: boolean;
   criteria?: CriterionReview[];
 }
 
 export interface Entry extends PullRequest {
   /** Next step for an enabled scheduler, before worker and project pauses. */
-  next?: 'review' | 'fix' | 'update' | 'merge' | 'recheck' | 'owner' | 'wait';
+  next?:
+    'review' | 'prepare' | 'publish' | 'fix' | 'update' | 'merge' | 'recheck' | 'owner' | 'wait';
+  proposal?: { tree: string; file: string; manual?: 'review' | 'attempted' };
   review?: Verdict;
   problem?: string;
   held: boolean;
@@ -56,7 +148,11 @@ export interface Entry extends PullRequest {
   rechecked?: boolean;
   /** The worker's own PR. Existing PRs require fresh evidence before an automatic merge. */
   managed?: 'routed' | 'existing';
+  recovered?: true;
   automaticFix?: boolean;
+  resuming?: true;
+  shared?: true;
+  retrying?: true;
   needsChecks?: boolean;
   focused?: 'ready' | 'passed' | 'failed';
 }
@@ -76,8 +172,20 @@ export interface Sentinel extends Policy {
   error: string | null;
   pulls: Entry[];
   history: Decision[];
+  /** Only returned to the owner who requested an exact patch. */
+  previewFix?: { number: number; tree: string; patch: string };
 }
 
 export type Request = Revision & {
-  action: 'merge' | 'review' | 'fix' | 'hold' | 'resume' | 'recheck' | 'update';
+  action:
+    | 'merge'
+    | 'review'
+    | 'fix'
+    | 'hold'
+    | 'resume'
+    | 'recheck'
+    | 'update'
+    | 'inspectFix'
+    | 'publishFix';
+  tree?: string;
 };

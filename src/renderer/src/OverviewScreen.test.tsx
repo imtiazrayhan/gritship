@@ -211,6 +211,67 @@ describe('OverviewScreen', () => {
     );
   });
 
+  it('counts each task once for a shared workspace failure and links the direct repair', () => {
+    const base = { at: at(24), commit: 'a'.repeat(40), passed: false };
+    const out =
+      '@app/web:build: Failed to fetch Example from Google Fonts.\nFailed: @app/web#build';
+    const fails = (...names: string[]) =>
+      made({
+        checks: { ran: true, steps: names.map((name) => ({ name, ok: false, alone: true })) },
+      });
+    const html = drawn({
+      board: {
+        ...facts.board,
+        tasks: [
+          task(1, fails('test', 'build')),
+          task(2, fails('test')),
+          task(3, fails('build')),
+          task(4, { auto: true, repairs: { base, script: 'test', out } }),
+          task(5, { auto: true, repairs: { base, script: 'build', out } }),
+        ],
+      },
+      helm: { ...facts.helm, radar: { on: false } },
+      forge: { task: null },
+    });
+    const next = part(html, 'What’s next');
+    expect(next).toContain(
+      'href="#/p/thing/tasks/5">The build and test checks share one failure on the base branch for 3 tasks. Repair #5',
+    );
+    expect(next).not.toContain('Repair #4');
+  });
+
+  it('links preview failures to the same repair as locally observed failures', () => {
+    const head = 'a'.repeat(40);
+    const work = [
+      { id: 1, number: 14, head, added: at(1), at: at(25), action: 'shared', checks: ['build'] },
+    ];
+    const html = drawn({
+      board: {
+        ...facts.board,
+        tasks: [
+          task(1, {
+            auto: true,
+            ...made({
+              pushed: { ok: true, commit: head, base: 'main' },
+              opened: { ok: true, number: 14 },
+              checks: { ran: true, steps: [{ name: 'build', ok: true }] },
+            }),
+          }),
+          task(
+            2,
+            made({ checks: { ran: true, steps: [{ name: 'build', ok: false, alone: true }] } }),
+          ),
+          task(3, { repairs: { script: 'build', out: null } }),
+        ],
+      },
+      helm: { ...facts.helm, radar: { on: false }, sentinel: { mode: 'autonomous', work } },
+      forge: { task: null },
+    });
+    expect(part(html, 'What’s next')).toContain(
+      'href="#/p/thing/tasks/3">The build check fails on the base branch for 2 tasks.',
+    );
+  });
+
   it('groups affected PRs with the repair and leaves independent decisions visible', () => {
     const checks = { ran: true, at: at(24), steps: [{ name: 'test', ok: false, alone: true }] };
     const affected = (id: number, extra = {}) =>

@@ -1,19 +1,29 @@
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Task } from '../../shared/board';
-import type { Mode, Verdict } from '../../shared/sentinel';
+import type { Mode, Revision, Verdict } from '../../shared/sentinel';
 import { known as activity } from './activity';
 import { known as board } from './board';
 import { stopScope } from './exec';
-import type { checkPull, repairPull } from './forge';
+import {
+  type checkPull,
+  ended,
+  follow,
+  known as forgeState,
+  prepareTestFix,
+  publishTestFix,
+  type repairPull,
+} from './forge';
 import { apart } from './diffGate';
-import { known as helm } from './helm';
+import { known as helm, workerStarted } from './helm';
 import { act, configure, known, pullPage, refresh } from './sentinel';
 import type { Remote } from './sentinelGit';
 import { policy } from './sentinelPolicy';
+import { addsAssertions } from './sentinelRecovery';
 import { request, type review } from './sentinelReview';
 import { revision } from './sentinelState';
 
@@ -100,7 +110,7 @@ function project(mode: Mode = 'assisted') {
     list: vi.fn(async (): Promise<Remote[]> => [pr]),
     view: vi.fn(async (): Promise<Remote> => pr),
     diff: vi.fn(async () => ({ patch: 'private patch', owner: false })),
-    merge: vi.fn(async () => merged),
+    merge: vi.fn<(pr: Revision) => Promise<string>>().mockResolvedValue(merged),
   };
   const io = {
     root,
@@ -117,6 +127,1144 @@ function project(mode: Mode = 'assisted') {
   const ask = (action: string) => act('demo', { ...revision(pr), action }, io);
   return { io, remote, root, folder, put, set, get, run, auto, ask };
 }
+
+function archived(edit?: { file: string; before: string; after: string }) {
+  const p = project('autonomous');
+  const { folder, root, put, remote, io } = p;
+  const clone = path.join(folder, 'repo');
+  fs.mkdirSync(clone);
+  const git = (...args: string[]) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.org',
+        '-c',
+        'commit.gpgsign=false',
+        '-c',
+        'core.hooksPath=/dev/null',
+        ...args,
+      ],
+      { cwd: clone, encoding: 'utf8', stdio: 'pipe' },
+    ).trim();
+  git('init', '-q', '-b', 'main');
+  git('remote', 'add', 'origin', 'https://github.com/owner/demo.git');
+  if (edit) {
+    fs.writeFileSync(path.join(clone, edit.file), edit.before);
+    git('add', '.');
+  }
+  git('commit', '--allow-empty', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD');
+  git('update-ref', 'refs/gritship/base/task-1', base);
+  git('switch', '-qc', pr.branch);
+  fs.writeFileSync(path.join(clone, edit?.file ?? 'ui.ts'), edit?.after ?? 'link\n');
+  git('add', '.');
+  git('commit', '-qm', 'fix');
+  const head = git('rev-parse', 'HEAD');
+  git('update-ref', 'refs/gritship/pushed/task-1', head);
+  const tree = git('rev-parse', 'HEAD^{tree}');
+  const row = { ...pr, head, base };
+  remote.list.mockResolvedValue([row]);
+  remote.view.mockResolvedValue(row);
+  if (!task.forged?.ok) throw new Error();
+  const made = {
+    ...task.forged,
+    review: { ...task.forged.review, tree },
+    opened: { ok: true, at, number: pr.number },
+    pushed: { ok: true, at, commit: head, base: 'main' },
+  };
+  put('board', { tasks: [{ ...task, forged: made }] });
+  put('helm', { on: true, starts: [{ task: 1, at, ended: true }] });
+  configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+  const recheck = vi.fn<typeof checkPull>().mockResolvedValue(task.forged.checks!);
+  const tick = () => refresh('demo', { ...io, automatic: () => true, workerStarted, recheck });
+  return { ...p, git, clone, row, made, tick, recheck };
+}
+
+function assetPull(kind = 'match') {
+  const p = archived();
+  const { git, clone, row, made, put, folder, remote } = p;
+  const logo = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+    'base64',
+  );
+  const notice = Buffer.from('MIT License\nPermission is hereby granted, free of charge');
+  const sha = (bytes: Buffer) => crypto.createHash('sha256').update(bytes).digest('hex');
+  put('resources', {
+    assets: [
+      {
+        file: 'logo.png',
+        url: 'https://cdn.example.com/logo.png',
+        sha256: sha(logo),
+        license: 'MIT',
+        noticeUrl: 'https://cdn.example.com/LICENSE',
+        noticeSha256: kind === 'bad license' ? '0'.repeat(64) : sha(notice),
+      },
+    ],
+  });
+  const assets = path.join(clone, 'assets');
+  fs.mkdirSync(assets);
+  fs.writeFileSync(path.join(assets, 'logo.png'), logo);
+  fs.writeFileSync(path.join(assets, 'logo.png-LICENSE.txt'), notice);
+  git('mv', 'ui.ts', 'ui.test.ts');
+  git('add', '.');
+  const tree = git('write-tree');
+  const work = path.join(folder, 'work', 'task-1', 'assets');
+  fs.cpSync(assets, work, { recursive: true });
+  if (kind === 'tampered asset') fs.writeFileSync(path.join(work, 'logo.png'), 'wrong');
+  put('board', {
+    tasks: [
+      {
+        ...task,
+        repairs: { script: 'test', out: 'offline' },
+        forged: {
+          ...made,
+          pushed: undefined,
+          opened: undefined,
+          review: { ...made.review, tree },
+          files: [
+            { path: 'ui.test.ts', added: 1, removed: 0 },
+            { path: 'assets/logo.png', added: null, removed: null },
+            { path: 'assets/logo.png-LICENSE.txt', added: 2, removed: 0 },
+          ],
+        },
+      },
+    ],
+  });
+  const other = {
+    ...row,
+    files: 3,
+    branch: 'owner/offline',
+    fork: kind === 'fork',
+    tree: kind === 'different tree' ? head : tree,
+  };
+  remote.list.mockResolvedValue([other]);
+  remote.view.mockResolvedValue(other);
+
+  return { ...p, other, tree };
+}
+
+function testGap(kind = 'match') {
+  const p = assetPull();
+  const { io, root, other, made } = p;
+  const gap = { ...good, owner: true, findings: ['ui.test.ts misses swapped files'] };
+  io.review.mockResolvedValueOnce(kind === 'decision' ? { ...gap, decision: true } : gap);
+  if (kind === 'unresolved') io.review.mockResolvedValue(gap);
+  if (kind === 'uncertain reviewer') io.review.mockResolvedValue({ ...good, owner: true });
+  let tries = 0;
+  const check = vi.fn(async (fill: (to: string) => Promise<void>) => {
+    expect(forgeState('demo', root)).toMatchObject({ task: 1, step: 'checks' });
+    const dir = fs.mkdtempSync(path.join(root, 'checks-'));
+    await fill(dir + path.sep);
+    if (kind.startsWith('failed') && ++tries === 1) {
+      expect(fs.readFileSync(path.join(dir, 'ui.test.ts'), 'utf8')).toBe(
+        'link\nassert.ok(wrong)\n',
+      );
+      return {
+        ran: true as const,
+        at,
+        steps: [{ name: 'test', ok: false, secs: 1, out: 'wrong is undefined' }],
+        left: [],
+      };
+    }
+    expect(fs.readFileSync(path.join(dir, 'ui.test.ts'), 'utf8')).toBe(
+      'link\nassert.ok(mapping)\n',
+    );
+    if (kind === 'failed twice')
+      return {
+        ran: true as const,
+        at,
+        steps: [{ name: 'test', ok: false, secs: 1, out: 'mapping is undefined' }],
+        left: [],
+      };
+    return kind === 'no tests' ? { ran: true as const, at, steps: [], left: [] } : made.checks!;
+  });
+  const prepare = vi
+    .fn<typeof prepareTestFix>()
+    .mockImplementation((name, task, base, tree, findings, allowed) =>
+      prepareTestFix(name, task, base, tree, findings, allowed, {
+        root,
+        models: async () => ({ coder: ['claude'], reviewer: ['codex'] }),
+        full: async () => false,
+        ask: async (job) => {
+          const file = path.join(job.cwd!, 'ui.test.ts');
+          if (kind.startsWith('failed')) {
+            if (tries) {
+              expect(job.prompt).toContain('wrong is undefined');
+              expect(job.prompt).toContain('ui.test.ts misses swapped files');
+              expect(fs.readFileSync(file, 'utf8')).toContain('assert.ok(wrong)');
+            }
+            fs.writeFileSync(file, 'link\nassert.ok(' + (tries ? 'mapping' : 'wrong') + ')\n');
+            return { by: 'claude', value: { left: [], blocked: '' } };
+          }
+          if (kind === 'delete') fs.writeFileSync(file, '');
+          fs.appendFileSync(file, 'assert.ok(mapping)\n');
+          if (kind === 'source') fs.writeFileSync(path.join(job.cwd!, 'source.ts'), 'changed\n');
+          return { by: 'claude', value: { left: [], blocked: '' } };
+        },
+        check,
+      }),
+    );
+  const publish = vi.fn(async () => merged);
+  const run = { ...io, prepare, publish };
+  const tick = () => refresh('demo', { ...run, automatic: () => true, workerStarted });
+  const request = (action: string, tree: string) =>
+    act('demo', { ...revision(other), action, tree }, run);
+  return { ...p, tick, request, check, prepare, publish };
+}
+
+describe('Sentinel recovery', () => {
+  it('accepts an assertion that splits a list with a regular expression ending in a star', () => {
+    const patch =
+      '+++ b/coverage.test.mjs\n@@\n+const ranges = value.split(/\\s*,\\s*/);\n+assert.ok(ranges.includes(expected));';
+    expect(addsAssertions(patch)).toBe(true);
+  });
+
+  it.each([
+    '// assert.ok(value)',
+    'const check = expect;',
+    'it.skipIf(broken)("case", () => {\n+assert.ok(value)\n+})',
+    'return;\n+assert.ok(value)',
+    'await import("node:child_process");\n+assert.ok(value)',
+    'fetch(url);\n+assert.ok(value)',
+    '/*\n+assert.ok(value)\n+*/',
+    'assert.ok(value)\n+'.repeat(81),
+  ])('does not automatically publish an unsafe or missing assertion (%s)', (addition) => {
+    expect(addsAssertions('+++ b/ui.test.ts\n@@\n+' + addition)).toBe(false);
+  });
+
+  it('stops scheduling an unavailable saved tree without attempting a push', async () => {
+    const { root, folder, tick, publish, get, put } = testGap();
+    await tick();
+    const saved = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+    saved.pulls[0].proposal.tree = 'f'.repeat(40);
+    put('sentinel', saved);
+    configure(
+      'demo',
+      { mode: 'autonomous', requirePull: true, repairForReview: true, finishRepairs: true },
+      root,
+    );
+    expect(get().pulls[0]?.next).toBe('publish');
+    await tick();
+    expect(get().pulls[0]?.next).toBe('owner');
+    expect(publish).not.toHaveBeenCalled();
+  });
+  it.each(['failed once', 'failed twice'])(
+    'uses the actual failing check to correct an unpublished proposal once (%s)',
+    async (kind) => {
+      const { tick, check, io, publish } = testGap(kind);
+      await tick();
+      expect(check).toHaveBeenCalledTimes(2);
+      expect(io.review).toHaveBeenCalledTimes(kind === 'failed once' ? 2 : 1);
+      expect(!!(await tick()).pulls[0]?.proposal).toBe(kind === 'failed once');
+      expect(publish).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    'verified',
+    'sensitive',
+    'lost assertion',
+    'lost case',
+    'disabled',
+    'other failure',
+    'stale failure',
+    'uncertain',
+    'decision',
+  ])('reassesses a failing test setup once and verifies original coverage (%s)', async (kind) => {
+    const file = 'ui.test.ts';
+    const before =
+      "it.skipIf(mac)('archive', () => {\n  const runtime = electron;\n  expect(cleaned).toBe(true);\n});\n";
+    const after = [
+      kind === 'lost case'
+        ? '(() => {'
+        : kind === 'disabled'
+          ? "it.skip('archive', () => {"
+          : "it.each(runtimes)('archive', () => {",
+      '  const runtime = process.env.ELECTRON_OVERRIDE_DIST_PATH || node;',
+      '  assert.ok(runtime);',
+      ...(kind === 'lost assertion' ? [] : ['  expect(cleaned).toBe(true);']),
+      '});',
+      '',
+    ].join('\n');
+    const { folder, root, run, put, made, row, io, remote, auto, get, git } = archived({
+      file,
+      before,
+      after,
+    });
+    const [added, removed] = git('diff', '--numstat', row.base, row.head).split('\t').map(Number);
+    const data = { ...row, additions: added!, deletions: removed! };
+    remote.list.mockResolvedValue([data]);
+    remote.view.mockResolvedValue(data);
+    if (!made.checks?.ran) throw new Error();
+    const repairs = {
+      script: 'test',
+      base: { at, commit: kind === 'stale failure' ? base : row.base, passed: false },
+      out: ' FAIL  ' + (kind === 'other failure' ? 'other.test.ts' : file) + ' > archive',
+    };
+    put('board', {
+      tasks: [
+        {
+          ...task,
+          repairs,
+          forged: {
+            ...made,
+            files: [{ path: file, added, removed }],
+            opened: { ...made.opened, existing: row.head },
+            checks: {
+              ...made.checks,
+              steps: made.checks.steps.map((s) => ({ ...s, name: 'test' })),
+              against: { head: row.head, base: row.base },
+            },
+          },
+        },
+      ],
+    });
+    await run();
+    const saved = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+    Object.assign(saved.pulls[0], {
+      ownerMerge: true,
+      sensitive: true,
+      attempts: 1,
+      review: { ...good, owner: true, ...(kind === 'decision' && { decision: true }) },
+    });
+    put('sentinel', saved);
+    configure(
+      'demo',
+      { mode: 'autonomous', requirePull: true, repairForReview: true, finishRepairs: true },
+      root,
+    );
+    if (kind === 'sensitive') remote.diff.mockResolvedValue({ owner: true, patch: 'auth' });
+    io.review.mockResolvedValue({ ...good, coveragePreserved: kind !== 'uncertain' });
+    await auto();
+    if (kind === 'verified') {
+      expect(remote.merge).toHaveBeenCalledExactlyOnceWith(data, 'merge');
+      const job = request(folder, data, 'test setup', { ...task, repairs }, ['reader']);
+      expect(job.prompt).toContain('coveragePreserved');
+      const review = {
+        summary: 'ok',
+        owner: false,
+        findings: [],
+        criteria: [{ number: 1, status: 'supported', evidence: 'runs in both runtimes' }],
+      };
+      expect(job.check?.(review)).toBeTruthy();
+      expect(job.check?.({ ...review, coveragePreserved: true })).toBeNull();
+    } else {
+      expect(remote.merge).not.toHaveBeenCalled();
+      expect(get().pulls[0]?.next).not.toBe('review');
+      if (kind === 'decision') expect(io.review).toHaveBeenCalledTimes(1);
+    }
+  });
+  it('only remembers permission to finish repairs with autonomous repair and PR routing', () => {
+    const { root, folder, put } = project('autonomous');
+    const settings = {
+      mode: 'autonomous',
+      requirePull: true,
+      repairForReview: true,
+      finishRepairs: true,
+    };
+    for (const override of [
+      { repairForReview: false },
+      { requirePull: false },
+      { mode: 'assisted' },
+    ]) {
+      configure('demo', { ...settings, ...override }, root);
+      expect(policy(folder).finishRepairs).toBeUndefined();
+    }
+    configure('demo', settings, root);
+    expect(policy(folder)).toEqual(settings);
+    expect(() => configure('demo', { ...settings, finishRepairs: 'yes' }, root)).toThrow();
+    put('sentinel-policy', { ...settings, finishRepairs: 1 });
+    expect(policy(folder)).toEqual({ mode: 'off', requirePull: true });
+  });
+
+  it.each([
+    'test',
+    'docs',
+    'recovered',
+    'front matter',
+    'active docs',
+    'off',
+    'revoked',
+    'revoked on GitHub read',
+    'approval',
+    'CI',
+    'sensitive',
+    'review',
+    'requested',
+    'source',
+    'skipped',
+    'deletion',
+    'large',
+    'wrong tree',
+    'missing push',
+    'no test',
+    'held',
+    'unmanaged',
+    'no repair',
+    'outside',
+    'no release',
+    'stale check',
+    'changed head',
+  ])('finishes a low-risk repair only after fresh verification (%s)', async (kind) => {
+    const file = ['docs', 'front matter', 'active docs'].includes(kind)
+      ? 'README.md'
+      : kind === 'source'
+        ? 'ui.ts'
+        : 'ui.test.ts';
+    const before = 'original\n';
+    const extra =
+      kind === 'skipped'
+        ? 'it.skip("broken", () => assert.ok(example))\n'
+        : kind === 'front matter'
+          ? '---\n'
+          : kind === 'active docs'
+            ? '<script>alert(1)</script>\n'
+            : kind === 'docs'
+              ? 'Open the new panel.\n'
+              : 'assert.ok(example)\n';
+    const added = kind === 'large' ? 81 : 1;
+    const removed = kind === 'deletion' ? 1 : 0;
+    const { root, folder, put, io, remote, row, made, run, auto, get, git } = archived({
+      file,
+      before,
+      after: (removed ? '' : before) + extra.repeat(added),
+    });
+    const data = { ...row, additions: added, deletions: removed };
+    remote.list.mockResolvedValue([data]);
+    remote.view.mockResolvedValue({
+      ...data,
+      ...(kind === 'approval' && { approval: 'required' as const }),
+      ...(kind === 'CI' && { ci: 'failed' as const }),
+      ...(kind === 'changed head' && { head }),
+    });
+    if (kind === 'review') io.review.mockResolvedValue({ ...good, owner: true });
+    if (kind === 'sensitive') remote.diff.mockResolvedValue({ owner: true, patch: 'auth' });
+    if (kind === 'no release') put('release', { on: false });
+    if (kind === 'missing push') git('update-ref', '-d', 'refs/gritship/pushed/task-1');
+    if (!made.checks?.ran) throw new Error();
+    put('board', {
+      tasks: [
+        {
+          ...task,
+          ...(kind === 'outside' && { outside: { able: true } }),
+          ...(kind === 'requested' && {
+            notes: [{ by: 'helm', at, text: 'Need your decision', asks: true }],
+          }),
+          forged: {
+            ...made,
+            files: [{ path: file, added, removed }],
+            review: { ...made.review, tree: kind === 'wrong tree' ? head : made.review.tree },
+            opened: {
+              ...made.opened,
+              ...(!['unmanaged', 'recovered'].includes(kind) && { existing: row.head }),
+            },
+            checks: {
+              ...made.checks,
+              steps: made.checks.steps.map((step) => ({
+                ...step,
+                name: kind === 'no test' ? 'lint' : 'test',
+              })),
+              against: { head: kind === 'stale check' ? head : row.head, base: row.base },
+            },
+          },
+        },
+      ],
+    });
+    await run();
+    const saved = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+    Object.assign(saved.pulls[0], {
+      ownerMerge: true,
+      ...(kind === 'recovered' && {
+        recovered: { id: task.id, added: task.added, at: made.at, tree: made.review.tree },
+      }),
+      attempts: kind === 'no repair' ? 0 : 1,
+      held: kind === 'held',
+    });
+    put('sentinel', saved);
+    expect(get().pulls[0]?.next).not.toBe('merge');
+    const enable = (on: boolean) =>
+      configure(
+        'demo',
+        { mode: 'autonomous', requirePull: true, repairForReview: true, finishRepairs: on },
+        root,
+      );
+    if (kind !== 'off') enable(true);
+    if (kind === 'revoked on GitHub read')
+      remote.view.mockImplementationOnce(async () => {
+        enable(false);
+        return data;
+      });
+    if (kind === 'revoked')
+      io.look.mockImplementationOnce(async () => {
+        enable(false);
+        return true;
+      });
+    const result = await auto();
+    if (kind === 'test' || kind === 'docs' || kind === 'recovered') {
+      expect(result.error).toBeNull();
+      expect(remote.merge).toHaveBeenCalledExactlyOnceWith(data, 'merge');
+      expect(get().pulls).toEqual([]);
+    } else {
+      if (kind === 'revoked') expect(io.look).toHaveBeenCalled();
+      if (kind === 'revoked on GitHub read') expect(remote.view).toHaveBeenCalled();
+      expect(remote.merge).not.toHaveBeenCalled();
+      expect(get().pulls[0]?.next).not.toBe('merge');
+    }
+  });
+  it('pauses a duplicate repair PR for a shared workspace failure only on the matching base', async () => {
+    const { auto, put, remote, get, run } = project('autonomous');
+    const out =
+      '@app/web:build: Failed to fetch Example from Google Fonts.\nFailed: @app/web#build';
+    const proof = { at, commit: base, passed: false };
+    const indirect = { ...task, repairs: { script: 'test', base: proof, out } };
+    const direct = {
+      ...task,
+      id: 2,
+      forged: undefined,
+      repairs: { script: 'build', base: proof, out },
+    };
+    put('board', { tasks: [indirect, direct] });
+    const result = await auto();
+    expect(remote.merge).not.toHaveBeenCalled();
+    expect(result.pulls[0]?.next).toBe('wait');
+    expect(result.pulls[0]?.blockers.join(' ')).toContain('task #2');
+    put('board', {
+      tasks: [
+        indirect,
+        { ...direct, repairs: { ...direct.repairs, base: { ...proof, commit: merged } } },
+      ],
+    });
+    expect(get().pulls[0]?.next).toBe('review');
+    expect((await run()).pulls[0]?.next).toBe('merge');
+  });
+  it.each(['existing', 'routed'])(
+    'keeps %s ownership when a background lookup returns after confirmation',
+    async (grant) => {
+      const { root, put, row, made, run, get } = archived();
+      const published = {
+        ...made,
+        pushed: { ...made.pushed, commit: head },
+        opened: { ...made.opened, [grant]: head },
+      };
+      put('board', {
+        tasks: [
+          {
+            ...task,
+            forged: {
+              ...made,
+              opened: undefined,
+              repair: {
+                repo: 'https://github.com/owner/demo',
+                added: task.added,
+                published,
+                tree: made.review.tree,
+                base: row.base,
+                sending: row.head,
+                tested: row.base,
+                ...(grant === 'existing' && { existing: true }),
+              },
+            },
+          },
+        ],
+      });
+      const pending = board('demo', root).tasks[0]?.forged;
+      await follow('demo', root, async () => {
+        await run();
+        return {
+          number: row.number,
+          head: row.branch,
+          commit: row.head,
+          base: row.target,
+          end: null,
+        };
+      });
+      await run();
+      expect(board('demo', root).tasks[0]?.forged).toMatchObject({
+        opened: { [grant]: row.head, number: row.number },
+      });
+      expect(get().pulls[0]?.managed).toBe(grant);
+      expect(ended(1, pending, at).pull).toBe(row.number);
+    },
+  );
+
+  it.each(['match', 'wrong PR', 'wrong commit', 'missing attempt', 'changed evidence'])(
+    'recovers a confirmed correction missing its PR number in Activity (%s)',
+    async (kind) => {
+      const { root, put, folder, run, tick, made, row, remote } = archived();
+      if (!made.checks?.ran) throw new Error();
+      const later = '2026-12-02T00:00:00.000Z';
+      const end = '2026-12-03T00:00:00.000Z';
+      put('board', {
+        tasks: [
+          {
+            ...task,
+            forged: {
+              ...made,
+              at: later,
+              pushed: { ...made.pushed, at: end },
+              opened: { ...made.opened, at: end },
+              checks: {
+                ...made.checks,
+                at: later,
+                against: { head: kind === 'changed evidence' ? head : row.head, base: row.base },
+              },
+            },
+          },
+        ],
+      });
+      put('activity', {
+        entries: [
+          { who: 'forge', did: 'ended', task: 1, at: end, end: 'pushed', pull: null },
+          { who: 'forge', did: 'began', task: 1, at: later },
+          {
+            who: 'forge',
+            did: 'ended',
+            task: 1,
+            at,
+            end: 'pushed',
+            pull: kind === 'wrong PR' ? 99 : row.number,
+          },
+        ],
+      });
+      await run();
+      const saved = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+      Object.assign(saved.pulls[0], {
+        attempts: kind === 'missing attempt' ? 0 : 1,
+        ownerMerge: true,
+      });
+      saved.history.unshift({
+        ...revision(row),
+        head: kind === 'wrong commit' ? head : row.head,
+        at: end,
+        what: 'Confirmed the corrected branch on GitHub.',
+      });
+      put('sentinel', saved);
+      const result = await tick();
+      expect(result.error).toBeNull();
+      if (kind === 'match') {
+        expect(result.pulls[0]).toMatchObject({
+          managed: 'existing',
+          recovered: true,
+          next: 'owner',
+        });
+        expect(known('demo', root).pulls[0]?.managed).toBe('existing');
+      } else expect(result.pulls[0]?.managed).toBeUndefined();
+      expect(remote.merge).not.toHaveBeenCalled();
+    },
+  );
+
+  it('recovers an expired job from the saved push, requires fresh checks and keeps the merge manual', async () => {
+    const { tick, run, root, get, recheck, remote, io } = archived();
+    expect((await run()).pulls[0]?.managed).toBeUndefined();
+    await tick();
+    expect(recheck).toHaveBeenCalledOnce();
+    await tick();
+    expect(io.review.mock.calls.length).toBeGreaterThan(1);
+    expect(get().pulls[0]).toMatchObject({ managed: 'existing', next: 'owner', rechecked: true });
+    expect(remote.merge).not.toHaveBeenCalled();
+    configure('demo', { mode: 'autonomous', requirePull: true }, root);
+    expect(get().pulls[0]?.managed).toBeUndefined();
+  });
+
+  it('lets the original worker resolve a recovered conflict without granting merge authority', async () => {
+    const { tick, row, io, root, remote } = archived();
+    row.merge = 'conflicts';
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    await tick();
+    expect(io.repair).toHaveBeenCalledWith(
+      'demo',
+      1,
+      expect.objectContaining({
+        existing: true,
+        head: row.head,
+        base: row.base,
+      }),
+      { root },
+    );
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('keeps a recovered branch repairable when the first correction is still local', async () => {
+    const { tick, row, made, put, io, root, remote } = archived();
+    row.merge = 'conflicts';
+    io.repair.mockImplementation(async () => {
+      put('board', {
+        tasks: [
+          {
+            ...task,
+            forged: {
+              ...made,
+              at: '2026-12-02T00:00:00.000Z',
+              pushed: undefined,
+              opened: undefined,
+              repair: {
+                published: made,
+                repo: 'https://github.com/owner/demo',
+                added: task.added,
+                base: row.base,
+                tree: 'd'.repeat(40),
+                existing: true,
+              },
+            },
+          },
+        ],
+      });
+      return { ok: true, board: board('demo', root) };
+    });
+    await tick();
+    await tick();
+    expect(io.repair).toHaveBeenCalledTimes(2);
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('withdraws recovery if the push proof disappears before correction', async () => {
+    const { tick, row, git, io, get } = archived();
+    row.merge = 'conflicts';
+    io.review.mockImplementationOnce(async () => {
+      git('update-ref', '-d', 'refs/gritship/pushed/task-1');
+      return good;
+    });
+    await tick();
+    expect(io.repair).not.toHaveBeenCalled();
+    expect(get().pulls[0]?.managed).toBeUndefined();
+  });
+
+  it.each(['origin', 'tree', 'branch', 'push', 'worker', 'activity', 'approval'])(
+    'declines recovery on conflicting %s evidence',
+    async (kind) => {
+      const { tick, put, git, made, row, recheck } = archived();
+      if (kind === 'origin')
+        git('remote', 'set-url', 'origin', 'https://github.com/other/demo.git');
+      if (kind === 'branch') git('update-ref', 'refs/heads/' + row.branch, row.base);
+      if (kind === 'push') git('update-ref', '-d', 'refs/gritship/pushed/task-1');
+      if (kind === 'worker') put('helm', { starts: [] });
+      if (kind === 'tree')
+        put('board', {
+          tasks: [{ ...task, forged: { ...made, review: { ...made.review, tree: head } } }],
+        });
+      if (kind === 'activity')
+        put('activity', {
+          entries: [{ task: 1, who: 'forge', did: 'ended', at, end: 'pushed', pull: 13 }],
+        });
+      if (kind === 'approval') row.approval = 'changes';
+      expect((await tick()).pulls[0]?.managed).toBeUndefined();
+      expect(recheck).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['match', 'tampered asset', 'bad license', 'different tree', 'fork'])(
+    'checks a separately opened repair against the full tree and approved resources (%s)',
+    async (kind) => {
+      const { git, remote, tick, io, other } = assetPull(kind);
+      const result = await tick();
+      if (kind === 'match') {
+        expect(remote.diff).toHaveBeenCalledWith(
+          other,
+          new Map([['assets/logo.png', git('rev-parse', ':assets/logo.png')]]),
+        );
+        expect(result.pulls[0]?.manual.join(' ')).toContain('task #1');
+        expect(result.history.some((d) => d.what.includes('license'))).toBe(true);
+      } else expect(remote.diff.mock.calls[0]).toHaveLength(1);
+      expect(result.pulls[0]?.managed).toBeUndefined();
+      expect(result.pulls[0]?.next).toBe('owner');
+      expect(io.repair).not.toHaveBeenCalled();
+      expect(remote.merge).not.toHaveBeenCalled();
+    },
+  );
+
+  it('tests an additive correction to a verified outside repair, has it read again and leaves publication to the owner', async () => {
+    const { tick, get, request, folder, git, tree, other, remote, io, check, prepare, publish } =
+      testGap();
+    const before = git('status', '--porcelain');
+    const result = await tick();
+    expect(result.error).toBeNull();
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(check).toHaveBeenCalledOnce();
+    expect(forgeState('demo', io.root).task).toBeNull();
+    expect(io.review).toHaveBeenCalledTimes(2);
+    expect(io.review.mock.calls[1]?.[6]).toMatchObject({
+      patch: expect.stringContaining('+assert.ok(mapping)'),
+      findings: ['ui.test.ts misses swapped files'],
+    });
+    const pr = get().pulls[0]!;
+    expect(pr).toMatchObject({
+      next: 'owner',
+      proposal: { file: 'ui.test.ts' },
+      review: { findings: ['ui.test.ts misses swapped files'] },
+    });
+    const proposed = pr.proposal!.tree;
+    expect(proposed).not.toBe(tree);
+    expect(git('status', '--porcelain')).toBe(before);
+    expect(git('write-tree')).toBe(tree);
+    expect(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8')).not.toContain(
+      'assert.ok(mapping)',
+    );
+    await tick();
+    expect(prepare).toHaveBeenCalledOnce();
+    expect((await request('inspectFix', proposed)).previewFix?.patch).toContain(
+      '+assert.ok(mapping)',
+    );
+    expect((await request('publishFix', tree)).error).toBeTruthy();
+    expect(publish).not.toHaveBeenCalled();
+    remote.view
+      .mockResolvedValueOnce(other)
+      .mockResolvedValueOnce(other)
+      .mockResolvedValue({ ...other, head: merged, tree: undefined });
+    const sent = await request('publishFix', proposed);
+    expect(sent.error).toBeNull();
+    expect(publish).toHaveBeenCalledWith(
+      folder,
+      'https://github.com/owner/demo',
+      other,
+      proposed,
+      expect.any(Function),
+    );
+    expect(io.review).toHaveBeenCalledTimes(3);
+    expect(sent.pulls[0]).toMatchObject({ head: merged, next: 'owner' });
+    expect(sent.pulls[0]?.proposal).toBeUndefined();
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('leaves publication manual when the second reviewer is uncertain about the addition', async () => {
+    const { root, tick, publish } = testGap('uncertain reviewer');
+    configure(
+      'demo',
+      { mode: 'autonomous', requirePull: true, repairForReview: true, finishRepairs: true },
+      root,
+    );
+    expect((await tick()).pulls[0]?.next).toBe('owner');
+    expect((await tick()).pulls[0]?.proposal).toBeDefined();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'approved',
+    'revoked',
+    'wrong head',
+    'hold',
+    'CI',
+    'busy',
+    'failed push',
+    'worker off',
+    'changed assets',
+  ])(
+    'automatically publishes one tested addition but never merges a separate repair (%s)',
+    async (kind) => {
+      const { tick, root, other, remote, publish, prepare, io, get, folder } = testGap();
+      const prepared = await tick();
+      const tree = prepared.pulls[0]?.proposal?.tree;
+      expect(tree).toBeTruthy();
+      const enable = (on: boolean) =>
+        configure(
+          'demo',
+          { mode: 'autonomous', requirePull: true, repairForReview: true, finishRepairs: on },
+          root,
+        );
+      enable(true);
+      expect(get().pulls[0]?.next).toBe('publish');
+      if (kind === 'hold') await act('demo', { ...revision(other), action: 'hold' }, io);
+      if (kind === 'CI') remote.list.mockResolvedValue([{ ...other, ci: 'failed' }]);
+      if (kind === 'wrong head') remote.view.mockResolvedValue({ ...other, head });
+      if (kind === 'changed assets')
+        fs.writeFileSync(path.join(folder, 'work', 'task-1', 'assets', 'logo.png'), 'changed');
+      if (kind === 'revoked')
+        remote.view.mockResolvedValueOnce(other).mockImplementationOnce(async () => {
+          enable(false);
+          return other;
+        });
+      if (kind === 'failed push') publish.mockRejectedValueOnce(new Error('Lost confirmation.'));
+      if (kind === 'busy')
+        remote.view
+          .mockResolvedValueOnce(other)
+          .mockResolvedValueOnce({ ...other, approval: 'required' });
+      const sent = { ...other, head: merged, tree: undefined };
+      if (kind === 'approved')
+        remote.view
+          .mockResolvedValueOnce(other)
+          .mockResolvedValueOnce(other)
+          .mockResolvedValue(sent);
+      const run = () =>
+        kind === 'worker off'
+          ? refresh('demo', { ...io, publish, prepare, automatic: (worker) => worker !== 'forge' })
+          : tick();
+      const result = await run();
+      if (kind === 'approved') {
+        expect(result.error).toBeNull();
+        expect(publish).toHaveBeenCalledExactlyOnceWith(
+          folder,
+          'https://github.com/owner/demo',
+          other,
+          tree,
+          expect.any(Function),
+        );
+        expect(result.pulls[0]).toMatchObject({ head: merged, next: 'owner' });
+        expect(result.history.some((d) => d.what.includes('Sentinel published'))).toBe(true);
+        remote.list.mockResolvedValue([sent]);
+        await tick();
+        expect(publish).toHaveBeenCalledOnce();
+      } else if (kind === 'failed push') {
+        await tick();
+        expect(publish).toHaveBeenCalledOnce();
+        expect(get().pulls[0]?.next).toBe('owner');
+      } else expect(publish).not.toHaveBeenCalled();
+      expect(remote.merge).not.toHaveBeenCalled();
+    },
+  );
+
+  it('publishes only against the displayed head and checks the returned tree', async () => {
+    const { git, folder, root, tree, other, tick } = testGap();
+    const proposed = (await tick()).pulls[0]!.proposal!.tree;
+    const repo = path.join(root, 'local.git');
+    git('init', '-q', '--bare', '-b', 'main', repo);
+    git('remote', 'set-url', 'origin', repo);
+    git('config', 'user.name', 'Test');
+    git('config', 'user.email', 'test@example.org');
+    git('config', 'commit.gpgsign', 'false');
+    git('config', 'core.hooksPath', '/dev/null');
+    const head = git('commit-tree', tree, '-p', other.base, '-m', 'asset fix');
+    const row = { ...other, head };
+    const ref = 'refs/heads/' + row.branch;
+    git('push', '-q', repo, row.base + ':refs/heads/main', head + ':' + ref);
+    const send = (pr = row, allowed = () => true) =>
+      publishTestFix(folder, repo, pr, proposed, allowed);
+    const remote = () => git('ls-remote', repo, ref).split('\t')[0];
+    await expect(send({ ...row, fork: true })).rejects.toThrow();
+    await expect(send({ ...row, branch: 'main' })).rejects.toThrow();
+    await expect(send({ ...row, tree: base })).rejects.toThrow();
+    await expect(send(row, () => false)).rejects.toThrow();
+    expect(remote()).toBe(head);
+    const sent = await send();
+    expect(remote()).toBe(sent);
+    expect(git('rev-parse', sent + '^{tree}')).toBe(proposed);
+    expect(git('show', '-s', '--format=%P', sent)).toBe(head);
+    expect(git('diff', '--name-only', head, sent)).toBe('ui.test.ts');
+    expect(git('show', sent + ':ui.test.ts')).toBe('link\nassert.ok(mapping)');
+    expect(git('write-tree')).toBe(tree);
+    await expect(send()).rejects.toThrow();
+    expect(remote()).toBe(sent);
+    expect(git('ls-remote', repo, 'refs/heads/main').split('\t')[0]).toBe(row.base);
+  });
+
+  it.each(['decision', 'no tests', 'delete', 'source', 'unresolved'])(
+    'withholds an outside correction (%s)',
+    async (kind) => {
+      const { tick, prepare, publish, check } = testGap(kind);
+      await tick();
+      const second = await tick();
+      expect(prepare).toHaveBeenCalledTimes(kind === 'decision' ? 0 : 1);
+      expect(check).toHaveBeenCalledTimes(['no tests', 'unresolved'].includes(kind) ? 1 : 0);
+      expect(second.pulls[0]?.proposal).toBeUndefined();
+      expect(publish).not.toHaveBeenCalled();
+    },
+  );
+
+  it('stops scheduling a verified outside proposal if the approved assets disappear before its turn', async () => {
+    const { run, tick, folder, get, prepare } = testGap();
+    await run();
+    expect(get().pulls[0]?.next).toBe('prepare');
+    fs.rmSync(path.join(folder, 'work/task-1/assets/logo.png'));
+    await tick();
+    expect(get().pulls[0]?.next).toBe('owner');
+    expect((await tick()).error).toBeNull();
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it.each(['new base', 'paused', 'asset changed'])(
+    'revalidates a prepared correction before publishing (%s)',
+    async (kind) => {
+      const { tick, request, publish, root, folder, other, remote } = testGap();
+      const tree = (await tick()).pulls[0]!.proposal!.tree;
+      if (kind === 'new base') remote.view.mockResolvedValue({ ...other, base });
+      if (kind === 'paused') configure('demo', { mode: 'autonomous', requirePull: true }, root);
+      if (kind === 'asset changed')
+        fs.writeFileSync(path.join(folder, 'work/task-1/assets/logo.png'), 'changed');
+      expect((await request('publishFix', tree)).error).toBeTruthy();
+      expect(publish).not.toHaveBeenCalled();
+    },
+  );
+
+  it('opens a single new repair for a newly failing test introduced after the old repair', async () => {
+    const { git, clone, row, made, put, root, tick, remote, io } = archived();
+    git('switch', '-q', 'main');
+    fs.writeFileSync(path.join(clone, 'install.test.ts'), 'new test\n');
+    git('add', '.');
+    git('commit', '-qm', 'new test');
+    row.base = git('rev-parse', 'HEAD');
+    const failure = ' FAIL  install.test.ts > installs\nError: unavailable';
+    const old = {
+      ...task,
+      repairs: { script: 'test', out: failure, base: { at, commit: row.base, passed: false } },
+      forged: { ...made, released: { ok: false, why: 'moved', at, url: '' } },
+    };
+    put('board', { tasks: [old] });
+    await tick();
+    await tick();
+    const items = board('demo', root).tasks;
+    expect(items).toHaveLength(2);
+    expect(items[0]?.forged).toEqual(expect.objectContaining({ opened: made.opened }));
+    expect(items[1]).toMatchObject({
+      priority: 'p1',
+      auto: true,
+      repairs: { script: 'test', out: failure },
+    });
+    expect(io.repair).not.toHaveBeenCalled();
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('does not replace a repair based on ambiguous output or a different base', async () => {
+    const { tick, row, put, made, root } = archived();
+    for (const [out, commit] of [
+      ['FAIL ../else.test.ts', row.base],
+      ['FAIL ui.ts', row.base],
+      ['FAIL install.test.ts', head],
+    ]) {
+      put('board', {
+        tasks: [
+          {
+            ...task,
+            forged: made,
+            repairs: { script: 'test', out, base: { at, commit, passed: false } },
+          },
+        ],
+      });
+      await tick();
+      expect(board('demo', root).tasks).toHaveLength(1);
+    }
+  });
+
+  it('backs off on a temporary reader failure, survives a reload and retries without an owner click', async () => {
+    const { auto, root, io, remote, get } = project('autonomous');
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    io.review.mockRejectedValueOnce(new Error('The reader timed out.'));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await auto();
+      expect(get().pulls[0]).toMatchObject({ next: 'wait', retrying: true });
+      await auto();
+      expect(io.review).toHaveBeenCalledOnce();
+      clock.mockReturnValue(now + 31 * 60_000);
+      await auto();
+      expect(io.review).toHaveBeenCalledTimes(2);
+      expect(remote.merge).toHaveBeenCalledOnce();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('retries an interrupted merge preview after a delay and keeps it out of owner decisions', async () => {
+    const { root, io, put, get, remote } = project('autonomous');
+    const role = { fits: true, why: 'A repository.' };
+    put('profile', {
+      about: 'A small tool.',
+      audience: 'Teams',
+      stack: ['TypeScript'],
+      agents: { board: role, coder: role, growth: role, outreach: role },
+      read: at,
+      by: 'claude',
+      corrected: false,
+    });
+    put('helm', { on: true, forge: true, starts: [] });
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    if (!task.forged?.ok) throw new Error();
+    const checks = task.forged.checks!;
+    put('board', { tasks: [{ ...task, forged: { ...task.forged, checks: undefined } }] });
+    const recheck = vi.fn<typeof checkPull>().mockResolvedValueOnce(null).mockResolvedValue(checks);
+    const tick = () => refresh('demo', { ...io, recheck, automatic: () => true });
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await tick();
+      expect(get().pulls[0]).toMatchObject({ next: 'wait', retrying: true });
+      expect(helm('demo', root).sentinel?.work?.[0]?.action).toBe('retry');
+      await tick();
+      expect(recheck).toHaveBeenCalledOnce();
+      clock.mockReturnValue(now + 31 * 60_000);
+      await tick();
+      expect(recheck).toHaveBeenCalledTimes(2);
+      expect(get().pulls[0]?.retrying).toBeUndefined();
+      expect(remote.merge).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('returns an unused correction when the worker was busy and checks permission before retrying', async () => {
+    const { auto, io, remote, root, folder } = project('autonomous');
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    const row: Remote = { ...pr, merge: 'conflicts' };
+    remote.list.mockResolvedValue([row]);
+    remote.view.mockResolvedValue(row);
+    io.review.mockResolvedValue({ ...good, owner: true });
+    io.repair.mockResolvedValue({ ok: false, why: 'busy', detail: null });
+    expect((await auto()).pulls[0]?.retrying).toBe(true);
+    expect(
+      JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8')).pulls[0].attempts,
+    ).toBe(0);
+    await auto();
+    configure('demo', { mode: 'autonomous', requirePull: true }, root);
+    expect((await auto()).pulls[0]?.retrying).toBeUndefined();
+    expect(io.repair).toHaveBeenCalledOnce();
+  });
+
+  it('changes strategy after two incomplete conflict resolutions, without repeating the extra attempt', async () => {
+    const { root, auto, io, put, remote, get } = project('autonomous');
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    const row: Remote = { ...pr, merge: 'conflicts' };
+    remote.list.mockResolvedValue([row]);
+    remote.view.mockResolvedValue(row);
+    const unrevised = {
+      at,
+      stop: 'failed',
+      detail: 'The correction is incomplete. Review the PR before continuing.',
+    };
+    io.repair.mockImplementation(async () => {
+      put('board', { tasks: [{ ...task, forged: { ...task.forged, unrevised } }] });
+      return { ok: true, board: board('demo', root) };
+    });
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await auto();
+      await auto();
+      expect(get().pulls[0]?.next).toBe('wait');
+      await auto();
+      expect(io.repair).toHaveBeenCalledTimes(2);
+      clock.mockReturnValue(now + 31 * 60_000);
+      await auto();
+      expect(io.repair.mock.calls[2]?.[3]).toMatchObject({ recovery: true });
+      expect(io.repair.mock.calls[2]?.[2].found.join(' ')).toContain('conflict markers');
+      clock.mockReturnValue(now + 86_400_000);
+      await auto();
+      expect(io.repair).toHaveBeenCalledTimes(3);
+      expect(remote.merge).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('keeps access failures and product decisions with the owner', async () => {
+    const { auto, root, io } = project('autonomous');
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    io.review.mockRejectedValueOnce(new Error('Missing permission to read this diff.'));
+    expect((await auto()).pulls[0]?.next).toBe('owner');
+    await auto();
+    expect(io.review).toHaveBeenCalledOnce();
+    io.review.mockResolvedValue({
+      ...good,
+      owner: true,
+      decision: true,
+      summary: 'Choose the policy.',
+    });
+    expect((await act('demo', { ...revision(pr), action: 'review' }, io)).pulls[0]?.next).toBe(
+      'owner',
+    );
+    expect(io.repair).not.toHaveBeenCalled();
+  });
+});
 
 describe('Sentinel', () => {
   it('shows the current operation until the review becomes a saved Activity entry', async () => {
@@ -1207,6 +2355,11 @@ describe('Sentinel', () => {
     expect(get()).toMatchObject({ mode: 'off', requirePull: false });
     await run();
     expect(() => configure('demo', { mode: 'autonomous', requirePull: 1 }, root)).toThrow();
+    expect(() =>
+      configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: 'yes' }, root),
+    ).toThrow();
+    configure('demo', { mode: 'assisted', requirePull: true, repairForReview: true }, root);
+    expect(policy(folder).repairForReview).toBeUndefined();
     expect(() => act('demo', { ...approval, head: 'main' }, { root })).toThrow();
     put('sentinel-policy', { mode: 'bad' });
     expect(policy(folder)).toEqual({ mode: 'off', requirePull: true });
@@ -1458,6 +2611,387 @@ describe('Sentinel', () => {
     await auto();
     expect(remote.merge).toHaveBeenCalledTimes(1);
   });
+  it('reports automatic PR work to Helm only for the enabled worker and current grant', async () => {
+    const { io, root, put, run, ask } = project('autonomous');
+    const role = { fits: true, why: 'This project has a repository.' };
+    put('profile', {
+      about: 'A small tool.',
+      audience: 'Teams',
+      stack: ['TypeScript'],
+      agents: { board: role, coder: role, growth: role, outreach: role },
+      read: at,
+      by: 'claude',
+      corrected: false,
+    });
+    put('helm', { on: true, forge: true });
+    io.review.mockResolvedValue({ ...good, findings: ['Repair the link.'] });
+    await run();
+    const queue = () => helm('demo', root).sentinel?.work;
+    expect(queue()).toEqual([{ id: 1, added: at, at, number: 12, head, action: 'fix' }]);
+    await ask('hold');
+    expect(queue()).toBeUndefined();
+    await ask('resume');
+    put('helm', { on: true, forge: false });
+    expect(queue()).toBeUndefined();
+    put('helm', { on: true, forge: true });
+    expect(queue()).toHaveLength(1);
+    configure('demo', { mode: 'assisted', requirePull: true }, root);
+    expect(queue()).toBeUndefined();
+  });
+
+  it('waits once for both confirmed base failures and requests fresh proof once both recover', async () => {
+    const { io, put, auto, root, get } = project('autonomous');
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    if (!task.forged?.ok) throw new Error();
+    const steps = ['test', 'build'].map((name) => ({
+      name,
+      ok: false,
+      out: null,
+      secs: 1,
+      alone: true as const,
+    }));
+    const broken = {
+      ...task,
+      forged: {
+        ...task.forged,
+        checks: { ran: true, at, steps, left: [] },
+        held: [
+          { stops: 'release', said: apart(steps) },
+          {
+            stops: 'release',
+            said: 'The fix needs one new regression test with a passing result from the test reporter.',
+          },
+        ],
+      },
+    };
+    const baselines = (fixed: number) =>
+      put('board', {
+        tasks: [
+          broken,
+          ...steps.map((s, i) => ({
+            ...task,
+            id: i + 2,
+            forged: undefined,
+            repairs: {
+              script: s.name,
+              out: null,
+              base: { at: '2026-12-02T00:00:00.000Z', commit: base, passed: i < fixed },
+            },
+          })),
+        ],
+      });
+    baselines(0);
+    io.review.mockResolvedValue({ ...good, owner: true });
+    await auto();
+    expect(get().pulls[0]).toMatchObject({ next: 'wait', shared: true });
+    baselines(1);
+    expect(get().pulls[0]?.next).toBe('wait');
+    baselines(2);
+    expect(get().pulls[0]?.next).toBe('recheck');
+    expect(io.repair).not.toHaveBeenCalled();
+    expect(io.remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('resumes each dependent PR once both checks recover, even when Helm retired the first repair', async () => {
+    const { io, root, put, tasks, remote } = queue(2);
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    const scripts = ['test', 'build'];
+    const steps = scripts.map((name) => ({
+      name,
+      ok: false,
+      alone: true as const,
+      out: null,
+      secs: 1,
+    }));
+    const later = '2026-12-02T00:00:00.000Z';
+    const baseline = (fixed: number) =>
+      put('board', {
+        tasks: [
+          ...tasks.map((t) => ({
+            ...t,
+            forged: {
+              ...t.forged,
+              checks: { ran: true, at, steps, left: [] },
+              held: [{ stops: 'release', said: apart(steps) }],
+            },
+          })),
+          ...scripts.map((script, i) => ({
+            ...task,
+            id: i + 3,
+            forged: undefined,
+            repairs: { script, out: null, base: { at: later, commit: base, passed: i < fixed } },
+            ...(i < fixed && { closed: { as: 'done', at: later } }),
+          })),
+        ],
+      });
+    io.review.mockResolvedValue({ ...good, owner: true });
+    const recheck = vi.fn<typeof checkPull>().mockResolvedValue({
+      ran: true,
+      at: later,
+      left: [],
+      steps: scripts.map((name) => ({ name, ok: true, secs: 1, out: null })),
+    });
+    const tick = () => refresh('demo', { ...io, automatic: () => true, recheck });
+    baseline(0);
+    await tick();
+    baseline(1);
+    expect((await tick()).pulls.map((p) => p.next)).toEqual(['wait', 'wait']);
+    expect(recheck).not.toHaveBeenCalled();
+    baseline(2);
+    await tick();
+    await tick();
+    const after = await tick();
+    expect(recheck.mock.calls.map((c) => c[1]).sort()).toEqual([1, 2]);
+    expect(after.pulls.every((p) => p.rechecked && p.next === 'owner')).toBe(true);
+    expect(io.repair).not.toHaveBeenCalled();
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('keeps a stopped correction local to its PR and lets unrelated work go next', async () => {
+    const { io, root, put, remote, get } = project('autonomous');
+    const other = { ...pr, number: 13, head: merged, branch: 'gritship/task-2' };
+    const next = structuredClone(task);
+    next.id = 2;
+    if (!next.forged?.ok || !next.forged.pushed?.ok || !next.forged.opened?.ok) throw new Error();
+    next.forged.branch = other.branch;
+    next.forged.pushed.commit = merged;
+    next.forged.opened = { ok: true, number: 13, at, routed: merged };
+    put('board', { tasks: [task, next] });
+    remote.list.mockResolvedValue([pr, other]);
+    remote.view.mockResolvedValueOnce(pr).mockResolvedValueOnce(other);
+    io.review.mockResolvedValue({ ...good, findings: ['Broken URL.'] });
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    const again = vi.fn();
+    const run = () => refresh('demo', { ...io, again, automatic: () => true });
+    expect((await run()).error).toBeNull();
+    expect(get().history[0]).toMatchObject({
+      number: 12,
+      what: expect.stringContaining('No new revision'),
+    });
+    expect(again).toHaveBeenCalledOnce();
+    await run();
+    expect(io.repair.mock.calls.map((c) => c[1])).toEqual([1, 2]);
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('resumes an exhausted correction once after its shared checks pass on the new base', async () => {
+    const { root, folder, io, put, remote, run, auto, get } = project('autonomous');
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    const published = task.forged;
+    if (!published?.ok) throw new Error();
+    const pending = {
+      ...published,
+      pushed: undefined,
+      opened: undefined,
+      review: undefined,
+      checks: {
+        ran: true,
+        at,
+        steps: ['test', 'build'].map((name) => ({
+          name,
+          ok: false,
+          alone: true,
+          out: null,
+          secs: 1,
+        })),
+        left: [],
+      },
+      repair: {
+        repo: 'https://github.com/owner/demo',
+        added: task.added,
+        published,
+        base,
+        tree: 'd'.repeat(40),
+      },
+    };
+    const checks = (commit: string, passed: string[]) =>
+      put('board', {
+        tasks: [
+          { ...task, forged: pending },
+          ...['test', 'build'].map((script, i) => ({
+            ...task,
+            id: i + 2,
+            forged: undefined,
+            repairs: {
+              script,
+              out: null,
+              base: { commit, at: '2026-12-03T00:00:00.000Z', passed: passed.includes(script) },
+            },
+          })),
+        ],
+      });
+    checks(base, []);
+    await run();
+    const saved = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+    Object.assign(saved.pulls[0], { attempts: 3, stopped: at, ownerMerge: true });
+    put('sentinel', saved);
+    expect(get().pulls[0]).toMatchObject({ next: 'wait', shared: true });
+    const moved = { ...pr, base: merged };
+    remote.view.mockResolvedValue(moved);
+    remote.list.mockResolvedValue([moved]);
+    checks(merged, ['test']);
+    await auto();
+    expect(io.repair).not.toHaveBeenCalled();
+    expect(get().pulls[0]?.next).toBe('wait');
+    checks(merged, ['test', 'build']);
+    expect(get().pulls[0]).toMatchObject({ next: 'fix', resuming: true });
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    await auto();
+    expect(io.repair).toHaveBeenCalledOnce();
+    expect(io.repair.mock.calls[0]?.[2]).toMatchObject({ integrate: true, base: merged });
+    expect(get().history[0]?.what).toContain('test, build');
+    await auto();
+    expect(io.repair).toHaveBeenCalledOnce();
+    expect(get().pulls[0]?.next).toBe('owner');
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('preserves a PR while its local repair waits for a shared check, then resumes with fresh evidence', async () => {
+    const { root, io, put, remote, run, auto, ask, get } = project('autonomous');
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    const published = structuredClone(task.forged);
+    if (!published?.ok) throw new Error();
+    published.worker = 'beacon';
+    const broken = {
+      ...published,
+      at: '2026-12-02T00:00:00.000Z',
+      pushed: undefined,
+      opened: undefined,
+      review: undefined,
+      checks: {
+        ran: true,
+        at,
+        steps: [{ name: 'test', ok: false, alone: true, out: null, secs: 2 }],
+        left: [],
+      },
+      repair: {
+        repo: 'https://github.com/owner/demo',
+        added: task.added,
+        published,
+        base,
+        tree: 'd'.repeat(40),
+      },
+    };
+    const baseline = (passed: boolean) =>
+      put('board', {
+        tasks: [
+          { ...task, forged: broken },
+          {
+            ...task,
+            id: 2,
+            forged: undefined,
+            repairs: {
+              script: 'test',
+              out: null,
+              base: { commit: base, passed, at: '2026-12-03T00:00:00.000Z' },
+            },
+          },
+        ],
+      });
+    baseline(false);
+    io.review.mockResolvedValue({ ...good, owner: true, findings: ['Fix the link.'] });
+    await run();
+    expect(get().pulls[0]).toMatchObject({
+      task: { id: 1, worker: 'beacon' },
+      managed: 'routed',
+      next: 'wait',
+      canFix: false,
+    });
+    expect((await ask('merge')).error).toBeTruthy();
+    await auto();
+    expect(io.repair).not.toHaveBeenCalled();
+    baseline(true);
+    expect(get().pulls[0]).toMatchObject({ next: 'fix', canFix: true });
+    await ask('hold');
+    await auto();
+    expect(io.repair).not.toHaveBeenCalled();
+    await ask('resume');
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    await auto();
+    expect(io.repair).toHaveBeenCalledOnce();
+    expect(io.repair.mock.calls[0]![2]).toMatchObject({ head, base, integrate: true });
+    expect(remote.merge).not.toHaveBeenCalled();
+    expect(get().pulls[0]?.manual.join(' ')).toContain('approval to merge');
+  });
+
+  it('reconciles a lost repair push response only on the exact PR, target, branch and commit', async () => {
+    const { io, root, put, remote, auto, get } = project('autonomous');
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    io.review.mockResolvedValueOnce({ ...good, owner: true, findings: ['Fix the link.'] });
+    io.repair.mockImplementationOnce(async () => {
+      if (!task.forged?.ok) throw new Error();
+      put('board', {
+        tasks: [
+          {
+            ...task,
+            forged: {
+              ...task.forged,
+              at: '2026-12-02T00:00:00.000Z',
+              opened: undefined,
+              pushed: { ok: false, commit: merged, why: 'offline', at, detail: null },
+              repair: {
+                repo: 'https://github.com/owner/demo',
+                added: task.added,
+                published: task.forged,
+                base,
+                tree: 'd'.repeat(40),
+                sending: merged,
+              },
+            },
+          },
+        ],
+      });
+      return { ok: true, board: board('demo', root) };
+    });
+    await auto();
+    for (const drift of [
+      { branch: 'other' },
+      { target: 'other' },
+      { fork: true },
+      { head: 'f'.repeat(40) },
+    ]) {
+      remote.list.mockResolvedValue([{ ...pr, head: merged, ...drift }]);
+      await auto();
+      expect(get().pulls[0]?.managed).toBeUndefined();
+      expect(board('demo', root).tasks[0]!.forged).toHaveProperty('repair');
+    }
+    remote.list.mockResolvedValue([{ ...pr, head: merged }]);
+    const pending = board('demo', root).tasks[0]!;
+    if (!pending.forged?.ok || !pending.forged.repair) throw new Error();
+    for (const missing of [
+      {
+        checks: {
+          ran: true,
+          at,
+          steps: [{ name: 'lint', ok: true, out: null, secs: 1 }],
+          left: [],
+        },
+      },
+      { review: undefined },
+      { repair: { ...pending.forged.repair, tree: 'e'.repeat(40) } },
+    ]) {
+      put('board', { tasks: [{ ...pending, forged: { ...pending.forged, ...missing } }] });
+      await auto();
+      expect(board('demo', root).tasks[0]!.forged).toHaveProperty('repair');
+      expect(get().pulls[0]?.managed).toBeUndefined();
+    }
+    put('board', { tasks: [{ ...pending, repairs: { script: 'build', out: null } }] });
+    await auto();
+    expect(board('demo', root).tasks[0]!.forged).toHaveProperty('repair');
+    expect(get().pulls[0]?.managed).toBeUndefined();
+    put('board', { tasks: [pending] });
+    await auto();
+    const saved = board('demo', root).tasks[0]!.forged;
+    expect(saved).toMatchObject({
+      pushed: { ok: true, commit: merged },
+      opened: { ok: true, number: 12, routed: merged },
+    });
+    expect(saved).not.toHaveProperty('repair');
+    expect(get().pulls[0]?.manual.join(' ')).toContain('approval to merge');
+    expect(io.repair).toHaveBeenCalledOnce();
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
   it('hands actionable feedback to the original worker, bounds retries and never merges findings', async () => {
     const { io, root, auto, put, remote } = project('autonomous');
     put('board', { tasks: [{ ...task, forged: { ...task.forged, worker: 'beacon' } }] });
@@ -1468,6 +3002,649 @@ describe('Sentinel', () => {
     await auto();
     expect(io.repair).toHaveBeenCalledTimes(2);
     expect(io.repair.mock.calls[0]![2]).toMatchObject({ head, found: ['Broken URL.'] });
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+  it('repairs a conflict even when the previous checks are stale and the test still needs proof', async () => {
+    const { io, put, remote, auto, root } = project('autonomous');
+    if (!task.forged?.ok || !task.forged.checks?.ran) throw new Error();
+    const row: Remote = { ...pr, merge: 'conflicts' };
+    remote.list.mockResolvedValue([row]);
+    remote.view.mockResolvedValue(row);
+    const held = [
+      {
+        stops: 'release',
+        said: 'The fix needs one new regression test with a passing result from the test reporter.',
+      },
+    ];
+    const checks = { ...task.forged.checks, against: { head, base: merged } };
+    put('board', {
+      tasks: [
+        {
+          ...task,
+          kind: 'code',
+          defect: true,
+          forged: {
+            ...task.forged,
+            checks,
+            held,
+            files: [{ path: 'test/gritship-regression-1.test.ts', added: 1, removed: 0 }],
+          },
+        },
+      ],
+    });
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    await auto();
+    expect(io.repair).toHaveBeenCalledOnce();
+    const request = io.repair.mock.calls[0]![2];
+    expect(request).toMatchObject({ head, base });
+    expect(request.found.join(' ')).toMatch(/conflict.*regression/i);
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('only opts in to branch repairs, keeping owner approval through a new head, a restart and a missing listing', async () => {
+    const { io, root, put, remote, auto, get, run } = project('autonomous');
+    const row: Remote = { ...pr, merge: 'conflicts' };
+    remote.list.mockResolvedValue([row]);
+    remote.view.mockResolvedValue(row);
+    remote.diff.mockResolvedValueOnce({ owner: true, patch: 'billing' });
+    io.review.mockResolvedValueOnce({
+      ...good,
+      owner: true,
+      findings: ['Preserve the invoice link.'],
+    });
+    await auto();
+    expect(io.repair).not.toHaveBeenCalled();
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    expect(get().pulls[0]?.next).toBe('fix');
+    const changed = { ...pr, head: merged };
+    io.repair.mockImplementation(async (_name, _id, request) => {
+      expect(request.allowed()).toBe(true);
+      const t = structuredClone(task);
+      if (!t.forged?.ok || !t.forged.pushed?.ok || !t.forged.opened?.ok) throw new Error();
+      t.forged.pushed.commit = merged;
+      t.forged.opened.routed = merged;
+      put('board', { tasks: [t] });
+      remote.view.mockResolvedValue(changed);
+      remote.list.mockResolvedValue([changed]);
+      return { ok: true, board: board('demo', root) };
+    });
+    await auto();
+    expect(io.repair).toHaveBeenCalledOnce();
+    expect(io.repair.mock.calls[0]![2].found).toContain('Preserve the invoice link.');
+    expect(get().pulls[0]?.review?.owner).toBe(false);
+    remote.list.mockResolvedValueOnce([]);
+    await run();
+    configure('demo', { mode: 'autonomous', requirePull: true }, root);
+    await auto();
+    const result = await auto();
+    expect(result.pulls[0]?.next).toBe('owner');
+    expect(result.pulls[0]?.manual.join(' ')).toContain('approval to merge');
+    expect(remote.merge).not.toHaveBeenCalled();
+    await act('demo', { ...revision(changed), action: 'merge' }, io);
+    expect(remote.merge).toHaveBeenCalledOnce();
+  });
+
+  it('checks the merge first, then asks for evidence for an uncertain criterion only with permission', async () => {
+    const { io, root, remote, auto } = project('autonomous');
+    remote.diff.mockResolvedValue({ owner: true, patch: 'billing' });
+    io.review.mockResolvedValue({
+      ...good,
+      owner: true,
+      criteria: [
+        { criterion: task.done, status: 'uncertain', evidence: 'Missing test for the link.' },
+      ],
+    });
+    await auto();
+    expect(io.repair).not.toHaveBeenCalled();
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    const recheck = vi.fn<typeof checkPull>().mockResolvedValue({
+      ran: true,
+      at,
+      steps: [{ name: 'test', ok: true, secs: 1, out: null }],
+      left: [],
+    });
+    const tick = () => refresh('demo', { ...io, recheck, automatic: () => true });
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    await tick();
+    expect(recheck).toHaveBeenCalledOnce();
+    expect(io.repair).not.toHaveBeenCalled();
+    await tick();
+    expect(io.repair).toHaveBeenCalledOnce();
+    expect(io.repair.mock.calls[0]![2].found.join(' ')).toContain(task.done);
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('does not spend correction attempts on every PR when the default branch is broken', async () => {
+    const { put, io, root, remote, auto } = project('autonomous');
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    const steps = [{ name: 'test', ok: false, alone: true as const, secs: 1, out: null }];
+    const held = [{ stops: 'release', said: apart(steps) }];
+    put('board', {
+      tasks: [
+        { ...task, forged: { ...task.forged, checks: { ran: true, at, steps, left: [] }, held } },
+        {
+          ...task,
+          id: 2,
+          key: 'base',
+          forged: undefined,
+          repairs: { script: 'test', out: null, base: { commit: base, at, passed: false } },
+        },
+      ],
+    });
+    const conflict: Remote = { ...pr, merge: 'conflicts' };
+    remote.list.mockResolvedValue([conflict]);
+    remote.view.mockResolvedValue(conflict);
+    expect((await auto()).pulls[0]).toMatchObject({ next: 'wait', shared: true });
+    expect(io.repair).not.toHaveBeenCalled();
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('does not infer a shared failure from the name of a check that passed on this PR', async () => {
+    const { put, io, root, remote, auto } = project('autonomous');
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    put('board', {
+      tasks: [
+        task,
+        {
+          ...task,
+          id: 2,
+          key: 'base',
+          forged: undefined,
+          repairs: { script: 'test', out: null, base: { commit: base, at, passed: false } },
+        },
+      ],
+    });
+    const conflict: Remote = { ...pr, merge: 'conflicts' };
+    remote.list.mockResolvedValue([conflict]);
+    remote.view.mockResolvedValue(conflict);
+    remote.diff.mockResolvedValue({ owner: true, patch: 'billing' });
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    await auto();
+    expect(io.repair).toHaveBeenCalledOnce();
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it.each(['clean', 'behind'] as const)(
+    'fixes a missing regression test after the merge preview could not prove it on a %s branch',
+    async (merge) => {
+      const { put, io, root, remote } = project('autonomous');
+      remote.list.mockResolvedValue([{ ...pr, merge }]);
+      remote.view.mockResolvedValue({ ...pr, merge });
+      const held = [
+        {
+          stops: 'release',
+          said: 'The new test did not demonstrate an isolated assertion failure on the original code.',
+        },
+      ];
+      const files = [{ path: 'test/gritship-regression-1.test.ts', added: 1, removed: 0 }];
+      put('board', {
+        tasks: [{ ...task, kind: 'code', defect: true, forged: { ...task.forged, held, files } }],
+      });
+      const recheck = vi.fn<typeof checkPull>().mockResolvedValue({
+        ran: true,
+        at,
+        steps: [{ name: 'test', ok: true, secs: 1, out: null }],
+        left: [],
+      });
+      const tick = () => refresh('demo', { ...io, recheck, automatic: () => true });
+      io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+      await tick();
+      expect(recheck).toHaveBeenCalledOnce();
+      await tick();
+      expect(io.repair).toHaveBeenCalledOnce();
+      expect(io.repair.mock.calls[0]![2].found.join(' ')).toContain('regression');
+      expect(remote.merge).not.toHaveBeenCalled();
+    },
+  );
+
+  it('withdraws permission during a repair if the owner turns off repairs for review', async () => {
+    const { io, root, remote, auto } = project('autonomous');
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    remote.diff.mockResolvedValue({ owner: true, patch: 'billing' });
+    io.review.mockResolvedValue({ ...good, owner: true, findings: ['Fix link'] });
+    const allowed: boolean[] = [];
+    io.repair.mockImplementation(async (_name, _id, request) => {
+      allowed.push(request.allowed());
+      configure('demo', { mode: 'autonomous', requirePull: true }, root);
+      allowed.push(request.allowed());
+      return { ok: true, board: board('demo', root) };
+    });
+    await auto();
+    expect(allowed).toEqual([true, false]);
+    expect(io.repair.mock.calls[0]![2]).toMatchObject({ head, base, integrate: true });
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'approval',
+    'fork',
+    'hold',
+    'manual',
+    'push',
+    'release',
+    'requested changes',
+    'outside',
+    'draft',
+    'unreviewed',
+  ] as const)('the repair opt-in respects an independent %s restriction', async (why) => {
+    const { io, root, put, remote, auto, run, ask } = project('autonomous');
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    const t = structuredClone(task);
+    if (!t.forged?.ok) throw new Error();
+    if (why === 'manual') t.forged.opened = { ok: true, number: 12, at };
+    if (why === 'outside') t.outside = { able: true };
+    if (why === 'approval') {
+      t.area = 'bugs';
+      put('autonomy', { mode: 'custom', automatic: [] });
+    }
+    if (why === 'push' || why === 'release')
+      t.forged.held = [{ stops: why, said: 'Review first.' }];
+    if (why === 'unreviewed') delete t.forged.review;
+    put('board', { tasks: [t] });
+    const row: Remote = {
+      ...pr,
+      merge: 'conflicts',
+      draft: why === 'draft',
+      fork: why === 'fork',
+      approval: why === 'requested changes' ? 'changes' : 'none',
+    };
+    remote.list.mockResolvedValue([row]);
+    remote.view.mockResolvedValue(row);
+    remote.diff.mockResolvedValue({ owner: true, patch: 'billing' });
+    if (why === 'hold') {
+      await run();
+      await ask('hold');
+    }
+    await auto();
+    expect(io.repair).not.toHaveBeenCalled();
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('discards a failure on an obsolete base before opening a shared repair', async () => {
+    const { io, put, root, remote } = project('autonomous');
+    if (!task.forged?.ok || !task.forged.checks?.ran) throw new Error();
+    const checks = { ...task.forged.checks, against: { head, base: merged } };
+    put('board', { tasks: [{ ...task, forged: { ...task.forged, checks } }] });
+    const step = { name: 'test', ok: false, secs: 1, out: 'Missing fixture' };
+    const recheck = vi.fn<typeof checkPull>().mockImplementation(async () => {
+      remote.view.mockResolvedValue({ ...pr, base: merged });
+      return { ran: true, at, steps: [step], left: [], failedOnBase: step };
+    });
+    await refresh('demo', { ...io, recheck, automatic: () => true });
+    expect(recheck).toHaveBeenCalledOnce();
+    expect(board('demo', root).tasks.filter((t) => t.repairs)).toHaveLength(0);
+    expect(io.repair).not.toHaveBeenCalled();
+  });
+
+  it('files one shared repair for a check that also fails on the base, without rewriting the PR', async () => {
+    const { io, put, root, remote } = project('autonomous');
+    if (!task.forged?.ok || !task.forged.checks?.ran) throw new Error();
+    const checks = { ...task.forged.checks, against: { head, base: merged } };
+    put('board', { tasks: [{ ...task, forged: { ...task.forged, checks } }] });
+    const step = { name: 'test', ok: false, secs: 1, out: 'Missing fixture' };
+    const recheck = vi
+      .fn<typeof checkPull>()
+      .mockResolvedValue({ ran: true, at, steps: [step], left: [], failedOnBase: step });
+    const tick = () => refresh('demo', { ...io, recheck, automatic: () => true });
+    await tick();
+    const result = await tick();
+    expect(recheck).toHaveBeenCalledOnce();
+    expect(io.repair).not.toHaveBeenCalled();
+    expect(remote.merge).not.toHaveBeenCalled();
+    const repairs = board('demo', root).tasks.filter((t) => t.repairs);
+    expect(repairs).toHaveLength(1);
+    expect(repairs[0]?.repairs).toMatchObject({
+      script: 'test',
+      base: { commit: base, passed: false },
+    });
+    expect(result.history[0]?.what).toContain('default branch');
+    expect(JSON.stringify(result)).not.toContain('Missing fixture');
+    expect(result.pulls[0]?.canRecheck).toBe(true);
+    const conflict: Remote = { ...pr, merge: 'conflicts' };
+    remote.list.mockResolvedValue([conflict]);
+    remote.view.mockResolvedValue(conflict);
+    await tick();
+    expect(io.repair).not.toHaveBeenCalled();
+    remote.list.mockResolvedValue([pr]);
+    remote.view.mockResolvedValue(pr);
+    const later = new Date(Date.now() + 1000).toISOString();
+    put('board', {
+      tasks: [
+        { ...task, forged: { ...task.forged, checks } },
+        {
+          ...repairs[0],
+          repairs: { script: 'test', out: null, base: { commit: base, at: later, passed: true } },
+        },
+      ],
+    });
+    recheck.mockResolvedValue({
+      ran: true,
+      at: later,
+      steps: [{ ...step, ok: true, out: null }],
+      left: [],
+    });
+    await tick();
+    expect(recheck).toHaveBeenCalledTimes(2);
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+  it('keeps a preview-only failure in the shared queue and requires that script on the next base', async () => {
+    const { io, put, root, remote } = project('autonomous');
+    if (!task.forged?.ok || !task.forged.checks?.ran) throw new Error();
+    const checks = { ...task.forged.checks, against: { head, base: merged } };
+    put('board', { tasks: [{ ...task, forged: { ...task.forged, checks } }] });
+    const step = { name: 'build', ok: false, secs: 1, out: 'Offline' };
+    const recheck = vi
+      .fn<typeof checkPull>()
+      .mockResolvedValueOnce({ ran: true, at, steps: [step], left: [], failedOnBase: step })
+      .mockResolvedValue({ ...task.forged.checks, at: '2026-12-02T00:00:00.000Z' });
+    const tick = () => refresh('demo', { ...io, recheck, automatic: () => true });
+    expect((await tick()).pulls[0]).toMatchObject({ next: 'wait', shared: true });
+    await tick();
+    expect(recheck).toHaveBeenCalledOnce();
+    const moved = { ...pr, base: 'e'.repeat(40) };
+    remote.list.mockResolvedValue([moved]);
+    remote.view.mockResolvedValue(moved);
+    await tick();
+    await tick();
+    expect(recheck).toHaveBeenCalledTimes(2);
+    expect(board('demo', root).tasks[0]?.forged).toMatchObject({ checks });
+    expect(remote.merge).not.toHaveBeenCalled();
+    expect(io.repair).not.toHaveBeenCalled();
+  });
+
+  it('checks the changed shared base before spending work on individual PRs and continues after this turn', async () => {
+    const { io, put, tasks, remote, run } = queue(3);
+    const step = { name: 'test', ok: false, alone: true, out: null, secs: 1 };
+    put('board', {
+      tasks: [
+        tasks[0],
+        ...tasks.slice(1).map((t) => ({
+          ...t,
+          forged: { ...t.forged, checks: { ran: true, at, steps: [step], left: [] } },
+        })),
+        {
+          ...task,
+          id: 4,
+          forged: undefined,
+          repairs: { script: 'test', out: null, base: { commit: head, at, passed: false } },
+        },
+      ],
+    });
+    const baseline = vi.fn(async () => true);
+    const again = vi.fn();
+    await refresh('demo', { ...io, baseline, automatic: () => true, again });
+    expect(baseline).toHaveBeenCalledWith(base);
+    expect(io.review).not.toHaveBeenCalled();
+    expect(remote.merge).not.toHaveBeenCalled();
+    expect(again).toHaveBeenCalledOnce();
+    await run();
+    expect(baseline).toHaveBeenCalledOnce();
+  });
+
+  it.each([2, 3])(
+    'finishes dependent checks, reviews and merges before an unrelated PR in a queue of %i',
+    async (size) => {
+      const { io, put, pulls, tasks, remote } = queue(size);
+      const step = { name: 'test', ok: false, alone: true as const, out: null, secs: 1 };
+      const later = '2026-12-02T00:00:00.000Z';
+      put('board', {
+        tasks: [
+          tasks[0],
+          ...tasks.slice(1).map((row) => ({
+            ...row,
+            forged: {
+              ...row.forged,
+              checks: { ran: true, at, steps: [step], left: [] },
+              held: [{ stops: 'release', said: apart([step]) }],
+            },
+          })),
+          {
+            ...task,
+            id: 4,
+            forged: undefined,
+            repairs: {
+              script: 'test',
+              out: null,
+              base: { at: later, commit: base, passed: true },
+            },
+          },
+        ],
+      });
+      const events: string[] = [];
+      const recheck = vi.fn<typeof checkPull>(async (_, id) => {
+        events.push('check ' + id);
+        return { ran: true, at: later, steps: [{ ...step, ok: true, alone: undefined }], left: [] };
+      });
+      io.review.mockImplementation(async (_, p) => {
+        events.push('review ' + p.number);
+        return good;
+      });
+      remote.merge.mockImplementation(async (p) => {
+        const n = remote.merge.mock.calls.length;
+        events.push('merge ' + p.number);
+        pulls.splice(
+          pulls.findIndex((r) => r.number === p.number),
+          1,
+        );
+        for (const row of pulls) row.base = n === 1 ? merged : head;
+        return n === 1 ? merged : head;
+      });
+      const again = vi.fn();
+      const tick = () => refresh('demo', { ...io, recheck, automatic: () => true, again });
+      await tick();
+      if (size === 3) {
+        expect(again).toHaveBeenCalledOnce();
+        await tick();
+        expect(recheck.mock.calls[1]?.[3]).toBe(merged);
+      }
+      expect(events).toEqual([
+        'review 2',
+        'check 2',
+        'review 2',
+        'merge 2',
+        ...(size === 3 ? ['review 3', 'check 3', 'review 3', 'merge 3'] : []),
+        'review 1',
+        'merge 1',
+      ]);
+    },
+  );
+
+  it('gives a preview-only dependency the same priority after the fix lands', async () => {
+    const { io, put, run, folder, tasks, remote } = queue(2);
+    await run();
+    const snapshot = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+    snapshot.pulls[1].pendingChecks = ['test'];
+    put('sentinel', snapshot);
+    put('board', {
+      tasks: [
+        ...tasks,
+        {
+          ...task,
+          id: 3,
+          forged: undefined,
+          repairs: {
+            script: 'test',
+            out: null,
+            base: { at: '2026-12-02T00:00:00.000Z', commit: base, passed: true },
+          },
+        },
+      ],
+    });
+    const recheck = vi.fn<typeof checkPull>().mockResolvedValue(null);
+    await refresh('demo', { ...io, recheck, automatic: () => true, again: vi.fn() });
+    expect(recheck).toHaveBeenCalledOnce();
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('prioritizes a repair that depends on another newly fixed script', async () => {
+    const { io, put, tasks, remote } = queue(4);
+    const blocked = (n: number, name: string) => {
+      const original = tasks[n - 1]!;
+      const step = { name, ok: false, alone: true as const, out: null, secs: 1 };
+      return {
+        ...original,
+        forged: {
+          ...original.forged,
+          checks: { ran: true, at, steps: [step], left: [] },
+          held: [{ stops: 'release', said: apart([step]) }],
+        },
+      };
+    };
+    put('board', {
+      tasks: [
+        tasks[0],
+        { ...blocked(2, 'test'), repairs: { script: 'build', out: null } },
+        blocked(3, 'build'),
+        blocked(4, 'build'),
+        {
+          ...task,
+          id: 5,
+          forged: undefined,
+          repairs: {
+            script: 'test',
+            out: null,
+            base: { commit: base, at: '2026-12-02T00:00:00.000Z', passed: true },
+          },
+        },
+      ],
+    });
+    const recheck = vi.fn<typeof checkPull>().mockResolvedValue(null);
+    await refresh('demo', { ...io, recheck, automatic: () => true });
+    expect(recheck.mock.calls.map((c) => c[1])).toEqual([2]);
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('corrects a conflicted shared repair before merging an unrelated PR', async () => {
+    const { put, root, pulls, tasks, auto, io, remote } = queue(3);
+    const step = { name: 'build', ok: false, alone: true as const, out: null, secs: 1 };
+    put('board', {
+      tasks: [
+        tasks[0],
+        { ...tasks[1], repairs: { script: 'build', out: null } },
+        {
+          ...tasks[2],
+          forged: {
+            ...tasks[2]!.forged,
+            checks: { ran: true, at, steps: [step], left: [] },
+            held: [{ stops: 'release', said: apart([step]) }],
+          },
+        },
+      ],
+    });
+    pulls[1]!.merge = 'conflicts';
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    await auto();
+    expect(io.repair.mock.calls.map((c) => c[1])).toEqual([2]);
+    expect(remote.merge).not.toHaveBeenCalled();
+    await auto();
+    expect(remote.merge).toHaveBeenCalledExactlyOnceWith(pulls[0], 'merge');
+  });
+
+  it('sends the direct repair back to its worker if the same workspace failure appears in the dependent check', async () => {
+    const { io, root, put, remote } = project('autonomous');
+    if (!task.forged?.ok || !task.forged.checks?.ran) throw new Error();
+    const out =
+      '@app/web:build: Failed to fetch Example from Google Fonts.\nFailed: @app/web#build';
+    const proof = { at, commit: base, passed: false };
+    const direct = {
+      ...task,
+      repairs: { script: 'build', out, base: proof },
+      forged: {
+        ...task.forged,
+        checks: { ...task.forged.checks, against: { head, base: merged } },
+      },
+    };
+    put('board', {
+      tasks: [
+        direct,
+        { ...task, id: 2, forged: undefined, repairs: { script: 'test', out, base: proof } },
+      ],
+    });
+    const step = { name: 'test', ok: false, secs: 1, out };
+    const recheck = vi
+      .fn<typeof checkPull>()
+      .mockResolvedValue({ ran: true, at, steps: [step], left: [], failedOnBase: step });
+    const tick = () => refresh('demo', { ...io, recheck, automatic: () => true });
+    const state = await tick();
+    expect(state.pulls[0]?.next).toBe('fix');
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    await tick();
+    expect(io.repair.mock.calls.map((c) => c[1])).toEqual([1]);
+    expect(io.repair.mock.calls[0]?.[2].found.join(' ')).toContain('test');
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('sends a failing shared repair back to its worker instead of waiting for itself', async () => {
+    const { io, root, put, remote } = project('autonomous');
+    if (!task.forged?.ok || !task.forged.checks?.ran) throw new Error();
+    put('board', {
+      tasks: [
+        {
+          ...task,
+          repairs: { script: 'test', out: null },
+          forged: {
+            ...task.forged,
+            checks: { ...task.forged.checks, against: { head, base: merged } },
+          },
+        },
+      ],
+    });
+    const step = { name: 'test', ok: false, secs: 1, out: 'private output' };
+    const recheck = vi.fn<typeof checkPull>().mockResolvedValue({
+      ran: true,
+      at,
+      steps: [step],
+      left: [],
+      failedOnBase: step,
+    });
+    const tick = () => refresh('demo', { ...io, recheck, automatic: () => true });
+    const state = await tick();
+    expect(state.pulls[0]?.next).toBe('fix');
+    expect(state.history[0]?.what).toContain('repair');
+    const saved = board('demo', root);
+    expect(saved.tasks).toHaveLength(1);
+    expect(saved.tasks[0]?.repairs?.base).toMatchObject({ commit: base, passed: false });
+    io.repair.mockResolvedValue({ ok: true, board: saved });
+    await tick();
+    expect(io.repair).toHaveBeenCalledOnce();
+    expect(io.repair.mock.calls[0]![2]).toMatchObject({ head, base, integrate: true });
+    expect(io.repair.mock.calls[0]![2].found.join(' ')).toContain('test');
+    expect(JSON.stringify(state)).not.toContain('private output');
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('repairs a failed merge preview only after the same check passes on the unchanged base', async () => {
+    const { io, root, put, remote } = project('autonomous');
+    if (!task.forged?.ok || !task.forged.checks?.ran) throw new Error();
+    put('board', {
+      tasks: [
+        {
+          ...task,
+          forged: {
+            ...task.forged,
+            checks: { ...task.forged.checks, against: { head, base: merged } },
+          },
+        },
+      ],
+    });
+    const recheck = vi.fn<typeof checkPull>().mockResolvedValue({
+      ran: true,
+      at,
+      steps: [{ name: 'test', ok: false, secs: 1, out: 'private diagnostic' }],
+      left: [],
+      failedOnMerge: 'test',
+    });
+    const tick = () => refresh('demo', { ...io, recheck, automatic: () => true });
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    await tick();
+    expect(recheck).toHaveBeenCalledOnce();
+    expect(io.repair).not.toHaveBeenCalled();
+    const after = await tick();
+    expect(io.repair).toHaveBeenCalledOnce();
+    const request = io.repair.mock.calls[0]![2];
+    expect(request).toMatchObject({ head, base, integrate: true });
+    expect(request.found.join(' ')).toContain('test');
+    expect(JSON.stringify(after)).not.toContain('private diagnostic');
     expect(remote.merge).not.toHaveBeenCalled();
   });
   it.each(['ci', 'conflict'] as const)(

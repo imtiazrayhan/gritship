@@ -7,8 +7,8 @@ import type { Checks, Forged, Released, Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { End } from '../../shared/helm';
 import type { Release } from '../../shared/release';
-import { affectedByCheck, apart } from '../../shared/repairs';
 import type { Draft } from '../../shared/signal';
+import { repairGroups, scheduledPull } from '../../shared/sentinel';
 import type { Facts } from './desk';
 import type { Tone } from './Parts';
 import { needsApproval, ordered } from './planning';
@@ -49,6 +49,19 @@ export function standing(
   }
   const did = task.forged;
   if (needsApproval(task)) return { kind: 'approval', text: 'Needs approval', tone: 'blue' };
+  const next = scheduledPull(task, helm?.sentinel?.work);
+  if (next === 'shared')
+    return { kind: 'change', text: 'Waiting for shared checks', tone: 'amber' };
+  if (next) {
+    const text = {
+      fix: 'PR repair queued',
+      update: 'Branch update queued',
+      recheck: 'PR recheck queued',
+      retry: 'Sentinel will retry',
+      merge: 'Merge queued',
+    }[next];
+    return { kind: 'works', text, tone: 'violet' };
+  }
   if (helm?.retries?.includes(task.id))
     return { kind: 'works', text: 'Retry scheduled', tone: 'violet' };
   if (!did) {
@@ -102,27 +115,11 @@ export function waitingDecisions(facts: Parameters<typeof waitsForYou>[0]) {
     const stands = standing(task, facts);
     return stands ? [{ task, stands }] : [];
   });
-  // Fold only the PRs waiting solely on this check. Questions and other holds
-  // still need a separate decision, and every task remains on the board.
-  const affected = affectedByCheck(facts.board?.tasks ?? []);
-  const repairs = new Map<number, number>();
-  const folded = new Set<number>();
-  for (const { task } of waits) {
-    if (!task.repairs) continue;
-    const group = affected.get(task.repairs.script);
-    if (!group || group.length < 2) continue;
-    repairs.set(task.id, group.length);
-    for (const other of group) {
-      const made = other.forged;
-      if (other.repairs || other.outside || !made?.ok || !made.opened?.ok || !made.checks?.ran)
-        continue;
-      const failures = made.checks.steps.filter((s) => !s.ok);
-      if (failures.length !== 1 || failures[0]?.name !== task.repairs.script) continue;
-      const hold = apart(failures);
-      if (made.held?.some((h) => h.stops !== 'release' || h.said !== hold)) continue;
-      folded.add(other.id);
-    }
-  }
+  const { repairs, folded } = repairGroups(
+    facts.board?.tasks ?? [],
+    waits.map((w) => w.task),
+    facts.helm?.sentinel,
+  );
   return waits
     .filter(({ task, stands }) => stands.kind !== 'change' || !folded.has(task.id))
     .map(({ task, stands }) => ({ task, stands, count: repairs.get(task.id) ?? 0 }))

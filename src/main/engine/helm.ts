@@ -5,7 +5,7 @@
 // What an AI answers for it is outside text: it is checked, cut to size and kept as words. None of
 // it is run.
 import { initiativeOf, prerequisite } from '../../shared/initiative';
-import { affectedByCheck, repairedAt } from '../../shared/repairs';
+import { affectedByCheck, publication, repairCauses, repairedAt } from '../../shared/repairs';
 import { areas, nextArea, type Area, type Investigation } from './investigation';
 import { allocationFor, allocationOf, type Allocation, monday, type Runs } from './budget';
 import { objective, objectives } from './memory';
@@ -93,10 +93,12 @@ import {
 import { isQuiet, quietOf } from './hours';
 import { onSleep, strain } from './power';
 import { operation, refresh as reviewPulls } from './sentinel';
+import { blockedByCheck, entry as pullEntry, inBacklog, sharedChecks } from './sentinelGate';
+import type { Policy, ScheduledPull } from '../../shared/sentinel';
 import { autonomyOf, parseAutonomy, sameSender, saveAutonomy } from './autonomy';
 import { known as senders } from './mail';
 import { chosen, policy } from './sentinelPolicy';
-import { decisions, load as sentinelState } from './sentinelState';
+import { decisions, load as sentinelState, type Snapshot } from './sentinelState';
 import { redact } from './redact';
 import { stateOf as services } from './services';
 import {
@@ -514,8 +516,17 @@ const untouched = (did: Forged | undefined) => !did || (!did.ok && did.why === '
 // project forever, and a later successful run may have fixed it independently.
 function repairUntil(tasks: readonly Task[], affected: Map<string, Task[]>, now: Date) {
   let until = now.getTime();
+  const causes = repairCauses(tasks);
   for (const task of tasks) {
-    if (task.closed || !task.repairs || task.repairs.base?.passed || repairedAt(task)) continue;
+    if (
+      task.closed ||
+      !task.repairs ||
+      causes.has(task.repairs.script) ||
+      task.repairs.replacedBy ||
+      task.repairs.base?.passed ||
+      repairedAt(task)
+    )
+      continue;
     // Give a new repair the first turn. Once it needs help or a PR, waiting
     // for the same check on every unrelated task cannot advance the repair.
     const made = task.forged;
@@ -541,15 +552,27 @@ function repairUntil(tasks: readonly Task[], affected: Map<string, Task[]>, now:
 function reviewsPulls(folder: string, tasks: readonly Task[]) {
   return (
     chosen(folder) ||
-    tasks.some(
-      (t) =>
-        !t.closed &&
-        t.forged?.ok &&
-        t.forged.opened?.ok &&
-        t.forged.opened.routed &&
-        !t.forged.opened.end,
-    )
+    tasks.some((t) => {
+      const opened = publication(t)?.opened;
+      return !t.closed && opened?.ok && opened.routed && !opened.end;
+    })
   );
+}
+
+function repairQueue(folder: string, tasks: readonly Task[]) {
+  let snapshot: Snapshot | undefined;
+  if (tasks.some((task) => task.repairs && !task.closed)) {
+    const repo = find(path.basename(folder), path.dirname(folder))?.repo;
+    if (repo) {
+      try {
+        const latest = sentinelState(folder, repo);
+        if (!latest.error) snapshot = latest;
+      } catch {
+        // Keep the board's own failure evidence if the PR list cannot be read.
+      }
+    }
+  }
+  return { snapshot, affected: blockedByCheck(folder, tasks, snapshot?.pulls ?? []) };
 }
 
 function backlogOf(
@@ -567,26 +590,42 @@ function backlogOf(
     return {};
   const open = new Map<number, number>();
   for (const task of tasks) {
-    const made = task.forged;
-    if (task.closed || !made?.ok || !made.opened?.ok || made.opened.end) continue;
+    const made = publication(task);
+    if (
+      task.closed ||
+      !task.auto ||
+      task.approval ||
+      task.outside ||
+      !made?.pushed?.ok ||
+      !made.opened?.ok ||
+      made.opened.end ||
+      made.released ||
+      made.cleared
+    )
+      continue;
     const at = Date.parse(made.opened.at);
     if (at <= now.getTime()) open.set(made.opened.number, at);
   }
-  // Include outside PRs as well as task branches opened since the last GitHub check.
-  const numbers = new Set(open.keys());
+  // Keep newly opened task branches between polls. Outside PRs and explicit
+  // holds cannot drain through this scheduler, even if the worker queue empties.
   const repo = find(path.basename(folder), path.dirname(folder))?.repo;
   if (repo) {
     try {
-      for (const { pr } of sentinelState(folder, repo).pulls) numbers.add(pr.number);
+      const latest = sentinelState(folder, repo);
+      for (const item of latest.pulls)
+        if (open.has(item.pr.number) && !inBacklog(folder, item, tasks))
+          open.delete(item.pr.number);
+      for (const item of latest.absent ?? [])
+        if (item.held || item.closed) open.delete(item.number);
     } catch {
       // An unreadable snapshot cannot replace the board or release a previous pause.
-      if (saved.draining) return { pullsPaused: numbers.size };
+      if (saved.draining) return { pullsPaused: open.size };
     }
   }
-  const paused = numbers.size > 10 || (!!saved.draining && numbers.size >= 5);
+  const paused = open.size > 10 || (!!saved.draining && open.size >= 5);
   if (remember && paused !== !!saved.draining)
     save(folder, { ...saved, draining: paused || undefined });
-  const pause = paused ? { pullsPaused: numbers.size } : {};
+  const pause = paused ? { pullsPaused: open.size } : {};
   if (open.size < 5) return pause;
   const hours = Math.min(6, Math.floor(open.size / 5));
   const until = Math.max(...open.values()) + hours * 3_600_000;
@@ -603,7 +642,7 @@ function rolledBack(task: Task) {
 function retryable(task: Task, starts: readonly Start[], full: boolean, now?: Date) {
   const change = task.forged;
   if (!task.auto || task.approval || task.outside || task.closed) return false;
-  if (task.repairs?.base?.passed) return false;
+  if (task.repairs?.base?.passed || task.repairs?.replacedBy) return false;
   // Outside full mode only a confirmed, still-failing repair with no local
   // change gets a fresh attempt. Never take over a manually created change.
   if (
@@ -617,6 +656,7 @@ function retryable(task: Task, starts: readonly Start[], full: boolean, now?: Da
   if (change?.ok) {
     if (
       change.cleared ||
+      change.repair ||
       (change.pushed?.ok && !rolledBack(task)) ||
       (change.checks?.marks && change.checks.marks !== 'unread') ||
       (!change.checks && !change.review && !rolledBack(task)) ||
@@ -647,9 +687,11 @@ function eligible(
   full = false,
 ) {
   const unheard = waiting(tasks);
+  const causes = repairCauses(tasks);
   return tasks.filter(
     (task) =>
       !task.closed &&
+      !(task.repairs && causes.has(task.repairs.script)) &&
       (!delay || task.repairs || task.priority === 'p1' || task.by === 'you') &&
       task.auto &&
       !task.approval &&
@@ -690,7 +732,7 @@ function discovery(
     content: enabled(saved, tasks, 'content'),
   };
   if (!project.repo || !saved.on || (!workers.code && !workers.content)) return;
-  const delay = full ? undefined : repairUntil(tasks, affectedByCheck(tasks), now);
+  const delay = full ? undefined : repairUntil(tasks, repairQueue(folder, tasks).affected, now);
   const pressure = backlogOf(folder, tasks, now, saved);
   const backlog = pressure.pullsPaused !== undefined || pressure.pullsUntil;
   const code = eligible(tasks, saved.starts, 'code', delay ?? backlog);
@@ -734,8 +776,8 @@ export function pick(
   now = new Date(),
   full = false,
   backlog?: string | true,
+  affected = affectedByCheck(tasks),
 ): Task | null {
-  const affected = affectedByCheck(tasks);
   const candidates = eligible(
     tasks,
     starts,
@@ -813,6 +855,7 @@ function cutOff(
     task.closed ||
     task.approval ||
     !change?.ok ||
+    change.repair ||
     change.pushed ||
     prerequisite(tasks, task.id) !== null
   )
@@ -855,6 +898,7 @@ function selected(
     now,
     autonomyOf(folder)?.mode === 'full',
     pressure?.pullsPaused !== undefined || pressure?.pullsUntil,
+    repairQueue(folder, tasks).affected,
   );
 }
 
@@ -1038,6 +1082,18 @@ function startOf(value: unknown): Start | null {
     ...(area ? { area } : {}),
     ...(value['ended'] === true ? { ended: true } : {}),
   };
+}
+
+/** Activity rolls over sooner than the record of work Helm actually assigned. */
+export function workerStarted(folder: string, task: Task) {
+  const made = task.forged;
+  if (!made?.ok) return false;
+  const saved = load(folder);
+  const starts = made.worker === 'beacon' ? saved.contentStarts : saved.starts;
+  return !!starts?.some(
+    (start) =>
+      start.task === task.id && start.ended && start.at >= task.added && start.at <= made.at,
+  );
 }
 
 function triesOf(value: unknown): Tries | null {
@@ -1321,7 +1377,11 @@ export interface Io {
     name: string,
     automatic: (worker?: 'forge' | 'beacon') => boolean,
     correcting: (worker: 'forge' | 'beacon') => void,
-    schedule: { again: () => void; listed: () => void },
+    schedule: {
+      again: () => void;
+      listed: () => void;
+      baseline: (commit: string) => Promise<boolean | undefined>;
+    },
   ) => Promise<unknown>;
   strain: () => Promise<Strain | null>;
   /** Has Forge work on one code task of a project, and returns how that went. */
@@ -1856,52 +1916,61 @@ async function outreach(
   return last;
 }
 
+// A later push may supply the missing resource. This only authorizes testing
+// the unmodified branch, never answering an owner question or editing a PR.
+function baseMoved(snapshot: Snapshot | undefined, task: Task) {
+  const base = task.repairs?.base;
+  return !!(
+    base?.commit &&
+    !base.passed &&
+    snapshot?.at &&
+    snapshot.at > base.at &&
+    snapshot.pulls.some(({ pr }) => pr.main && pr.base !== base.commit)
+  );
+}
+
 /** One sandbox check per scheduled round, without spending a model call.
  * A fix can land independently of the repair's own branch. */
-async function revisit(project: Project, folder: string, io: Io) {
+async function revisit(project: Project, folder: string, io: Io, movedTo?: string) {
   const { name } = project;
   const { tasks } = boardOf(name, io.root);
-  const affected = affectedByCheck(tasks);
+  const { snapshot, affected } = repairQueue(folder, tasks);
   const waitingForHelm = waiting(tasks);
-  // A later push may supply the missing resource. This only authorizes testing
-  // the unmodified branch, never answering an owner question or editing a PR.
-  const moved = (commit: string, at: string) => {
-    if (!project.repo) return false;
-    try {
-      const snapshot = sentinelState(folder, project.repo);
+  const causes = repairCauses(tasks);
+  const impact = (task: Task) =>
+    task.repairs ? (affected.get(task.repairs.script)?.length ?? 0) : 0;
+  const repair = tasks
+    .filter((task) => {
+      const base = task.repairs?.base;
+      const changed = baseMoved(snapshot, task);
+      const made = task.forged;
       return (
-        !!snapshot.at &&
-        snapshot.at > at &&
-        snapshot.pulls.some(({ pr }) => pr.main && pr.base !== commit)
+        task.repairs &&
+        !task.repairs.replacedBy &&
+        (!movedTo || (changed && impact(task) >= 2)) &&
+        (made ? (made.ok ? !made.checks?.marks : made.why !== 'unsafe') : changed) &&
+        !task.closed &&
+        !task.approval &&
+        !task.outside &&
+        task.auto &&
+        kindOf(task) === 'code' &&
+        !repairedAt(task) &&
+        !base?.passed &&
+        affected.has(task.repairs.script) &&
+        !waitingForHelm.includes(task) &&
+        (!task.notes?.findLast((n) => n.by === 'helm')?.asks ||
+          (changed && made && !made.ok && made.why === 'blocked')) &&
+        prerequisite(tasks, task.id) === null &&
+        (changed ||
+          !base ||
+          !within(Date.parse(base.at), io.now(), base.commit ? PACE.quiet * 60 : PACE.retry))
       );
-    } catch {
-      return false;
-    }
-  };
-  const repair = tasks.find((task) => {
-    const base = task.repairs?.base;
-    const changed = base?.commit && !base.passed && moved(base.commit, base.at);
-    return (
-      task.repairs &&
-      task.forged &&
-      (task.forged.ok ? !task.forged.checks?.marks : task.forged.why !== 'unsafe') &&
-      !task.closed &&
-      !task.approval &&
-      !task.outside &&
-      task.auto &&
-      kindOf(task) === 'code' &&
-      !repairedAt(task) &&
-      !base?.passed &&
-      affected.has(task.repairs.script) &&
-      !waitingForHelm.includes(task) &&
-      (!task.notes?.findLast((n) => n.by === 'helm')?.asks ||
-        (changed && !task.forged.ok && task.forged.why === 'blocked')) &&
-      prerequisite(tasks, task.id) === null &&
-      (changed ||
-        !base ||
-        !within(Date.parse(base.at), io.now(), base.commit ? PACE.quiet * 60 : PACE.retry))
-    );
-  });
+    })
+    .sort(
+      (a, b) =>
+        impact(b) - impact(a) ||
+        Number(causes.has(a.repairs!.script)) - Number(causes.has(b.repairs!.script)),
+    )[0];
   if (!repair?.repairs) return;
   const allowed = () => {
     const saved = load(folder);
@@ -1910,6 +1979,7 @@ async function revisit(project: Project, folder: string, io: Io) {
       jobs.waiting ||
       halted() ||
       !saved.on ||
+      (movedTo && policy(folder).mode !== 'autonomous') ||
       rests(saved, io.now()) ||
       current?.repo !== project.repo ||
       current?.added !== project.added ||
@@ -1928,7 +1998,11 @@ async function revisit(project: Project, folder: string, io: Io) {
   };
   if (!allowed()) return;
   const result = await io.checkBase(name, repair.repairs.script, allowed).catch(() => null);
-  if (allowed()) checkedBase(name, repair, io.now().toISOString(), result, io.root);
+  if (!allowed()) return;
+  if (movedTo && result && result.commit !== movedTo) return;
+  const saved = checkedBase(name, repair, io.now().toISOString(), result, io.root);
+  if (movedTo) return saved.ok && !!result;
+  return saved.ok && result?.step.ok;
 }
 
 // One scheduled pass or pending continuation per project. The idle poll stays at five
@@ -1984,6 +2058,7 @@ async function patrol(project: Project, folder: string, io: Io) {
           },
           {
             listed: remember,
+            baseline: (commit) => revisit(project, folder, io, commit),
             again: () => {
               more = true;
             },
@@ -2063,16 +2138,53 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
     const saved = load(folder);
     return saved[which] ? NEXT[which](name, io.root, saved, io.now()) : null;
   };
-  const correcting = !force && !ended() ? await patrol(project, folder, io) : undefined;
+  const give = (kind: TaskKind) =>
+    giveTask(
+      kind,
+      project,
+      folder,
+      io,
+      force,
+      async () => (!force && (await saves(io, heldTask))) || ended(),
+    );
+  // Reserve the worker's turn before an unrelated PR correction takes it.
+  // Cut-off jobs, disabled workers and questions retain their normal precedence.
+  let shared: Given | null = null;
+  if (
+    !force &&
+    !ended() &&
+    project.repo &&
+    load(folder).forge &&
+    services(folder).github &&
+    policy(folder).mode === 'autonomous'
+  ) {
+    const tasks = boardOf(name, io.root).tasks;
+    const candidate = nextFor(folder, tasks, load(folder).starts, 'code', io.now());
+    if (candidate?.repairs && !candidate.forged) {
+      const { snapshot, affected } = repairQueue(folder, tasks);
+      if (
+        !baseMoved(snapshot, candidate) &&
+        (affected.get(candidate.repairs.script)?.length ?? 0) >= 2
+      )
+        shared = await takes('forge', () => give('code'));
+    }
+  }
+  let correcting = !force && !ended() ? await patrol(project, folder, io) : undefined;
   if (
     !force &&
     on &&
     project.repo &&
     !correcting &&
     !ended() &&
-    boardOf(name, io.root).tasks.some((t) => t.repairs && !t.closed && t.forged)
-  )
-    await takes('forge', () => revisit(project, folder, io));
+    boardOf(name, io.root).tasks.some(
+      (t) => t.repairs && !t.closed && (t.forged || t.repairs.base?.commit),
+    )
+  ) {
+    const recovered = await takes('forge', () => revisit(project, folder, io));
+    // A passing base check unlocks fresh previews, never a merge by itself.
+    if (recovered && !ended() && policy(folder).mode === 'autonomous')
+      correcting = await patrol(project, folder, io);
+  }
   const strategy = priorities(folder, boardOf(name, io.root).tasks, profile, io.now()).strategy;
   const order: Timer[] = strategy.budget?.on
     ? strategy.budget.discovery.map(({ name }) =>
@@ -2190,7 +2302,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   // Last, so Forge (code) and Beacon (content) get the board as Helm and the scanners left it.
   // Dispatch both concurrently so Beacon content creation never waits while Forge works on code.
   const after = load(folder);
-  const wantForge = after.forge && correcting !== 'forge';
+  const wantForge = !shared && after.forge && correcting !== 'forge';
   const wantContent =
     correcting !== 'beacon' &&
     after.beacon &&
@@ -2205,15 +2317,6 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
       undefined,
       force,
     ) !== null;
-  const give = (kind: TaskKind) =>
-    giveTask(
-      kind,
-      project,
-      folder,
-      io,
-      force,
-      async () => (!force && (await saves(io, heldTask))) || ended(),
-    );
   const dispatched =
     wantForge || wantContent
       ? await step(wantForge ? 'forge' : 'beacon', async () => {
@@ -2224,7 +2327,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
           return { forge: forgeRes, content: contentRes };
         })
       : null;
-  const forge = dispatched?.forge ?? null;
+  const forge = shared ?? dispatched?.forge ?? null;
   const content = dispatched?.content ?? null;
   if (!heard && !radar && !beacon && !signal && !agents.length && !forge && !content) return;
   keep(
@@ -2242,6 +2345,63 @@ let strained: Strain | null = null;
 
 /** The rounds that are going on, by project folder. */
 const going = new Map<string, Promise<void>>();
+
+function scheduledPulls(
+  folder: string,
+  repo: string,
+  settings: Policy,
+  saved: Saved,
+  tasks: Task[],
+) {
+  if (!saved.on || settings.mode !== 'autonomous' || !services(folder).github) return;
+  try {
+    const snapshot = sentinelState(folder, repo);
+    if (snapshot.error) return;
+    const work: ScheduledPull[] = [];
+    const code = enabled(saved, tasks, 'forge'),
+      content = enabled(saved, tasks, 'content');
+    for (const item of snapshot.pulls) {
+      if (item.held || item.pr.draft) continue;
+      const {
+        next,
+        managed,
+        task: linked,
+        shared,
+        retrying,
+      } = pullEntry(folder, item, settings, tasks);
+      if (!item.review && !retrying) continue;
+      const action = shared && code ? 'shared' : retrying ? 'retry' : next;
+      if (
+        !managed ||
+        !linked ||
+        !(linked.worker === 'forge' ? code : content) ||
+        (action !== 'fix' &&
+          action !== 'update' &&
+          action !== 'recheck' &&
+          action !== 'retry' &&
+          action !== 'merge' &&
+          action !== 'shared')
+      )
+        continue;
+      const task = tasks.find((t) => t.id === linked.id);
+      const checks = action === 'shared' ? sharedChecks(item) : [];
+      if (task?.forged?.ok)
+        work.push({
+          id: task.id,
+          added: task.added,
+          at: task.forged.at,
+          number: item.pr.number,
+          head: item.pr.head,
+          action,
+          ...(checks.length && { checks }),
+        });
+    }
+    return work.length ? work : undefined;
+  } catch {
+    // Missing evidence keeps the task visible. Pull requests reports the read error.
+    return;
+  }
+}
 
 function helmOf(folder: string, project: Project, root: string, now: Date): Helm {
   const saved = load(folder);
@@ -2361,6 +2521,10 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
           sentinel: {
             ...sentinel,
             github: services(folder).github,
+            work:
+              profile && project.repo
+                ? scheduledPulls(folder, project.repo, sentinel, saved, tasks)
+                : undefined,
             busy: operation(folder),
             latest: decisions(folder, project.repo, 1)[0],
           },
@@ -2427,7 +2591,7 @@ function whole(io: Partial<Io>): Io {
     agent: (project, id) => runAgent(project, id, { root }),
     pulls: (project) => follow(project, root),
     sentinel: (project, automatic, correcting, schedule) =>
-      reviewPulls(project, { root, automatic, correcting, ...schedule }),
+      reviewPulls(project, { root, automatic, correcting, workerStarted, ...schedule }),
     strain,
     forge: (project, id, recovery) => work(project, id, { root, recovery }),
     mend: (project, id, recovery) => mend(project, id, { root, recovery }),

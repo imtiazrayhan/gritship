@@ -1,32 +1,44 @@
+import path from 'node:path';
 import type { Step, Task } from '../../shared/board';
 import { waitingForStep } from '../../shared/initiative';
-import { apart, repairedAt } from '../../shared/repairs';
+import {
+  affectedByCheck,
+  apart,
+  publication,
+  repairCauses,
+  repairedAt,
+  repairsCheck,
+} from '../../shared/repairs';
 import type { Entry, Policy, PullRequest } from '../../shared/sentinel';
 import { isRecord } from './ask';
 import { focusedSteps } from './check';
 import { supported } from './criteria';
-import { atWork, branchOf } from './forge';
+import { atWork, branchOf, incompleteCorrection, lastReading, repairableHolds } from './forge';
 import { load as activity } from './log';
+import { find } from './profile';
 import { missingRegression, regressionHold } from './regression';
 import { stateOf } from './release';
+import { routineRepair } from './sentinelRecovery';
 import type { RecordOfPull } from './sentinelState';
 import { autonomyOf } from './autonomy';
-import { fallback } from './sentinelPolicy';
+import { fallback, policy as policyOf } from './sentinelPolicy';
 import { workflowHold } from './workflow';
 
 export function linked(pr: PullRequest, tasks: readonly Task[]) {
   if (pr.fork) return;
-  return tasks.find(
-    ({ id, forged: f }) =>
+  return tasks.find((task) => {
+    const f = publication(task);
+    return (
       f?.ok &&
       f.pushed?.ok &&
       f.opened?.ok &&
       f.opened.number === pr.number &&
-      f.branch === branchOf(id) &&
+      f.branch === branchOf(task.id) &&
       pr.branch === f.branch &&
       f.pushed.commit === pr.head &&
-      f.pushed.base === pr.target,
-  );
+      f.pushed.base === pr.target
+    );
+  });
 }
 
 /** A stale PR can have failing CI until the fixed base reaches its branch. */
@@ -42,7 +54,7 @@ function outdated({ pr, behindOnly }: RecordOfPull) {
 
 function missingEvidence(saved: RecordOfPull, task: Task, managed: Entry['managed']) {
   if (!managed || !task.forged?.ok) return false;
-  const checks = task.forged.checks;
+  const checks = publication(task)?.checks;
   if (!checks?.ran || checks.left.length) return true;
   const { pr, review } = saved;
   const current = checks.against?.head === pr.head && checks.against.base === pr.base;
@@ -55,10 +67,16 @@ function missingEvidence(saved: RecordOfPull, task: Task, managed: Entry['manage
 }
 
 /** A verified repair or a newer pass on this base can trigger a fresh preview. */
-export function repairKey(pr: PullRequest, failed: Step[], at: string, tasks: readonly Task[]) {
+export function repairKey(
+  pr: PullRequest,
+  failed: Pick<Step, 'name'>[],
+  at: string,
+  tasks: readonly Task[],
+) {
   let key = at;
   const fixed = new Set<string>();
   for (const repair of tasks) {
+    if (repair.repairs?.replacedBy) continue;
     const base = repair.repairs?.base;
     if (
       repair.repairs &&
@@ -77,6 +95,50 @@ export function repairKey(pr: PullRequest, failed: Step[], at: string, tasks: re
   return failed.every((s) => fixed.has(s.name)) ? key : undefined;
 }
 
+export function sharedChecks({ failure, pendingChecks = [] }: RecordOfPull) {
+  return failure?.shared && !pendingChecks.includes(failure.script)
+    ? [...pendingChecks, failure.script]
+    : pendingChecks;
+}
+
+/** A preview may fail even when the worker's original checks were green. Keep
+ * that evidence separate from the worker's results and count each task once. */
+export function blockedByCheck(
+  folder: string,
+  tasks: readonly Task[],
+  pulls: readonly RecordOfPull[],
+) {
+  const previews = new Map<number, string[]>();
+  for (const item of pulls) {
+    const scripts = sharedChecks(item);
+    if (!scripts.length || item.held || item.pr.draft || !item.pr.main) continue;
+    const task = linked(item.pr, tasks);
+    if (!task || !manages(folder, task, item)) continue;
+    previews.set(
+      task.id,
+      scripts.filter((script) => task.repairs?.script !== script),
+    );
+  }
+  return affectedByCheck(tasks, previews);
+}
+
+function baseline(saved: RecordOfPull, failed: Step[], tasks: readonly Task[], task: Task) {
+  const { pr } = saved;
+  const affected = [...failed, ...sharedChecks(saved).map((name) => ({ name }))];
+  if (!affected.length || !task.forged?.ok) return;
+  const broken = tasks.some(
+    ({ repairs, closed }) =>
+      !closed &&
+      !repairs?.replacedBy &&
+      repairs?.base?.commit === pr.base &&
+      !repairs.base.passed &&
+      affected.some((s) => s.name === repairs.script) &&
+      !repairsCheck(task, repairs.script, pr.base, tasks),
+  );
+  const at = task.forged.checks?.at ?? task.forged.at;
+  return { affected, broken, repaired: repairKey(pr, affected, at, tasks) };
+}
+
 export function preview(
   folder: string,
   saved: RecordOfPull,
@@ -84,13 +146,15 @@ export function preview(
   reviewing = false,
   task = linked(saved.pr, tasks),
   release = stateOf(folder),
-  missing = task && missingEvidence(saved, task, manages(folder, task, saved.pr)),
+  managed = task && manages(folder, task, saved),
+  repairForReview = !!managed && policyOf(folder).repairForReview === true,
 ) {
   const { pr, held, review, problem } = saved;
   const made = task?.forged;
   if (
     held ||
     problem ||
+    review?.decision ||
     (!review && !reviewing) ||
     pr.draft ||
     !pr.main ||
@@ -101,8 +165,10 @@ export function preview(
     task.outside ||
     task.closed ||
     !made?.ok ||
+    made.repair ||
     made.cleared ||
     made.released ||
+    task.repairs?.replacedBy ||
     !made.opened?.ok ||
     made.opened.end ||
     atWork(folder, task.id) ||
@@ -111,31 +177,23 @@ export function preview(
     return;
   const checks = made.checks;
   if (checks?.marks || (checks?.ran && checks.workflow)) return;
+  const missing = missingEvidence(saved, task, managed);
   const steps = checks?.ran ? checks.steps : [];
   if (steps.some((s) => s.empty || (!s.ok && !s.alone))) return;
   const failed = steps.filter((s) => !s.ok);
   const extra = focusedSteps(task.done);
   let focused = false;
-  let broken = false;
-  let key = checks?.at ?? made.at;
-  if (failed.length && checks) {
-    const repaired = repairKey(pr, failed, checks.at, tasks);
-    if (repaired) key = repaired;
+  const base = baseline(saved, failed, tasks, task);
+  if (base) {
+    const { broken, repaired } = base;
     // Don't spend a sandbox run per PR rediscovering a known failure on this exact base.
-    broken = tasks.some(
-      ({ repairs, closed }) =>
-        !closed &&
-        repairs?.base?.commit === pr.base &&
-        !repairs.base.passed &&
-        failed.some((s) => s.name === repairs.script),
-    );
     if (broken || (!saved.baseChanged && !repaired)) {
       focused =
         !!missing &&
         !saved.sensitive &&
         extra.length > 0 &&
         (!saved.focused || saved.focused === 'attempted');
-      if (!focused && !saved.baseChanged && !repaired) return;
+      if (!focused && !saved.baseChanged && !repaired && !saved.failure?.shared) return;
     }
   }
   const against = checks?.ran && checks.against;
@@ -144,24 +202,29 @@ export function preview(
   const recoverable = missingRegression(task) && made.held?.every(regressionHold);
   if (
     !failed.length &&
-    ((!stale && !missing && !recoverable && !reviewing) ||
-      saved.sensitive ||
+    ((!stale && !missing && !recoverable && !reviewing && !saved.failure && !saved.pendingChecks) ||
+      (saved.sensitive && !repairForReview) ||
       (made.held?.length && !recoverable))
   )
     return;
   const required = focused
     ? extra
-    : [...steps.map((step) => step.name), ...(checks?.ran ? checks.left : []), ...extra];
+    : [
+        ...steps.map((step) => step.name),
+        ...(checks?.ran ? checks.left : []),
+        ...extra,
+        ...sharedChecks(saved),
+      ];
   return {
     id: task.id,
     at: made.at,
     worker: made.worker ?? 'forge',
     steps,
-    broken: broken && !focused,
+    broken: !!base?.broken && !focused,
     required,
     focused,
     previous: checks?.at,
-    key,
+    key: base?.repaired ?? checks?.at ?? made.at,
   };
 }
 
@@ -179,15 +242,23 @@ export function due(
   return !tried || (full && !waiting(item, full));
 }
 
-// Older worker pushes and manual pushes look alike on the board. Only the
-// actual job log can tell them apart. Never use reconstructed activity here.
-function manages(folder: string, task: Task, pr: PullRequest): Entry['managed'] {
-  const made = task.forged;
+// A reconstructed Activity row is never permission. Recovery needs the original
+// assignment, the private push ref and the independently reviewed Git tree.
+function manages(folder: string, task: Task, { pr, recovered }: RecordOfPull): Entry['managed'] {
+  const made = publication(task);
+  const pending = task.forged?.ok && task.forged.repair;
+  if (
+    pending &&
+    (pending.added !== task.added ||
+      pending.repo !== find(path.basename(folder), path.dirname(folder))?.repo)
+  )
+    return;
   if (
     !task.auto ||
     task.approval ||
     task.outside ||
     task.closed ||
+    task.repairs?.replacedBy ||
     !made?.ok ||
     !made.opened?.ok ||
     made.opened.end ||
@@ -196,13 +267,30 @@ function manages(folder: string, task: Task, pr: PullRequest): Entry['managed'] 
     made.released
   )
     return;
-  const { routed, at } = made.opened;
+  const { routed, existing, at } = made.opened;
   if (routed) return routed === pr.head ? 'routed' : undefined;
+  if (existing) return existing === pr.head ? 'existing' : undefined;
+  if (pending) return pending.existing ? 'existing' : undefined;
   if (
     Date.parse(made.pushed.at) < Date.parse(made.at) ||
     Date.parse(at) < Date.parse(made.pushed.at)
   )
     return;
+  if (recovered) {
+    const read = lastReading(made.review);
+    if (
+      policyOf(folder).repairForReview &&
+      recovered.id === task.id &&
+      recovered.added === task.added &&
+      recovered.at === made.at &&
+      read?.read &&
+      !read.found.length &&
+      read.tree === recovered.tree &&
+      supported(task, read.criteria)
+    )
+      return 'existing';
+    return;
+  }
   const lines: readonly unknown[] = activity(folder);
   const end = lines.find((line) => isRecord(line) && line.did === 'ended' && line.task === task.id);
   if (
@@ -216,6 +304,14 @@ function manages(folder: string, task: Task, pr: PullRequest): Entry['managed'] 
     return 'existing';
 }
 
+/** Count only PRs whose branch the team can still work on. A name alone is never proof. */
+export function inBacklog(folder: string, item: RecordOfPull, tasks: readonly Task[]) {
+  const { pr } = item;
+  if (item.held || pr.draft || !pr.main) return false;
+  const task = linked(pr, tasks);
+  return !!task && !!manages(folder, task, item);
+}
+
 /** Blockers prevent even an owner click in the app. Manual reasons require that click. */
 export function entry(
   folder: string,
@@ -225,18 +321,56 @@ export function entry(
 ): Entry {
   const { pr, held, problem, attempts } = saved;
   const task = linked(pr, tasks);
-  const made = task?.forged;
+  const made = task && publication(task);
+  const local = task?.forged?.ok && task.forged.repair ? task.forged : undefined;
+  const pending = local?.repair;
+  const cause =
+    !pending &&
+    task?.repairs?.base?.commit === pr.base &&
+    repairCauses(tasks).get(task.repairs.script);
+  const failedLocally = local?.checks?.ran
+    ? local.checks.steps.filter(
+        (s) => !s.ok && s.alone && !repairsCheck(task, s.name, pr.base, tasks),
+      )
+    : [];
+  // A shared failure must not use up every retry while the base is unchanged.
+  const restored = !!(
+    local &&
+    failedLocally.length &&
+    repairKey(pr, failedLocally, local.checks?.at ?? local.at, tasks)
+  );
+  const waitingForBase = !!(
+    pending &&
+    failedLocally.length &&
+    !restored &&
+    ((pending.tested ?? pending.base) === pr.base || attempts >= 2)
+  );
   const blockers: string[] = [],
     manual: string[] = [];
   const release = stateOf(folder);
   const against = made?.ok && made.checks?.ran && made.checks.against;
   const rechecked = against && against.head === pr.head && against.base === pr.base;
-  const reread = rechecked && saved.reviewedChecks !== made.checks?.at;
+  // Reviews made before setup repairs were supported have no coverage verdict.
+  const reassess =
+    saved.ownerMerge &&
+    saved.review &&
+    saved.review.coveragePreserved === undefined &&
+    policy.mode === 'autonomous' &&
+    policy.repairForReview &&
+    policy.finishRepairs &&
+    task?.repairs?.script === 'test' &&
+    pr.files === 1 &&
+    pr.deletions > 0 &&
+    pr.additions + pr.deletions <= 80;
+  const reread = rechecked && (reassess || saved.reviewedChecks !== made.checks?.at);
   const affected =
     against || (made?.ok && made.checks?.ran && made.checks.steps.some((s) => !s.ok && s.alone));
-  const managed = task && manages(folder, task, pr);
+  const managed = task && manages(folder, task, saved);
   const needsChecks = task && missingEvidence(saved, task, managed);
-  const retry = task && preview(folder, saved, tasks, false, task, release, needsChecks);
+  const repairForReview =
+    !!managed && policy.mode === 'autonomous' && policy.repairForReview === true;
+  const retry =
+    task && preview(folder, saved, tasks, false, task, release, managed, repairForReview);
   // Only the mechanical lag flag can clear. A reviewer concern, an overlapping
   // edit or GitHub requiring a branch update still needs its usual resolution.
   const independent =
@@ -251,34 +385,97 @@ export function entry(
     pr.ci === 'passed' &&
     pr.method === 'merge';
   const review = independent && saved.review ? { ...saved.review, owner: false } : saved.review;
+  const needsEvidence =
+    repairForReview && rechecked && review?.criteria?.some((row) => row.status === 'uncertain');
+  const fixRegression =
+    task?.defect &&
+    made?.ok &&
+    made.held?.some(regressionHold) &&
+    (!missingRegression(task) || (rechecked && saved.retried === made.checks?.at));
+  // When the repair itself still fails its assigned check, waiting for that
+  // same repair would strand every dependent PR.
+  const failedRepair =
+    saved.failure?.shared && repairsCheck(task, saved.failure.script, pr.base, tasks);
+  const failedOnMerge = saved.failure && (!saved.failure.shared || failedRepair);
+  const needsEdits = fixRegression || needsEvidence || failedOnMerge || !!pending;
   const update =
     rechecked &&
     !independent &&
+    !needsEdits &&
     outdated(saved) &&
     review &&
     !review.findings.length &&
-    (!review.owner || saved.behindOnly);
+    (!review.owner || saved.behindOnly || repairForReview);
   let mayCorrect = false;
+  let repairable = false;
   let owner = false;
+  let sharedWait = false;
   if (held) blockers.push('On hold until you resume this PR.');
+  if (cause) blockers.push('Waiting for the same failure to be fixed on task #' + cause.id + '.');
   if (pr.draft) blockers.push('Waiting for the author to mark this PR ready.');
   if (!pr.main) blockers.push('Review this target branch on GitHub.');
   if (!review) blockers.push(problem || 'Waiting for Sentinel to review this revision.');
   const repairableLag = saved.behindOnly && (pr.merge === 'conflicts' || review?.findings.length);
-  if (review?.owner && !update && !repairableLag)
+  if (review?.decision) manual.push('Your decision is needed before work can continue.');
+  else if (review?.owner && !update && !repairableLag)
     manual.push('Sensitive change or uncertain review. Check the diff before merging.');
+  if (saved.verifiedRepair)
+    manual.push(
+      'Matches the reviewed files of task #' +
+        saved.verifiedRepair +
+        '. Approved assets and license verified. Your merge decision is still required.',
+    );
+  const finish =
+    repairForReview &&
+    policy.requirePull &&
+    policy.finishRepairs &&
+    release.on &&
+    release.url &&
+    !release.script &&
+    task &&
+    routineRepair(saved, task);
+  if (saved.unverifiedRepair)
+    manual.push(
+      'The saved branch or patch could not be verified as a low-risk repair. Review it before merging.',
+    );
+  else if (saved.recovered && !finish)
+    manual.push('Recovered from the original worker push. Only you can merge this PR.');
+  else if (saved.ownerMerge && !saved.verifiedRepair && !finish)
+    manual.push('This PR needs your approval to merge after a repair request.');
   if (pr.fork) manual.push('This PR comes from a fork.');
   if (!task || !made?.ok || !made.opened?.ok) {
-    manual.push('Only changes routed by GritShip qualify for automation.');
+    if (!saved.verifiedRepair)
+      manual.push('Only changes routed by GritShip qualify for automation.');
   } else {
+    if (task.repairs?.replacedBy)
+      blockers.push('A new failure is being handled on task #' + task.repairs.replacedBy + '.');
     if (task.closed || made.opened.end || made.released)
       blockers.push('This task or release has already ended.');
     if (atWork(folder, task.id)) blockers.push('The task is still running.');
     const wait = waitingForStep(tasks, task.id);
     if (wait) blockers.push(wait);
+    const available = !blockers.length;
+    if (pending)
+      blockers.push(
+        waitingForBase
+          ? 'The local correction is waiting for a shared check to pass on the default branch.'
+          : 'A local correction is still pending. The published revision cannot be merged.',
+      );
     for (const hold of made.held ?? []) blockers.push(hold.said);
     const checks = made.checks;
-    if (retry && saved.retried === retry.key)
+    if (saved.failure)
+      blockers.push(
+        failedRepair
+          ? 'This repair still fails the ' + saved.failure.script + ' check on the proposed merge.'
+          : 'The ' +
+              saved.failure.script +
+              (saved.failure.shared
+                ? ' check also failed on the default branch. Recheck after the shared repair.'
+                : ' check fails on the proposed merge but passes on the default branch.'),
+      );
+    else if (saved.pendingChecks)
+      blockers.push('The shared checks need to pass on this proposed merge.');
+    else if (retry && saved.retried === retry.key && !saved.interruptions)
       blockers.push('The last recheck did not pass. Review the task or try again.');
     if (against && !rechecked)
       blockers.push('Local checks passed on a different revision. Recheck this merge.');
@@ -295,12 +492,80 @@ export function entry(
       blockers.push('Local checks are incomplete or failing.');
     const read =
       made.review?.read && made.review.then === 'fixed' ? made.review.again : made.review;
-    if (!read?.read || read.found.length || !read.tree || !supported(task, read.criteria))
-      manual.push('Local review is incomplete.');
-    // Deployment settings apply only to the merge. An eligible branch correction
-    // still requires a complete local reading and a non-sensitive Sentinel review.
-    mayCorrect = !!managed && !manual.length && !saved.sensitive && !reread;
+    const reviewed =
+      read?.read && !read.found.length && !!read.tree && supported(task, read.criteria);
+    if (!reviewed) manual.push('Local review is incomplete.');
+    // Stale checks cannot be refreshed until a conflict is resolved. Keep the
+    // merge blocked, but let the original worker regenerate that evidence.
+    mayCorrect =
+      !!managed &&
+      !!reviewed &&
+      !reread &&
+      (repairForReview || (!manual.length && !saved.sensitive));
     const shared = checks?.ran && checks.steps.some((s) => !s.ok && s.alone) && apart(checks.steps);
+    const steps = checks?.ran ? checks.steps : [];
+    const failed = steps.filter((s) => !s.ok);
+    const base = baseline(saved, failed, tasks, task);
+    sharedWait = !!(
+      policy.mode === 'autonomous' &&
+      managed &&
+      available &&
+      !pending &&
+      !task.repairs &&
+      (!saved.ownerMerge || repairForReview) &&
+      !problem &&
+      (!review?.findings.length || repairForReview) &&
+      (!review?.owner || repairForReview) &&
+      ((pr.merge === 'clean' && pr.ci === 'passed') ||
+        (repairForReview && (pr.merge === 'conflicts' || pr.ci === 'failed'))) &&
+      pr.method &&
+      (pr.approval === 'approved' || pr.approval === 'none') &&
+      !browser &&
+      !checks?.marks &&
+      checks?.ran &&
+      !checks.left.length &&
+      !checks.workflow &&
+      base?.broken &&
+      failed.every((step) => step.alone && !step.empty) &&
+      base.affected.every((step) =>
+        tasks.some(
+          (t) =>
+            (!t.closed || (t.closed.as === 'done' && t.repairs?.base?.passed)) &&
+            !t.approval &&
+            !t.outside &&
+            t.auto &&
+            t.repairs?.script === step.name &&
+            !t.repairs.replacedBy &&
+            t.repairs.base?.commit === pr.base,
+        ),
+      ) &&
+      !made.held?.some((h) => !regressionHold(h) && (h.stops !== 'release' || h.said !== shared))
+    );
+    const baselineReady =
+      !base ||
+      (!base.broken &&
+        failed.every((s) => s.alone) &&
+        (base.repaired || failedOnMerge || (saved.baseChanged && !saved.failure?.shared)));
+    repairable = !!(
+      available &&
+      !waitingForBase &&
+      (!pending ||
+        (managed && !local?.held?.some((h) => h.stops === 'push') && !local?.checks?.marks)) &&
+      (managed || !blockers.length) &&
+      task.auto &&
+      !task.approval &&
+      !task.outside &&
+      !made.cleared &&
+      !browser &&
+      repairableHolds(task) &&
+      baselineReady &&
+      !checks?.marks &&
+      !(
+        checks?.ran &&
+        ((checks.workflow && checks.workflow.status !== 'passed') ||
+          checks.steps.some((s) => s.empty))
+      )
+    );
     owner =
       !!manual.length ||
       !managed ||
@@ -318,23 +583,48 @@ export function entry(
     }
   }
   const correction =
-    review && (review.findings.length || pr.ci === 'failed' || pr.merge === 'conflicts');
+    review &&
+    (review.findings.length || pr.ci === 'failed' || pr.merge === 'conflicts' || needsEdits);
   const full = autonomyOf(folder)?.mode === 'full';
-  const exhausted = attempts >= 2 && !full;
-  const editable = !!(
-    task?.auto &&
-    !task.outside &&
-    made?.ok &&
-    !made.cleared &&
-    !blockers.length &&
-    !exhausted &&
-    pr.approval !== 'changes'
+  const temporary = !!(
+    saved.interruptions &&
+    repairForReview &&
+    (pr.approval === 'none' || pr.approval === 'approved') &&
+    !task?.notes?.findLast((n) => n.by === 'helm')?.asks
   );
-  const canUpdate = update && editable && !review.findings.length && pr.approval !== 'unknown';
-  const canFix = !!(correction && editable && !update);
+  const additional = !!(
+    !full &&
+    repairForReview &&
+    attempts === 2 &&
+    saved.stopped &&
+    made?.unrevised?.stop === 'failed' &&
+    made.unrevised.detail === incompleteCorrection
+  );
+  const resume =
+    !full &&
+    repairForReview &&
+    restored &&
+    saved.resumedBase !== pr.base &&
+    attempts >= 2 &&
+    attempts <= 3;
+  const exhausted = attempts >= 2 && !full && !additional && !resume;
+  const editable = !!(
+    repairable &&
+    !problem &&
+    !review?.decision &&
+    !exhausted &&
+    pr.approval !== 'changes' &&
+    pr.approval !== 'unknown'
+  );
+  const canUpdate = update && editable && !blockers.length;
+  const canFix = !!(correction && editable && !update && !reread);
   if (update) blockers.push('Update the branch with the repaired base before merging.');
-  if ((correction || update) && exhausted)
-    blockers.push('Two corrections attempted. Review the remaining findings.');
+  if ((correction || update) && exhausted && !waitingForBase)
+    blockers.push(
+      attempts > 2
+        ? 'The alternate repair also stopped. Review the remaining findings.'
+        : 'Two corrections attempted. Review the remaining findings.',
+    );
   else if (review?.findings.length) blockers.push('Resolve the review findings before merging.');
   if (pr.ci !== 'passed')
     blockers.push(
@@ -361,17 +651,66 @@ export function entry(
     );
   if (!pr.method) blockers.push('No supported merge method is enabled.');
   const automaticFix = mayCorrect && (canFix || canUpdate);
+  const changeStrategy =
+    !resume && additional && automaticFix && Date.parse(saved.stopped!) + 30 * 60_000 > Date.now();
+  const delayed = changeStrategy || (temporary && waiting(saved, true));
+  if (delayed)
+    blockers.push(
+      changeStrategy
+        ? 'Sentinel will retry the incomplete correction with a fresh approach.'
+        : 'Sentinel will retry this interruption automatically.',
+    );
+  const separate =
+    !task &&
+    !!saved.verifiedRepair &&
+    policy.mode === 'autonomous' &&
+    policy.repairForReview &&
+    !held &&
+    !pr.draft &&
+    pr.main &&
+    !pr.fork &&
+    pr.branch !== pr.target &&
+    (pr.approval === 'approved' || pr.approval === 'none') &&
+    !review?.decision &&
+    review?.findings.length;
   // Use one decision for the queue, the scheduler and the next pass. A recheck button
   // can still be available when the automatic attempt has already been spent.
   function next(): Entry['next'] {
     if (held || pr.draft || policy.mode === 'off') return 'wait';
+    if (review?.decision) return 'owner';
+    if (cause)
+      return owner || manual.length || review?.findings.length || pr.approval === 'changes'
+        ? 'owner'
+        : 'wait';
+    if (delayed) return 'wait';
     if (!review || reread || saved.focused === 'passed') {
-      if (!problem || (full && made && !waiting(saved, full))) return 'review';
+      if (!problem || temporary || (full && made && !waiting(saved, full))) return 'review';
       return full && made ? 'wait' : 'owner';
     }
+    if (separate && !attempts && !saved.proposal) return 'prepare';
+    if (
+      separate &&
+      saved.proposal &&
+      !saved.proposal.manual &&
+      policy.requirePull &&
+      policy.finishRepairs &&
+      pr.ci === 'passed' &&
+      pr.merge === 'clean'
+    )
+      return 'publish';
     if (policy.mode === 'autonomous' && task) {
+      if (
+        waitingForBase &&
+        managed &&
+        mayCorrect &&
+        (!exhausted || (repairForReview && attempts <= 3 && saved.resumedBase !== pr.base)) &&
+        pr.approval !== 'changes' &&
+        pr.approval !== 'unknown'
+      )
+        return 'wait';
       if (automaticFix) return waiting(saved, full) ? 'wait' : canUpdate ? 'update' : 'fix';
-      if (retry && due(saved, retry, full)) return 'recheck';
+      if (retry && due(saved, retry, full || temporary)) return 'recheck';
+      if (sharedWait && !exhausted) return 'wait';
       if (!manual.length && !blockers.length) return 'merge';
       if (retry && (full || retry.broken) && !owner) return 'wait';
     }
@@ -394,9 +733,21 @@ export function entry(
       return 'owner';
     return 'wait';
   }
+  const action = next();
   return {
     ...pr,
-    next: next(),
+    next: action,
+    ...(separate && saved.proposal && { proposal: saved.proposal }),
+    ...(!held &&
+      !pr.draft &&
+      (delayed || (temporary && action === 'review')) && { retrying: true as const }),
+    ...(action === 'wait' &&
+      !held &&
+      !pr.draft &&
+      ((sharedWait && !exhausted) ||
+        (managed && waitingForBase && mayCorrect && policy.mode === 'autonomous')) && {
+        shared: true as const,
+      }),
     held,
     review,
     problem,
@@ -407,7 +758,9 @@ export function entry(
     ...(affected && { rechecked: !!rechecked }),
     ...(retry && { canRecheck: true }),
     ...(managed && { managed }),
+    ...(managed && saved.recovered && { recovered: true as const }),
     ...(automaticFix && { automaticFix: true }),
+    ...(resume && automaticFix && { resuming: true as const }),
     ...(needsChecks && retry && { needsChecks: true }),
     ...(retry?.focused
       ? { focused: saved.focused === 'attempted' ? ('failed' as const) : ('ready' as const) }

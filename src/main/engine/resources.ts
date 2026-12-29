@@ -322,6 +322,50 @@ function destination(work: string, dir: string, create: boolean) {
   return parent;
 }
 
+/** A pinned binary is useful to a reviewer only with its entire approved bundle
+ * and notice. The caller still has to match each blob to the reviewed tree. */
+export function approvedBlobs(folder: string, work: string, files: string[], binaries: string[]) {
+  const { assets } = approved(folder);
+  const blobs = new Map<string, string>();
+  if (!fs.lstatSync(path.dirname(work)).isDirectory() || !fs.lstatSync(work).isDirectory()) return;
+  for (const file of binaries) {
+    if (blobs.has(file)) continue;
+    const bundle = [...assets.values()].find((b) =>
+      b.files.some((f) => f.file === path.basename(file)),
+    );
+    if (!bundle) return;
+    for (const asset of [...bundle.files, bundle.notice]) {
+      const paths = files.filter((name) => path.basename(name) === asset.file);
+      const name = paths[0];
+      if (!name || paths.length !== 1) return;
+      const parent = destination(work, path.dirname(name), false);
+      const source = path.join(parent, asset.file);
+      const stat = fs.lstatSync(source);
+      if (
+        !stat.isFile() ||
+        stat.nlink !== 1 ||
+        stat.size > (asset === bundle.notice ? 128_000 : 4_000_000)
+      )
+        return;
+      const bytes = fs.readFileSync(source);
+      if (
+        crypto.createHash('sha256').update(bytes).digest('hex') !== asset.sha256 ||
+        !format(asset.file, bytes, bundle.license)
+      )
+        return;
+      blobs.set(
+        name,
+        crypto
+          .createHash('sha1')
+          .update('blob ' + bytes.length + '\0')
+          .update(bytes)
+          .digest('hex'),
+      );
+    }
+  }
+  return blobs;
+}
+
 export async function provide(
   folder: string,
   work: string,

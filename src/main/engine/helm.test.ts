@@ -7,6 +7,7 @@ import type { Beacon } from '../../shared/beacon';
 import type { Board, Forged, Ran, Task, Trial } from '../../shared/board';
 import type { Forging, Unstarted } from '../../shared/forge';
 import type { Strain } from '../../shared/helm';
+import { affectedByCheck } from '../../shared/repairs';
 import type { Draft, Signal, Sought } from '../../shared/signal';
 import { followSearch } from './searchFocus';
 import { shift } from './searchConsole';
@@ -507,6 +508,138 @@ describe('discovery for repositories on autopilot', () => {
         }),
       }),
     );
+  it('revisits a repair seen only in merge previews and returns to Sentinel as soon as it passes', async () => {
+    const root = projects();
+    enable(root, { radar: false, beacon: false, starts: [start] });
+    put(root, 'services', { github: true });
+    put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
+    putBoard(root, [...queued(2), stuck]);
+    const pulls = [1, 2].map((number) => ({
+      context: 'a'.repeat(64),
+      held: false,
+      attempts: 0,
+      failure: { script: 'build', shared: true },
+      pr: {
+        number,
+        head: commit,
+        base: 'b'.repeat(40),
+        branch: 'gritship/task-' + number,
+        target: 'main',
+        main: true,
+        title: 'A change',
+        author: 'dev',
+        files: 1,
+        additions: 1,
+        deletions: 0,
+        draft: false,
+        fork: false,
+        approval: 'none',
+        ci: 'passed',
+        merge: 'clean',
+        method: 'merge',
+      },
+    }));
+    const snapshot = () =>
+      put(root, 'sentinel', {
+        repo: 'https://github.com/owner/thing',
+        at: ago(0),
+        error: null,
+        history: [],
+        pulls,
+      });
+    const sentinel = vi.fn(async () => {});
+    const checkBase = vi.fn(async () => ({ ...base(true), commit: 'b'.repeat(40) }));
+    const forge = smith(root);
+    const io = { root, now, models: both, checkBase, sentinel, forge: forge.start };
+    pulls[0]!.held = true;
+    pulls[1]!.pr.head = 'e'.repeat(40);
+    snapshot();
+    await round('thing', io, false);
+    expect(checkBase).not.toHaveBeenCalled();
+    pulls[0]!.held = false;
+    pulls[1]!.pr.head = commit;
+    snapshot();
+    sentinel.mockClear();
+    await round('thing', io, false);
+    expect(checkBase).toHaveBeenCalledOnce();
+    expect(sentinel).toHaveBeenCalledTimes(2);
+    expect(boardOf('thing', root).tasks[2]?.repairs?.base?.passed).toBe(true);
+    expect(forge.got).toEqual([]);
+    await round('thing', io, false);
+    expect(checkBase).toHaveBeenCalledOnce();
+    expect(sentinel).toHaveBeenCalledTimes(3);
+  });
+
+  it('leaves an unpushed PR repair with Sentinel even when full-mode retries are due', () => {
+    const published = queued(1)[0]!.forged;
+    if (!published?.ok) throw new Error();
+    const local = ready(1, {
+      forged: change({
+        checks: {
+          ran: true,
+          at: ago(1),
+          left: [],
+          steps: [{ name: 'test', ok: false, secs: 1, out: null }],
+        },
+        repair: {
+          repo: 'https://github.com/owner/thing',
+          added: ago(5),
+          published,
+          base: commit,
+          tree: commit,
+        },
+      }),
+    });
+    const starts = [{ task: 1, at: ago(3), ended: true as const }];
+    expect(pick([local], starts, 'code', [], noon, true)).toBeNull();
+  });
+
+  it('releases a saved pause when only outside PRs, owner holds and a few worker PRs remain', () => {
+    const root = projects();
+    enable(root, { content: true, draining: true });
+    put(root, 'services', { github: true });
+    put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
+    const pulls = Array.from({ length: 24 }, (_, i) => ({
+      context: 'a'.repeat(64),
+      held: i < 3,
+      attempts: 0,
+      pr: {
+        number: i + 1,
+        head: commit,
+        base: 'b'.repeat(40),
+        branch: 'gritship/task-' + (i + 1),
+        target: 'main',
+        main: true,
+        title: 'A change',
+        author: 'dev',
+        files: 1,
+        additions: 1,
+        deletions: 0,
+        draft: false,
+        fork: false,
+        approval: 'none',
+        ci: 'passed',
+        merge: 'clean',
+        method: 'merge',
+      },
+    }));
+    put(root, 'sentinel', {
+      repo: 'https://github.com/owner/thing',
+      at: ago(0),
+      error: null,
+      history: [],
+      pulls,
+    });
+    putBoard(root, [...queued(7), ready(25), ready(26, { kind: 'content' })]);
+    const report = known('thing', root, noon);
+    expect(report.discovery?.pullsPaused).toBeUndefined();
+    expect(report.discovery?.pullsUntil).toBeUndefined();
+    expect(report.forge.next).toBe(25);
+    expect(report.content?.next).toBe(26);
+    putBoard(root, [...queued(14), ready(25)]);
+    expect(known('thing', root, noon).discovery?.pullsPaused).toBe(11);
+  });
+
   it('paces routine assignments in both lanes while task PRs pile up, even in full mode', () => {
     const root = projects();
     enable(root, { content: true });
@@ -666,6 +799,197 @@ describe('discovery for repositories on autopilot', () => {
     expect(checkBase).toHaveBeenCalledOnce();
     expect(forge.got).toEqual([]);
     expect(boardOf('thing', root).tasks[2]?.closed?.as).toBe('done');
+
+    // The same external fix can arrive before Forge gets its first turn.
+    enable(root, { radar: false, beacon: false });
+    putBoard(root, [broken(1), broken(2), { ...last, forged: undefined, notes: undefined }]);
+    await round('thing', io, false);
+    expect(checkBase).toHaveBeenCalledTimes(2);
+    expect(forge.got).toEqual([]);
+    expect(boardOf('thing', root).tasks[2]?.closed?.as).toBe('done');
+
+    // A scheduled GitHub pass should notice the same fix before reserving
+    // Forge for a new repair that already has evidence of a changed base.
+    put(root, 'services', { github: true });
+    put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
+    putBoard(root, [broken(1), broken(2), { ...last, forged: undefined, notes: undefined }]);
+    let checked;
+    const sentinel: Io['sentinel'] = async (_, _allowed, _correcting, schedule) => {
+      checked = await schedule.baseline(commit);
+    };
+    await round('thing', { ...io, sentinel }, false);
+    expect(forge.got).toEqual([]);
+    expect(checked).toBe(true);
+    expect(checkBase).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    'same',
+    'different base',
+    'passed',
+    'other error',
+    'ambiguous',
+    'generic',
+    'different package',
+    'ended',
+    'closed',
+    'missing commit',
+  ])('chooses one repair for a shared workspace failure (%s)', (kind) => {
+    const reason = '@app/web:build: Failed to fetch Example from Google Fonts.';
+    const out =
+      (kind === 'generic' ? 'Command failed with exit code 1' : reason) +
+      '\nFailed:    @app/web#build';
+    const evidence = {
+      at: ago(1),
+      commit: kind === 'missing commit' ? null : commit,
+      passed: false,
+    };
+    const indirect = ready(3, { priority: 'p1', repairs: { script: 'test', out, base: evidence } });
+    const direct = ready(4, {
+      priority: 'p1',
+      ...(kind === 'ended' && {
+        forged: change({
+          pushed: sent,
+          opened: { ok: true, at: ago(1), number: 16, end: { as: 'merged', at: ago(1) } },
+        }),
+      }),
+      repairs: {
+        script: 'build',
+        out:
+          kind === 'other error'
+            ? out.replace('Example', 'Different')
+            : kind === 'ambiguous'
+              ? out + '\nFailed: @app/api#test'
+              : kind === 'different package'
+                ? out.replaceAll('web', 'cli')
+                : out,
+        base: {
+          ...evidence,
+          commit: kind === 'different base' ? 'b'.repeat(40) : evidence.commit,
+          passed: kind === 'passed',
+        },
+      },
+      ...(kind === 'closed' && { closed: { at: ago(1), as: 'done' as const } }),
+    });
+    const tasks = [
+      broken(1),
+      broken(2),
+      indirect,
+      direct,
+      ready(5, { forged: change({ pushed: sent }) }),
+    ];
+    const affected = affectedByCheck(
+      tasks,
+      new Map([
+        [1, ['test']],
+        [5, ['test']],
+      ]),
+    );
+    expect(affected.get('build')?.map((t) => t.id)).toEqual(kind === 'same' ? [1, 2, 5] : [1, 2]);
+    expect(pick([indirect, direct])?.id).toBe(kind === 'same' ? 4 : 3);
+    expect(
+      pick([indirect, direct], [{ task: 4, at: ago(1), ended: true }], 'code', [], now(), true)?.id,
+    ).toBe(kind === 'same' ? undefined : 3);
+  });
+
+  it('assigns a fresh shared repair before a routine Sentinel correction can take Forge’s turn', async () => {
+    const root = projects();
+    enable(root, { radar: false, beacon: false });
+    put(root, 'services', { github: true });
+    put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
+    putBoard(root, [
+      broken(1),
+      broken(2),
+      ready(3, { priority: 'p1', repairs: { script: 'build', out: 'offline' } }),
+    ]);
+    const forge = smith(root);
+    const order: string[] = [];
+    const sentinel: Io['sentinel'] = async (_, _allowed, correcting) => {
+      order.push('patrol');
+      correcting('forge');
+    };
+    await round(
+      'thing',
+      {
+        root,
+        sentinel,
+        now,
+        models: both,
+        forge: async (name, id) => {
+          order.push('repair ' + id);
+          return forge.start(name, id);
+        },
+      },
+      false,
+    );
+    expect(order).toEqual(['repair 3', 'patrol']);
+    expect(forge.got).toEqual([3]);
+  });
+
+  it('checks both scripts independently after a shared workspace failure, starting with the direct repair', async () => {
+    const root = projects();
+    const out =
+      '@app/web:build: Failed to fetch Example from Google Fonts.\nFailed: @app/web#build';
+    const proof = { at: ago(25), commit, passed: false };
+    const step = { name: 'test', ok: false, alone: true as const, secs: 1, out };
+    const failing = (id: number) =>
+      ready(id, {
+        forged: change({
+          checks: { ran: true, at: ago(1), left: [], steps: [step, { ...step, name: 'build' }] },
+          pushed: sent,
+        }),
+      });
+    putBoard(root, [
+      failing(1),
+      failing(2),
+      { ...stuck, repairs: { script: 'test', out, base: proof } },
+      { ...stuck, id: 4, repairs: { script: 'build', out, base: proof } },
+    ]);
+    const checkBase = vi.fn<Io['checkBase']>(async (_, name) => ({
+      commit: 'b'.repeat(40),
+      step: {
+        name,
+        ok: name === 'build',
+        secs: 1,
+        out: name === 'build' ? null : 'different failure',
+      },
+    }));
+    const io = { root, now, models: both, checkBase, forge: smith(root).start };
+    enable(root, { radar: false, beacon: false });
+    await round('thing', io, false);
+    expect(checkBase.mock.calls.map((c) => c[1])).toEqual(['build']);
+    expect(boardOf('thing', root).tasks[2]?.closed).toBeUndefined();
+    enable(root, { radar: false, beacon: false });
+    await round('thing', io, false);
+    expect(checkBase.mock.calls.map((c) => c[1])).toEqual(['build', 'test']);
+    expect(boardOf('thing', root).tasks[2]?.repairs?.out).toBe('different failure');
+  });
+
+  it('checks the repair with the largest queue first and stops after one sandbox', async () => {
+    const root = projects();
+    enable(root, { radar: false, beacon: false });
+    const test = (id: number) =>
+      ready(id, {
+        forged: change({
+          checks: {
+            ran: true,
+            at: ago(1),
+            left: [],
+            steps: [{ name: 'test', ok: false, alone: true, secs: 1, out: null }],
+          },
+          pushed: sent,
+        }),
+      });
+    putBoard(root, [
+      broken(1),
+      stuck,
+      test(4),
+      test(5),
+      { ...stuck, id: 6, repairs: { script: 'test', out: null } },
+    ]);
+    const checkBase = vi.fn<Io['checkBase']>().mockResolvedValue(null);
+    await round('thing', { root, now, models: both, checkBase, forge: smith(root).start }, false);
+    expect(checkBase.mock.calls.map((c) => c[1])).toEqual(['test']);
   });
 
   it('keeps independent work moving when a repair is blocked or waiting on a PR', () => {

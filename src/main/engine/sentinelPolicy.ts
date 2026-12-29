@@ -13,13 +13,23 @@ export const chosen = (folder: string) => fs.existsSync(file(folder));
 
 function parse(value: unknown): Policy | null {
   if (!isRecord(value)) return null;
-  const { mode, requirePull } = value;
+  const { mode, requirePull, repairForReview, finishRepairs } = value;
   if (
     typeof requirePull !== 'boolean' ||
+    (repairForReview !== undefined && typeof repairForReview !== 'boolean') ||
+    (finishRepairs !== undefined && typeof finishRepairs !== 'boolean') ||
     (mode !== 'off' && mode !== 'review' && mode !== 'assisted' && mode !== 'autonomous')
   )
     return null;
-  return { mode, requirePull };
+  return {
+    mode,
+    requirePull,
+    ...(mode === 'autonomous' && repairForReview && { repairForReview: true }),
+    ...(mode === 'autonomous' &&
+      requirePull &&
+      repairForReview &&
+      finishRepairs && { finishRepairs: true }),
+  };
 }
 
 /** An explicit release grant covers PR fallback when the default branch rejects direct pushes. */

@@ -5,7 +5,8 @@ import type { AiState } from '../../shared/ai';
 import type { Task, Worker } from '../../shared/board';
 import type { End, Helm } from '../../shared/helm';
 import { prerequisite } from '../../shared/initiative';
-import { affectedByCheck, repairedAt } from '../../shared/repairs';
+import { few, repairedAt } from '../../shared/repairs';
+import { repairDependencies } from '../../shared/sentinel';
 import type { Project } from '../../shared/project';
 import type { Line } from './beaconing';
 import { dayOf, failing, filed, PUSHED, runsOf, type Push, type Standing } from './counting';
@@ -296,7 +297,9 @@ export function outlook(
       place: { on: 'pulls' },
       text: `Sentinel · PR #${latest.number} · ${scheduled(latest.at)} · ${latest.what}`,
     });
-  for (const [script, affected] of affectedByCheck(tasks)) {
+  const dependencies = repairDependencies(tasks, helm.sentinel?.work);
+  for (const [script, affected] of dependencies.affected) {
+    if (dependencies.causes.has(script)) continue;
     const repair = tasks.findLast((task) => task.repairs?.script === script);
     const base = repair?.repairs?.base;
     const fixed = base?.passed ? base.at : repair && repairedAt(repair);
@@ -326,7 +329,12 @@ export function outlook(
     }
     if (affected.length < 2) continue;
     const made = repair?.forged;
-    let text = `The ${script} check fails on the base branch for ${affected.length} tasks.`;
+    const scripts = [script];
+    for (const [other, direct] of dependencies.causes) if (direct === repair) scripts.push(other);
+    let text =
+      scripts.length > 1
+        ? `The ${few(scripts)} checks share one failure on the base branch for ${affected.length} tasks.`
+        : `The ${script} check fails on the base branch for ${affected.length} tasks.`;
     if (repair) {
       const status = repair.closed
         ? 'is closed'

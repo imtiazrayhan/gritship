@@ -46,6 +46,27 @@ const note = (by?: Note['by'], asks?: true): Note =>
 
 // The same cases as those of `standing` in src/renderer/src/counting.ts.
 describe('waits', () => {
+  it('keeps a scheduled PR out of the menu count and keeps explicit decisions visible', () => {
+    const head = 'a'.repeat(40);
+    const work = [{ id: 7, added: at, at, number: 12, head, action: 'recheck' as const }];
+    const pending = task({
+      forged: made({
+        opened: { ok: true, at, number: 12 },
+        pushed: { ok: true, at, commit: head, base: 'main' },
+      }),
+    });
+    expect(
+      waits(pending, { sentinel: { mode: 'autonomous', requirePull: true, github: true, work } }),
+    ).toBe(false);
+    expect(
+      waits(
+        { ...pending, notes: [note('helm', true)] },
+        { sentinel: { mode: 'autonomous', requirePull: true, github: true, work } },
+      ),
+    ).toBe(true);
+    expect(waits(task({ approval: true }))).toBe(true);
+    expect(waits(pending, { retries: [7] })).toBe(false);
+  });
   it('does not count a change that was released and works', () => {
     expect(waits(task({ forged: made({ released: out() }) }))).toBe(false);
     // The watch goes on.

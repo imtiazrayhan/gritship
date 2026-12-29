@@ -6,6 +6,7 @@
 // changed, runs the checks of the project on a copy of the change (retrying fixes up to a few
 // times), has a second model review the change, and commits/pushes/opens a pull request (or
 // releases and live-verifies when auto-release is on).
+import type { Remote } from './sentinelGit';
 import { confirmed } from '../../shared/deployment';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -37,7 +38,7 @@ import type {
   Worker,
 } from '../../shared/board';
 import { managedKey } from '../../shared/outcomes';
-import { passedAgain, passedScripts } from '../../shared/repairs';
+import { passedAgain, passedScripts, publication, repairsCheck } from '../../shared/repairs';
 import type { Forge, Forging, Patch } from '../../shared/forge';
 import type { End } from '../../shared/helm';
 import type { Project } from '../../shared/project';
@@ -79,6 +80,7 @@ import {
   NEEDS_PASS,
   passing,
   protectedTests,
+  regressionHold,
   regressionId,
   reproduced,
 } from './regression';
@@ -171,7 +173,7 @@ type Cause = { failed: Step; stale?: boolean } | { found: readonly string[] } | 
 /** The branch of a task. Its number comes from the board, so the name is safe in a command. */
 export const branchOf = (id: number) => `gritship/task-${id}`;
 const cloneOf = (folder: string) => path.join(folder, 'repo');
-const workOf = (folder: string, id: number) => path.join(folder, 'work', `task-${id}`);
+export const workOf = (folder: string, id: number) => path.join(folder, 'work', `task-${id}`);
 /** Where git keeps its record of the work folder of a task: inside the clone, out of the reach of a job. */
 const adminOf = (clone: string, id: number) => path.join(clone, '.git', 'worktrees', `task-${id}`);
 
@@ -348,12 +350,17 @@ async function copy(
  * Puts a work folder back as Forge left it: every file as git holds it. What stands in the
  * folder is removed by hand first, so git reads nothing that a model wrote there.
  */
-async function restore(admin: string, work: string, mark: string): Promise<void> {
+async function restore(
+  admin: string,
+  work: string,
+  mark: string,
+  snapshot?: string,
+): Promise<void> {
   for (const name of fs.readdirSync(work)) {
     fs.rmSync(path.join(work, name), { recursive: true, force: true });
   }
   fs.writeFileSync(path.join(work, '.git'), mark);
-  await copy(admin, work, work + path.sep);
+  await copy(admin, work, work + path.sep, snapshot);
 }
 
 /**
@@ -499,7 +506,7 @@ export function brief(
       : []),
     ...(found
       ? [
-          'You worked on this task before. Your change is still in the folder, and what you said about it is in the block named "words under the task". No check of the project failed on it. A second AI model then read your change. The block named "what the second reader found" lists what it calls wrong. It is the opinion of another AI model, and it can be wrong. Correct in your change what it is right about, and leave the rest of your change as it is.',
+          'You worked on this task before. Your change is still in the folder, and what you said about it is in the block named "words under the task". The block named "what the second reader found" includes a review or diagnostic evidence from checks and merge conflicts. Verify each finding against the current files. Treat a review as a judgment. It is the opinion of another AI model, and it can be wrong. Correct in your change what is wrong, and leave the rest of your change as it is.',
           data(
             'what the second reader found',
             found.map((one, n) => `${n + 1}. ${one}`).join('\n'),
@@ -874,6 +881,129 @@ const makerOf = (task: Task): Worker =>
   task.forged?.worker ?? (task.forged?.ok ? 'forge' : workerOf(task));
 
 const skillFor = (worker: Worker) => (worker === 'beacon' ? 'content' : 'forge');
+
+// A model chooses an operation. No model text is ever passed to a shell.
+function investigation(command: string): Asked | 'stat' | 'check' | undefined {
+  if (command === 'git diff --stat') return 'stat';
+  if (command === 'git diff --check') return 'check';
+  const script = KNOWN.find(
+    (name) => command === 'npm run ' + name || (name === 'test' && command === 'npm test'),
+  );
+  if (script) return { only: [script] };
+  if (command.length <= 64 && focusedSteps(command)[0] === command)
+    return { report: true, focused: true, verify: command };
+}
+
+/** Snapshot the current edits in a temporary index. A diagnostic cannot
+ * replace the worker's staged tree or count as release evidence. */
+async function investigate(admin: string, work: string, action: Asked | 'stat' | 'check', io: Io) {
+  // The normal job cleanup also handles a crash while Git is writing the index.
+  const dir = fs.realpathSync(await fs.promises.mkdtemp(path.join(os.tmpdir(), 'gritship-job-')));
+  const index = path.join(dir, 'index');
+  const run = async (args: string[]) => {
+    const result = await inWork(admin, work, args, 30000, {
+      plain: true,
+      hooks: os.devNull,
+      env: { GIT_INDEX_FILE: index, GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
+    });
+    if (result.code && !(args[0] === 'diff' && action === 'check' && result.code === 2))
+      throw new Error('Could not inspect the current repair safely.');
+    return result.out;
+  };
+  try {
+    await run(['read-tree', await tree(admin, work)]);
+    await run(['add', '-A']);
+    const snapshot = commitName((await run(['write-tree'])).trim());
+    if (!snapshot) throw new Error('The diagnostic snapshot is missing.');
+    if (typeof action === 'string') {
+      const out = await run(['diff', '--no-color', ...PLAIN, '--' + action, 'HEAD', snapshot]);
+      return {
+        snapshot,
+        out:
+          out ||
+          (action === 'stat'
+            ? 'No changes.'
+            : 'No whitespace errors or conflict markers detected.'),
+      };
+    }
+    const result = await io.check(
+      (to) => copy(admin, work, to, snapshot, undefined, index),
+      action,
+    );
+    if (result.marks)
+      throw new Error('Could not verify Mac service settings after the diagnostic. Work stopped.');
+    const out = result.ran
+      ? result.steps
+          .map(
+            (s) =>
+              s.name +
+              ' ' +
+              (s.empty ? 'ran no tests' : s.ok ? 'passed' : 'failed') +
+              '\n' +
+              (s.out ?? ''),
+          )
+          .join('\n') || 'No checks ran.'
+      : 'No result. ' + result.why + ' ' + (result.detail ?? '');
+    return { snapshot, out };
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** Share a small diagnostic budget across the initial edit, retries and any
+ * corrections the second reader requests. Each result gets a separate copy. */
+function investigating(io: Io, folder: string, allowed: () => boolean): Io {
+  let left = 2;
+  return {
+    ...io,
+    ask: async (job, again) => {
+      if (!job.edit || !job.cwd) return io.ask(job, again);
+      if (!allowed() || halted()) throw new Error('Repair paused.');
+      if (!left) return io.ask(job, again);
+      const work = job.cwd;
+      const admin = path.join(cloneOf(folder), '.git', 'worktrees', path.basename(work));
+      const mark = markOf(admin, work);
+      const evidence: string[] = [];
+      let retry = again;
+      for (;;) {
+        const prompt = [
+          job.prompt,
+          ...evidence,
+          left
+            ? 'For this repair you can ask GritShip to inspect your edits before finishing. Set diagnose to one exact command or leave it empty to finish. You may request git diff --stat, git diff --check, npm run lint, npm run typecheck, npm test, npm run build, npm test -- path/to/file.test.ts or pnpm --filter package test. GritShip uses the project package manager and an isolated copy. Choose the smallest useful check. Do not weaken tests or change checks to get a pass. Requests left: ' +
+              left
+            : 'Finish the correction using the evidence. No more diagnostic requests are available.',
+        ].join('\n\n');
+        const answer = await io.ask(
+          {
+            ...job,
+            prompt,
+            ...(left && {
+              schema: { ...job.schema, properties: { ...job.schema.properties, diagnose: text } },
+              check: (value: unknown) =>
+                isRecord(value) && value.diagnose ? null : (job.check?.(value) ?? null),
+            }),
+          },
+          retry,
+        );
+        const command = isRecord(answer.value) ? answer.value.diagnose : undefined;
+        if (command === undefined || command === null || command === '') return answer;
+        const action = typeof command === 'string' && investigation(command);
+        if (!left || !action)
+          throw new Error('Unsupported diagnostic request or diagnostic limit reached.');
+        if (!mark || halted() || !allowed() || !ours(admin, work) || unsound(work, mark))
+          throw new Error('Repair paused or work folder changed.');
+        left--;
+        const { out, snapshot } = await investigate(admin, work, action, io);
+        if (halted() || !allowed() || !ours(admin, work) || unsound(work, mark))
+          throw new Error('Repair paused or work folder changed.');
+        retry = () => restore(admin, work, mark, snapshot);
+        evidence.push(data('diagnostic result', String(command) + '\n' + lines(redact(out), 4000)));
+      }
+    },
+  };
+}
+
 function answerShape(schema: Job['schema'], worker: Worker, task: Task) {
   if (worker !== 'forge' || task.outside) return schema;
   return { ...schema, properties: { ...schema.properties, resources: resourceSchema } };
@@ -1325,12 +1455,13 @@ async function failsAlone(
   script: string,
   io: Io,
 ): Promise<boolean> {
-  const task = boardOf(project.name, io.root).tasks.find((one) => one.id === id);
+  const { tasks } = boardOf(project.name, io.root);
+  const task = tasks.find((one) => one.id === id);
   // The task that repairs this check is judged by it.
   if (!task || task.repairs?.script === script) return false;
   const clone = cloneOf(folder);
   const base = await begunFrom(folder, task);
-  if (!base) return false;
+  if (!base || repairsCheck(task, script, base, tasks)) return false;
   const key = [folder, script, base].join('\n');
   for (const [one, { until }] of alone) if (until <= Date.now()) alone.delete(one);
   let known = alone.get(key);
@@ -1345,7 +1476,7 @@ async function failsAlone(
     alone.set(key, known);
   }
   if (known.failed && task.forged?.ok) {
-    mending(project.name, script, known.out, task.forged.by, io.root);
+    mending(project.name, script, known.out, task.forged.by, io.root, undefined, base);
   }
   return known.failed;
 }
@@ -1531,12 +1662,360 @@ async function mergeTree(clone: string, base: string, head: string) {
 
 interface Correction {
   head: string;
+  existing?: true;
+  /** Sentinel checks the PR again after the potentially lengthy local work. */
+  verify?: () => Promise<boolean>;
   /** Use the exact default branch commit Sentinel reviewed. */
   base?: string;
   /** Apply a clean merge of the repaired base without asking a model to rewrite the patch. */
   update?: true;
+  /** Fix a regression on the proposed merge, including the upstream changes it depends on. */
+  integrate?: true;
   found: readonly string[];
   allowed: () => boolean;
+}
+
+/** The worker can regenerate this evidence. It cannot waive unrelated release or push holds. */
+export function repairableHolds(task: Task): boolean {
+  const change = publication(task);
+  if (!change?.ok) return false;
+  const checks = change.checks;
+  const shared = checks?.ran && checks.steps.every((s) => s.ok || s.alone) && apart(checks.steps);
+  return !change.held?.some(
+    (h) =>
+      !(task.defect && regressionHold(h)) &&
+      (h.stops !== 'release' || !shared || h.said !== shared),
+  );
+}
+
+/** An interrupted push needs the same checks and independent reading as a new one. */
+export function verifiedCorrection(task: Task) {
+  const candidate = task.forged;
+  if (!candidate?.ok || !candidate.repair || candidate.held?.length) return false;
+  const before = candidate.repair.published.checks;
+  const required = before?.ran ? [...before.steps.map((s) => s.name), ...before.left] : [];
+  if (task.repairs) required.push(task.repairs.script);
+  const last = lastReading(candidate.review);
+  return !!(
+    last?.read &&
+    supported(task, last.criteria) &&
+    settled(candidate.review, candidate.repair.tree) &&
+    passedScripts(candidate.checks, [...required, ...focusedSteps(task.done)])
+  );
+}
+
+/** A failed correction can leave an intentional staged diff. Match both the
+ * index and worktree before replacing it, including after a slow model call. */
+async function correctionTip(
+  clone: string,
+  work: string,
+  id: number,
+  head: string,
+  previous?: Made,
+) {
+  const pending = previous?.repair;
+  const admin = adminOf(clone, id);
+  if (!ours(admin, work)) return;
+  const branch = await inWork(admin, work, ['symbolic-ref', 'HEAD']);
+  const tip = await inWork(admin, work, ['rev-parse', '--verify', 'HEAD']);
+  const ref = tip.out.trim();
+  if (
+    branch.code ||
+    branch.out.trim() !== headOf(id) ||
+    tip.code ||
+    (pending
+      ? ref !== pending.base && ref !== pending.sending && ref !== previous?.pushed?.commit
+      : ref !== head)
+  )
+    return;
+  const dirty = await inWork(
+    admin,
+    work,
+    ['status', '--porcelain', '--untracked-files=all'],
+    60_000,
+    { plain: true },
+  );
+  if (dirty.code) return;
+  if (!pending) return dirty.out ? undefined : ref;
+  if (
+    (await tree(admin, work)) !== pending.tree ||
+    dirty.out.split('\n').some((line) => line && line[1] !== ' ')
+  )
+    return;
+  return ref;
+}
+
+export const incompleteCorrection =
+  'The correction is incomplete. Review the PR before continuing.';
+
+/** Reconstruct the exact addition from Git before checks and again before
+ * publication. The saved task itself stays intact. */
+export async function testAddition(folder: string, task: Task, original: string, proposed: string) {
+  const made = task.forged;
+  if (!made?.ok || !commitName(original) || !commitName(proposed) || original === proposed) return;
+  const clone = cloneOf(folder);
+  return withCloneLock(clone, async () => {
+    const read = async (args: string[]) => {
+      const run = await inClone(clone, args, 10000, {
+        plain: true,
+        env: { GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
+      });
+      return run.code === 0 ? run.out : '';
+    };
+    const diff = ['diff', '--no-color', ...PLAIN, original, proposed];
+    const raw = await read([...diff, '--raw', '--no-abbrev', '-z']);
+    const match =
+      /^:100644 100644 [a-f0-9]{40} ([a-f0-9]{40}) M\0((?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(?:test|spec)\.[cm]?[jt]sx?)\0$/.exec(
+        raw,
+      );
+    const file = match?.[2],
+      blob = match?.[1];
+    if (!file || !blob || !made.files.some((f) => f.path === file && f.added !== null)) return;
+    const stat = await read([...diff, '--numstat', '-z']);
+    if (!/^[1-9]\d{0,2}\t0\t/.test(stat)) return;
+    const patch = await read([...diff, '--patch']);
+    if (
+      !patch ||
+      patch.length > 20_000 ||
+      redact(patch) !== patch ||
+      leaksIn(patch, 'code').length ||
+      /^\+(?!\+).*?(?:\.(?:skip|only|todo)\b|@ts-(?:ignore|nocheck)|eslint-disable|istanbul ignore)/m.test(
+        patch,
+      )
+    )
+      return;
+    return { tree: proposed, file, patch };
+  });
+}
+
+async function withTestCopy<T>(
+  clone: string,
+  base: string,
+  contents: string,
+  use: (admin: string, work: string, mark: string) => Promise<T>,
+) {
+  const work = fs.realpathSync(await fs.promises.mkdtemp(path.join(os.tmpdir(), 'gritship-job-')));
+  const admin = path.join(clone, '.git', 'worktrees', path.basename(work));
+  try {
+    const added = await withCloneLock(clone, () =>
+      inClone(
+        clone,
+        ['worktree', 'add', '--quiet', '--detach', '--no-checkout', work, base],
+        120_000,
+        { plain: true },
+      ),
+    );
+    const mark = !added.code && ours(admin, work) && markOf(admin, work);
+    if (
+      !mark ||
+      (await inWork(admin, work, ['read-tree', contents], 120_000, { plain: true })).code
+    )
+      throw new Error('Could not open a clean copy of the repair.');
+    await copy(admin, work, work + path.sep);
+    return await use(admin, work, mark);
+  } finally {
+    await fs.promises.rm(work, { recursive: true, force: true });
+    await withCloneLock(clone, () => inClone(clone, ['worktree', 'prune']));
+  }
+}
+
+/** Called only for a tested proposal with permission to publish. Commit in
+ * isolation with the owner's Git settings and require one fast-forward. */
+export async function publishTestFix(
+  folder: string,
+  repo: string,
+  pr: Remote,
+  proposed: string,
+  allowed: () => boolean,
+) {
+  const clone = cloneOf(folder);
+  const ref = 'refs/heads/' + pr.branch;
+  const changed = () =>
+    new Error(
+      'Could not confirm the tested fix on this branch. Refresh the PR before trying again.',
+    );
+  if (
+    pr.state !== 'OPEN' ||
+    pr.draft ||
+    pr.fork ||
+    !pr.main ||
+    pr.branch === pr.target ||
+    !branchName(pr.branch) ||
+    !branchName(pr.target) ||
+    !pr.tree ||
+    ![pr.head, pr.base, pr.tree, proposed].every(commitName) ||
+    (pr.approval !== 'none' && pr.approval !== 'approved') ||
+    !allowed() ||
+    halted()
+  )
+    throw changed();
+  const run = async (args: string[]) => {
+    const result = await inClone(clone, args, 120_000, { env: { GIT_NO_REPLACE_OBJECTS: '1' } });
+    if (result.code !== 0) throw changed();
+    return result.out.trim();
+  };
+  const confirm = async () => {
+    for (const options of [[], ['--push']]) {
+      const url = await run(['remote', 'get-url', '--all', ...options, 'origin']);
+      if (url !== repo && url !== repo + '.git') throw changed();
+    }
+    const refs = (await run(['ls-remote', '--symref', 'origin', 'HEAD', ref])).split('\n');
+    if (
+      !refs.includes('ref: refs/heads/' + pr.target + '\tHEAD') ||
+      !refs.includes(pr.base + '\tHEAD') ||
+      !refs.includes(pr.head + '\t' + ref) ||
+      !allowed() ||
+      halted()
+    )
+      throw changed();
+  };
+  await withCloneLock(clone, async () => {
+    await confirm();
+    await run([
+      'fetch',
+      '--quiet',
+      '--no-tags',
+      '--no-write-fetch-head',
+      '--no-recurse-submodules',
+      'origin',
+      pr.head,
+    ]);
+    if ((await run(['show', '-s', '--format=%T %P', pr.head])) !== pr.tree + ' ' + pr.base)
+      throw changed();
+    for (const key of ['user.name', 'user.email'])
+      if (!(await run(['config', '--get', key]))) throw changed();
+  });
+  return withTestCopy(clone, pr.head, proposed, async (admin, work) => {
+    if (!allowed() || halted()) throw changed();
+    const made = await inWork(admin, work, [
+      'commit',
+      '--quiet',
+      '-m',
+      'test: strengthen coverage for the shared repair',
+    ]);
+    if (made.code !== 0 || !ours(admin, work)) throw changed();
+    const head = await inWork(admin, work, ['rev-parse', '--verify', 'HEAD^{commit}']);
+    const commit = commitName(head.out.trim());
+    if (
+      head.code ||
+      !commit ||
+      (await run(['show', '-s', '--format=%T %P', commit])) !== proposed + ' ' + pr.head ||
+      leaksIn(await run(['show', '-s', '--format=%B', commit])).length
+    )
+      throw changed();
+    return withCloneLock(clone, async () => {
+      await confirm();
+      // The new commit's only parent is the displayed head. The lease also
+      // rejects deletion or a rewind between the final check and the push.
+      await run([
+        'push',
+        '--quiet',
+        '--no-follow-tags',
+        '--no-recurse-submodules',
+        '--force-with-lease=' + ref + ':' + pr.head,
+        'origin',
+        commit + ':' + ref,
+      ]);
+      return commit;
+    });
+  });
+}
+
+export async function prepareTestFix(
+  name: string,
+  task: Task,
+  base: string,
+  original: string,
+  findings: string[],
+  allowed: () => boolean,
+  io: Partial<Io> = {},
+) {
+  const at = ready(io);
+  const project = find(name, at.root);
+  const made = task.forged;
+  if (
+    !project?.repo ||
+    !task.repairs ||
+    !made?.ok ||
+    !findings.length ||
+    !passedScripts(made.checks, [task.repairs.script]) ||
+    !commitName(base) ||
+    !commitName(original) ||
+    !allowed() ||
+    (await at.full())
+  )
+    return;
+  const folder = path.join(at.root, name),
+    clone = cloneOf(folder);
+  const deadline = Date.now() + LASTS * 60_000;
+  const active = () => Date.now() < deadline && allowed() && !halted() && !blocked(folder, task.id);
+  const required = ['test', ...made.checks.steps.map((s) => s.name), ...focusedSteps(task.done)];
+  const models = await at.models();
+  if (!models?.coder.length || !active()) return;
+  const slot = slotOf(folder, 'forge');
+  // A local proposal cannot supply a board result to a second caller.
+  const job = {
+    id: task.id,
+    step: 'fix',
+    done: Promise.resolve(no('busy', String(task.id))),
+  } as const;
+  try {
+    if (going.has(slot) || atWork(folder, task.id) || !active()) return;
+    going.set(slot, job);
+    return await withTestCopy(clone, base, original, async (admin, work, mark) => {
+      const diagnostic = investigating(at, folder, active);
+      const worker: Io = {
+        ...at,
+        ask: (job, again) =>
+          diagnostic.ask(
+            {
+              ...job,
+              prompt:
+                job.prompt +
+                '\n\nFor this local proposal only add assertions to one existing .test or .spec file changed by this task. You may correct your own additions. Keep all original lines and every other file intact. If the findings require anything else, report blocked and leave all files unchanged.',
+            },
+            again,
+          ),
+      };
+      let found = findings;
+      for (let attempt = 0; attempt < 2 && active(); attempt++) {
+        going.set(slot, job);
+        const result = await correct(
+          project,
+          folder,
+          task,
+          { found },
+          models.coder,
+          mark,
+          worker,
+          'forge',
+          { work, admin },
+        );
+        if ('stop' in result || !result.did.ok || result.left.length || !active()) return;
+        const change = await testAddition(folder, task, original, await tree(admin, work));
+        if (!change || !active()) return;
+        going.set(slot, { ...job, step: 'checks' });
+        const checks = await at.check((to) => copy(admin, work, to, change.tree), {
+          report: true,
+          ...suites(tasksIn(folder), task),
+          verify: task.done,
+        });
+        if (!active() || checks.marks) return;
+        if (passedScripts(checks, required)) return change;
+        const failed = failedOf(checks);
+        if (!failed || failed.empty) return;
+        found = [
+          ...findings,
+          'Your test addition failed ' +
+            failed.name +
+            '. Correct the new assertions without dropping coverage.\n' +
+            lines(redact(failed.out ?? ''), 4000),
+        ];
+      }
+    });
+  } finally {
+    if (going.get(slot)?.done === job.done) going.delete(slot);
+  }
 }
 
 /** Never put conflict markers or a half-finished correction in a reviewed worktree.
@@ -1572,15 +2051,18 @@ async function correctPull(
     const target = base ?? original;
     const found = [...correction.found];
     let start = head;
-    if (correction.update && !base) return stop('Missing the repaired base commit.');
+    if ((correction.update || correction.integrate) && !base)
+      return stop('Missing the repaired base commit.');
     if (base) {
       const latest = await withCloneLock(clone, () => io.newest(clone));
       if (!latest.ok || latest.commit !== base || !allowed())
         return stop('The default branch changed. Refresh the pull request.');
     }
-    if (base && correction.update) {
-      const behind = await inClone(clone, ['merge-base', '--is-ancestor', base, head]);
-      if (behind.code !== 1) return stop('Could not confirm the branch needs updating.');
+    if (base && (correction.update || correction.integrate)) {
+      if (correction.update) {
+        const behind = await inClone(clone, ['merge-base', '--is-ancestor', base, head]);
+        if (behind.code !== 1) return stop('Could not confirm the branch needs updating.');
+      }
       const merged = await mergeTree(clone, base, head);
       if (!merged) return stop('The branch no longer merges cleanly. Review it on GitHub.');
       start = merged;
@@ -1592,8 +2074,8 @@ async function correctPull(
         { plain: true },
       );
       const [merged, ...records] = merge.out.split('\0');
-      // Only ordinary files modified on both sides. A deletion, rename, binary
-      // or unreadable merge needs the owner to decide which version to keep.
+      // An add/add conflict has no ancestor entry. Verify both additions so
+      // a rename colliding with a newly added path never looks like one.
       const names = new Map<string, string>();
       const unsupported =
         'Resolve this conflict on GitHub. Only text edits on both branches can be reconciled here.';
@@ -1606,8 +2088,34 @@ async function correctPull(
         names.set(file, (names.get(file) ?? '') + match[1]);
       }
       if (!names.size || names.size > FILES) return stop(unsupported);
+      const added = [...names].filter(([, stages]) => stages === '23');
+      if (added.length) {
+        const ancestor = await inClone(clone, ['merge-base', '--all', base, head]);
+        const common = ancestor.code === 0 && commitName(ancestor.out.trim());
+        if (!common) return stop(unsupported);
+        for (const side of [base, head]) {
+          const diff = await inClone(
+            clone,
+            [
+              'diff',
+              '--no-ext-diff',
+              '--no-textconv',
+              '--find-renames',
+              '--diff-filter=A',
+              '--name-only',
+              '-z',
+              common,
+              side,
+            ],
+            120_000,
+            { plain: true },
+          );
+          const paths = new Set(diff.out.split('\0'));
+          if (diff.code || added.some(([file]) => !paths.has(file))) return stop(unsupported);
+        }
+      }
       for (const [file, stages] of names) {
-        if (stages !== '123') return stop(unsupported);
+        if (stages !== '123' && stages !== '23') return stop(unsupported);
         const markers = await inClone(
           clone,
           ['--literal-pathspecs', 'grep', '-I', '-q', '^<<<<<<< ', merged, '--', file],
@@ -1658,26 +2166,44 @@ async function correctPull(
       result = await correct(project, folder, task, { found }, models, mark, io, worker, scratch);
     }
     if ('stop' in result) return result;
-    if (
-      !result.did.ok ||
-      result.left.length ||
-      (base && (await run(['diff', '--cached', '--check', target])).code)
-    )
-      return stop('The correction is incomplete. Review the PR before continuing.');
+    if (!result.did.ok || result.left.length) return stop(incompleteCorrection);
+    if (base) {
+      const inspect = () => run(['diff', '--cached', '--no-color', ...PLAIN, '--check', target]);
+      const remaining = await inspect();
+      if (remaining.code !== 0) {
+        if (remaining.code !== 2 || !remaining.out || correction.update || halted() || !allowed())
+          return stop(incompleteCorrection);
+        // Keep the partly resolved files in scratch for one more pass. Git's
+        // output identifies the exact remaining markers and whitespace errors.
+        found.push(
+          'Git still reports problems in the draft. Resolve all of them and preserve both sides of the change.\n' +
+            lines(redact(remaining.out), 4000),
+        );
+        result = await correct(project, folder, task, { found }, models, mark, io, worker, scratch);
+        if (
+          'stop' in result ||
+          !result.did.ok ||
+          result.left.length ||
+          (await inspect()).code !== 0
+        )
+          return stop(incompleteCorrection);
+      }
+    }
     const resolved = await tree(scratch.admin, dir);
     return await withCloneLock(clone, async () => {
-      const branch = await inWork(admin, work, ['symbolic-ref', 'HEAD']);
-      const tip = await inWork(admin, work, ['rev-parse', '--verify', 'HEAD']);
-      const dirty = await inWork(admin, work, ['status', '--porcelain', '--untracked-files=all']);
+      const pending = task.forged?.ok ? task.forged.repair : undefined;
+      const tip = await correctionTip(
+        clone,
+        work,
+        id,
+        head,
+        task.forged?.ok ? task.forged : undefined,
+      );
       const current = tasksIn(folder).find((t) => t.id === id);
-      const change = current?.forged;
+      const change = current && publication(current);
       if (
-        branch.code ||
-        branch.out.trim() !== headOf(id) ||
-        tip.code ||
-        tip.out.trim() !== head ||
-        dirty.code ||
-        dirty.out ||
+        !tip ||
+        (pending && pending.base !== original) ||
         !ours(admin, work) ||
         !current?.auto ||
         current.closed ||
@@ -1688,7 +2214,7 @@ async function correctPull(
         change.pushed.commit !== head ||
         !change.opened?.ok ||
         change.opened.end ||
-        change.held?.length ||
+        !repairableHolds(current) ||
         change.released ||
         !allowed() ||
         halted() ||
@@ -1699,15 +2225,26 @@ async function correctPull(
       // refs together only while both still name the revisions we started from.
       const checkout = (from: string, to: string) =>
         inWork(admin, work, ['read-tree', '-m', '-u', from, to], 120_000, { plain: true });
-      if ((await checkout(head, resolved)).code)
+      const previousTree = pending?.tree ?? head;
+      if ((await checkout(previousTree, resolved)).code)
         return stop('Could not apply the correction safely.');
       const refs = await inClone(clone, ['update-ref', '--stdin'], 60_000, {
-        input: `update ${headOf(id)} ${target} ${head}\nupdate ${baseOf(id)} ${target} ${original}\n`,
+        input: `update ${headOf(id)} ${target} ${tip}\nupdate ${baseOf(id)} ${target} ${original}\n`,
       });
       if (refs.code) {
-        await checkout(resolved, head);
+        await checkout(resolved, previousTree);
         return stop('The reviewed branch changed. Refresh the pull request.');
       }
+      if (!change || !project.repo || !result.did.ok) return stop('The published PR changed.');
+      result.did.repair = {
+        repo: project.repo,
+        added: current.added,
+        published: change,
+        base: target,
+        tree: resolved,
+        ...(correction.existing && { existing: true }),
+        ...(base && { tested: base }),
+      };
       return result;
     });
   } catch (error) {
@@ -1762,14 +2299,8 @@ async function once(
     } else {
       if (from.correction) {
         // Never ask for a fresh implementation or pick up someone's local edits.
-        const admin = adminOf(clone, id);
-        const tip = await inWork(admin, work, ['rev-parse', 'HEAD']);
-        const dirty = await inWork(admin, work, ['status', '--porcelain', '--untracked-files=all']);
         if (
-          tip.code ||
-          tip.out.trim() !== from.correction.head ||
-          dirty.code ||
-          dirty.out ||
+          !(await correctionTip(clone, work, id, from.correction.head, from.change)) ||
           !from.correction.allowed()
         )
           return no('failed', 'The reviewed work folder changed or the correction was paused.');
@@ -1794,6 +2325,20 @@ async function once(
   now.began = true;
   now.time = io.time();
   const over = () => (now.time?.minutes() ?? 0) >= LASTS;
+  const correction = from?.correction;
+  if (!assigned.outside && (correction || assigned.repairs)) {
+    io = investigating(
+      io,
+      folder,
+      () =>
+        !over() &&
+        !blocked(folder, id) &&
+        (correction?.allowed() ?? true) &&
+        tasksIn(folder).some(
+          (t) => t.id === id && t.added === assigned.added && !t.closed && !t.outside,
+        ),
+    );
+  }
   note(folder, { did: 'began', who: worker, at: new Date().toISOString(), task: id });
   let did: Forged | null = null;
   let words = '';
@@ -1838,13 +2383,19 @@ async function once(
             noted.detail ??
               `What ${worker === 'beacon' ? 'Beacon' : 'Forge'} did could not be written on the board.`,
           );
-  /** Writes on the task how a job ended, with what the AI said of it. */
+  let repairing: Made['repair'];
+  /** Keep the same published revision across fixes by the worker and the second reader. */
   const keep = async (how: Forged, said: string): Promise<Forging> => {
+    if (from?.correction) {
+      if (!how.ok) return no('failed', 'The correction produced no usable revision.');
+      if (how.repair) repairing = how.repair;
+      else if (repairing) how.repair = { ...repairing, tree: await tree(adminOf(clone, id), work) };
+    }
     // Work that left no change leaves no folder and no branch either.
     if (!how.ok) await clear();
     const noted = forged(project.name, id, how, said, io.root, worker);
     // Nobody would know of a change that the board has no line for.
-    if (!noted.ok && how.ok) await clear();
+    if (!noted.ok && how.ok && !from?.correction) await clear();
     return told(noted);
   };
   let at = from?.change.at ?? '';
@@ -1911,7 +2462,8 @@ async function once(
   // An update should only carry forward the clean merge. A new failure or
   // review finding needs a separate decision before anyone rewrites the patch.
   const updateBase = from?.correction?.update ? from.correction.base : undefined;
-  if (updateBase && !passedAgain(from?.change.checks, standing()?.checks)) return after;
+  const originalChecks = (from?.change.repair?.published ?? from?.change)?.checks;
+  if (updateBase && !passedAgain(originalChecks, standing()?.checks)) return after;
   // What earlier work on this change corrected stays counted.
   let made = standing()?.fixes?.made ?? 0;
   let flaky = standing()?.fixes?.flaky;
@@ -1962,7 +2514,10 @@ async function once(
       // A test that fails now and then fails on a change that did not cause it, and the AI
       // then says that it cannot correct the change. So the checks run once more on the same
       // change, with no AI. Not on the task that repairs this check: it fails there each time.
-      const once = mended.stop === 'blocked' && !reran && task.repairs?.script !== failed.name;
+      const once =
+        mended.stop === 'blocked' &&
+        !reran &&
+        !repairsCheck(task, failed.name, task.repairs?.base?.commit ?? '', after.board.tasks);
       if (!once) {
         after = stopped(mended.stop, mended.detail, mended.words);
         break;
@@ -2078,10 +2633,8 @@ async function once(
       ];
       return told(weighed(project.name, id, change.at, held, io.root));
     }
-    if (from?.correction && !from.correction.allowed()) return after;
-    if (updateBase && (change.held?.length || !passedAgain(from?.change.checks, change.checks)))
-      return after;
     const checks = change.checks;
+    if (from?.correction && (!from.correction.allowed() || !verifiedCorrection(task))) return after;
     const baseHold =
       checks?.ran && checks.steps.every((step) => step.ok || step.alone) && apart(checks.steps);
     // Leave a held change local for the next correction. A failure on the
@@ -2092,12 +2645,16 @@ async function once(
     const sent = await send(folder, task, from?.correction);
     let kept = told(pushed(project.name, id, change.at, sent, io.root));
     if (!kept.ok || !sent.ok || halted()) return kept;
-    if (updateBase && change.checks?.ran) {
+    const testedBase = from?.correction?.base;
+    if (testedBase && change.checks?.ran) {
       // Another PR may land before this one. Keep the new head tied to its tested base.
-      const against = { head: sent.commit, base: updateBase };
+      const against = { head: sent.commit, base: testedBase };
       kept = told(checked(project.name, id, change.at, { ...change.checks, against }, io.root));
       if (!kept.ok) return kept;
     }
+    // A Sentinel correction already has a PR. It is confirmed by number and
+    // commit on the next remote read, including after an interrupted push.
+    if (from?.correction?.verify) return kept;
     // Only a push the agent made by itself can qualify for automatic release.
     const to = stateOf(folder);
     // The main branch gets only a change in which there is nothing for the owner to look at.
@@ -2363,7 +2920,7 @@ function proved({ checks }: Made): boolean {
  * git gives to them. After a correction only the reading of the corrected change counts: the one
  * before it was of other files.
  */
-function lastReading(review: Review | undefined) {
+export function lastReading(review: Review | undefined) {
   return review?.read && review.then === 'fixed' ? review.again : review;
 }
 
@@ -2382,14 +2939,14 @@ const headOf = (id: number) => `refs/heads/${branchOf(id)}`;
  * folder and the branch of the task, so that a later change of the task can take the place of
  * the pushed one.
  */
-const sentOf = (id: number) => `refs/gritship/pushed/task-${id}`;
+export const sentOf = (id: number) => `refs/gritship/pushed/task-${id}`;
 /**
  * Where the clone remembers the commit that GritShip was about to push for a task. GitHub can have
  * it although nothing says so: the app was closed, or the push ran out of time, after it got there.
  */
 const triedOf = (id: number) => `refs/gritship/pushing/task-${id}`;
 /** Where the clone remembers the commit that the work folder of a task began from. */
-const baseOf = (id: number) => `refs/gritship/base/task-${id}`;
+export const baseOf = (id: number) => `refs/gritship/base/task-${id}`;
 
 /** Why GitHub did not take a push, from git's own words. */
 export function pushRefusal(said: string, timedOut = false): Extract<Unpushed, Unreleased> {
@@ -2513,6 +3070,32 @@ async function send(folder: string, task: Task, correction?: Correction): Promis
         await note(triedOf(task.id), sha);
         const hold = blocked(folder, task.id);
         if (hold) return fail('failed', hold);
+        if (correction) {
+          if (correction.verify && !(await correction.verify())) return fail('moved');
+          const committedTree = await said(['rev-parse', sha + '^{tree}']);
+          const candidate = tasksIn(folder).find((t) => t.id === task.id)?.forged;
+          if (
+            !candidate?.ok ||
+            !candidate.repair ||
+            candidate.at !== task.forged?.at ||
+            !candidate.repair.published.pushed?.ok ||
+            candidate.repair.published.pushed.base !== base ||
+            candidate.repair.published.pushed.commit !== remote ||
+            candidate.repair.tree !== committedTree ||
+            halted() ||
+            !correction.allowed()
+          )
+            return fail('moved');
+          const saved = forged(
+            path.basename(folder),
+            task.id,
+            { ...candidate, repair: { ...candidate.repair, sending: sha } },
+            '',
+            path.dirname(folder),
+          );
+          if (!saved.ok)
+            return fail('failed', 'The correction could not be recorded before pushing.');
+        }
         if (correction && (halted() || !correction.allowed()))
           return fail('failed', 'Sentinel was paused.');
         const did = await inClone(
@@ -2895,6 +3478,10 @@ export function ended(
   at: string,
   who: Worker = did?.worker ?? 'forge',
 ): Ended {
+  const opened =
+    did?.ok && did.pushed?.ok && did.repair?.sending === did.pushed.commit
+      ? did.repair.published.opened
+      : did?.ok && did.opened;
   return {
     did: 'ended',
     who,
@@ -2902,7 +3489,7 @@ export function ended(
     task,
     end: endOf(did),
     failed: failedOf(did?.ok ? did.checks : undefined)?.name ?? null,
-    pull: did?.ok && did.opened?.ok ? did.opened.number : null,
+    pull: opened && opened.ok ? opened.number : null,
   };
 }
 
@@ -3006,17 +3593,20 @@ function goOn(
   const other = going.get(slotOf(folder, otherOf(worker)));
   if (other?.id === task.id) return Promise.resolve(no('busy', String(other.id)));
   const change = task.forged;
+  const published = publication(task);
   const admin = adminOf(cloneOf(folder), task.id);
   const work = workOf(folder, task.id);
   if (
     correction &&
     (!change?.ok ||
-      !change.pushed?.ok ||
-      change.pushed.commit !== correction.head ||
-      !change.opened?.ok ||
-      change.opened.end ||
-      change.released ||
-      change.held?.length ||
+      (change.repair &&
+        (change.repair.repo !== project.repo || change.repair.added !== task.added)) ||
+      !published?.pushed?.ok ||
+      published.pushed.commit !== correction.head ||
+      !published.opened?.ok ||
+      published.opened.end ||
+      published.released ||
+      !repairableHolds(task) ||
       !fs.existsSync(work))
   )
     return Promise.resolve(no('failed', 'The reviewed change is no longer available.'));
@@ -3185,7 +3775,15 @@ export async function checkPull(
   io: Partial<Io> = {},
   focused = false,
   compare = false,
-): Promise<(Checks & { regression?: Made['regression']; samePatch?: true }) | null> {
+): Promise<
+  | (Checks & {
+      regression?: Made['regression'];
+      samePatch?: true;
+      failedOnMerge?: string;
+      failedOnBase?: Step;
+    })
+  | null
+> {
   const at = ready(io);
   const project = find(name, at.root);
   if (!project?.repo || !commitName(head) || !commitName(base) || !allowed() || (await at.full()))
@@ -3215,6 +3813,22 @@ export async function checkPull(
     focused,
   });
   if (focused || !active()) return result;
+  // A failed sandbox or a broken default branch is not a reason to rewrite each PR.
+  const failed = failedOf(result);
+  if (
+    failed &&
+    !failed.empty &&
+    !result.marks &&
+    result.ran &&
+    !result.workflow &&
+    KNOWN.some((name) => name === failed.name)
+  ) {
+    const baseline = await checkBase(name, failed.name, active, io);
+    if (!baseline || baseline.commit !== base || !active()) return result;
+    return baseline.step.ok
+      ? { ...result, failedOnMerge: failed.name }
+      : { ...result, failedOnBase: baseline.step };
+  }
   const checks =
     compare && passedScripts(result, []) && (await samePatch(clone, head, base, tree))
       ? { ...result, samePatch: true as const }
@@ -3444,6 +4058,18 @@ export async function follow(
     // The agent is on the way to a new change of this task, and that work says what comes next.
     if (atWork(folder, id)) continue;
     if (known && known.end?.as === now.end?.as) continue;
+    // Sentinel can confirm a correction during the lookup. Only it can bind
+    // the new publication to the branch that the worker was allowed to fix.
+    const current = tasksIn(folder).find((t) => t.id === id)?.forged;
+    if (
+      !current?.ok ||
+      current.at !== forged.at ||
+      !current.pushed?.ok ||
+      current.pushed.commit !== sent.commit ||
+      JSON.stringify(current.opened) !== JSON.stringify(opened) ||
+      (current.repair && !now.end)
+    )
+      continue;
     const at = known?.at ?? new Date().toISOString();
     const pulled = {
       ok: true,

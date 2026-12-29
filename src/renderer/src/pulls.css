@@ -52,6 +52,13 @@
 .pull-review li + li {
   margin-top: 6px;
 }
+.pull-patch {
+  max-height: 22rem;
+  overflow: auto;
+  margin: 12px 0;
+  white-space: pre-wrap;
+  font-size: 13px;
+}
 .pull-checks {
   font-size: 13px;
 }
