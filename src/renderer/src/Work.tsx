@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { Filed, Task, Worker } from '../../shared/board';
 import type { Forge, Pair, Patch, Preview } from '../../shared/forge';
@@ -102,19 +102,21 @@ function File({
   quote: ((path: string, line: number) => void) | undefined;
 }) {
   const [patch, setPatch] = useState<Patch | 'asked' | null>(null);
+  const pending = useRef(false);
+  const failed = patch && patch !== 'asked' && !patch.ok && patch.why === 'failed';
 
   const open = async () => {
+    if (pending.current || (patch !== null && !failed)) return;
+    pending.current = true;
     setPatch('asked');
     setPatch(await ask(file.path));
+    pending.current = false;
   };
   const said = patch && patch !== 'asked' ? shown(patch, worker) : null;
 
   return (
     <li>
-      <details
-        open={alone}
-        onToggle={(event) => event.currentTarget.open && patch === null && void open()}
-      >
+      <details open={alone} onToggle={(event) => event.currentTarget.open && void open()}>
         <summary>
           <span className="path mono">{named(file.path)}</span>
           <span className="lines">{tally(file)}</span>
@@ -125,6 +127,11 @@ function File({
             <Lines text={patch.text} quote={quote && ((line) => quote(named(file.path), line))} />
           )}
           {said && <p className="about">{said}</p>}
+          {failed && (
+            <button type="button" className="button" onClick={() => void open()}>
+              Retry
+            </button>
+          )}
         </div>
       </details>
     </li>

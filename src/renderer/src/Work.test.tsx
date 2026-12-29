@@ -1,13 +1,20 @@
 // What Forge did for a task, drawn as text without a window: what it says of GitHub, and which
 // button opens a page there. What the sentences say is tested in forging.test.ts.
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Checks, Forged, Task } from '../../shared/board';
-import type { Forge, Preview } from '../../shared/forge';
+import type { Forge, Patch, Preview } from '../../shared/forge';
 import type { Project } from '../../shared/project';
 import { launched, pulled, shipped, watched } from './forging';
+import * as page from './pressFixture';
 import { to } from './route';
 import { Next, Visit, Work } from './Work';
+
+vi.mock('react', async (real) => (await import('./pressFixture')).holding(await real()));
+vi.mock('react/jsx-dev-runtime', async (real) =>
+  (await import('./pressFixture')).keeping(await real()),
+);
+beforeEach(page.reset);
 
 const at = '2026-12-25T09:45:00.000Z';
 const project = { name: 'thing', repo: 'https://github.com/owner/thing' } as Project;
@@ -239,8 +246,12 @@ describe('Work', () => {
     expect(drawn(none, 'fix')).not.toContain('Forge was asked to revise the change on');
   });
 
-  const wired = (task: object, worker?: 'beacon') =>
-    renderToStaticMarkup(
+  const wired = (
+    task: object,
+    worker?: 'beacon',
+    patch: (path: string) => Promise<Patch> = async () => ({ ok: true, text: '', cut: false }),
+  ) =>
+    page.drawn(
       <Work
         task={{ id: 4, auto: true, forged: change(), ...task } as Task}
         project={project}
@@ -254,12 +265,60 @@ describe('Work', () => {
         start={() => {}}
         check={() => {}}
         discard={() => {}}
-        patch={async () => ({ ok: true, text: '', cut: false })}
+        patch={patch}
         reveal={() => {}}
         openFolder={() => {}}
         revise={async () => true}
       />,
     );
+
+  const toggle = (open: boolean) => {
+    const row = page.part('details', (props) => !!props.onToggle);
+    const onToggle = row.onToggle as (event: { currentTarget: { open: boolean } }) => void;
+    onToggle({ currentTarget: { open } });
+  };
+
+  it('retries a failed comparison once while pending and keeps the resulting diff', async () => {
+    let finish!: (result: Patch) => void;
+    const retry = new Promise<Patch>((resolve) => {
+      finish = resolve;
+    });
+    const patch = vi
+      .fn<(path: string) => Promise<Patch>>()
+      .mockResolvedValueOnce({ ok: false, why: 'failed', detail: 'busy' })
+      .mockReturnValue(retry);
+    const show = () => wired({}, undefined, patch);
+
+    show();
+    toggle(true);
+    await Promise.resolve();
+    expect(show()).toContain('git could not show this change');
+    await Promise.all([page.press('Retry'), page.press('Retry')]);
+    expect(show()).toContain('GritShip asks git what changed');
+    toggle(false);
+    toggle(true);
+    expect(patch).toHaveBeenCalledTimes(2);
+
+    finish({ ok: true, text: '@@ -1 +1 @@\n-old footer\n+new footer\n', cut: false });
+    await retry;
+    expect(show()).toContain('+new footer');
+    toggle(false);
+    toggle(true);
+    expect(patch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the missing folder guidance without offering to retry git', async () => {
+    const patch = vi.fn(async (): Promise<Patch> => ({ ok: false, why: 'gone', detail: null }));
+    wired({}, undefined, patch);
+    toggle(true);
+    await Promise.resolve();
+    const html = wired({}, undefined, patch);
+    expect(html).toContain('This change is not in its folder any more.');
+    expect(buttons(html)).not.toContain('Retry');
+    toggle(false);
+    toggle(true);
+    expect(patch).toHaveBeenCalledTimes(1);
+  });
 
   it('names the agent that made the change, also when its task became one for the other', () => {
     const all = buttons(wired({ kind: 'content' }, 'beacon'));
