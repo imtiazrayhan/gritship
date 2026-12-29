@@ -37,6 +37,27 @@ describe('originFromFolder', () => {
     expect(originFromFolder(https)).toBe('https://github.com/acme/web');
   });
 
+  it('matches the remote section case-insensitively and origin exactly in either order', () => {
+    const at = temp();
+    fs.mkdirSync(path.join(at, '.git'));
+    const other = '[remote "Origin"]\n\turl = https://github.com/acme/web.git\n';
+    const origin = '[Remote "origin"]\n\turl = git@github.com:acme/rocket.git\n';
+    for (const config of [other + origin, origin + other]) {
+      fs.writeFileSync(path.join(at, '.git', 'config'), config);
+      expect(originFromFolder(at), config).toBe('https://github.com/acme/rocket');
+    }
+  });
+
+  it('returns null when Origin is the only remote', () => {
+    const at = temp();
+    fs.mkdirSync(path.join(at, '.git'));
+    fs.writeFileSync(
+      path.join(at, '.git', 'config'),
+      '[remote "Origin"]\n\turl = https://github.com/acme/web.git\n',
+    );
+    expect(originFromFolder(at)).toBeNull();
+  });
+
   it('reads an address with a sign-in in it, and passes on nothing of that', () => {
     const at = temp();
     fs.mkdirSync(path.join(at, '.git'));
