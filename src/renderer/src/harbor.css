@@ -1,7 +1,7 @@
 .harbor {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(354px, 34.5vw, 530px);
+  grid-template-columns: minmax(0, 1fr) minmax(390px, 48%);
   min-width: 0;
   --inset: clamp(22px, 2.6vw, 46px);
   --air: clamp(23px, 4.2vh, 45px);
@@ -427,7 +427,15 @@
   align-self: stretch;
   padding: var(--air) var(--inset) 20px;
   background: var(--chrome);
-  border-left: 1px solid var(--edge);
+  border-right: 1px solid var(--edge);
+}
+.watch > .watch-heading:not(:first-child) {
+  margin-top: 26px;
+}
+.chartroom > .reconnect {
+  margin: 8px var(--inset) 24px;
+  color: var(--body);
+  line-height: 1.55;
 }
 .watch-heading h2 {
   font-size: 20px;
@@ -508,12 +516,47 @@
   margin-top: 14px;
   color: var(--accent);
 }
+.watch-next {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--edge);
+}
+.watch-next h3 {
+  font-size: 16px;
+  margin-bottom: 6px;
+}
+.watch article p {
+  -webkit-line-clamp: 5;
+  overflow-wrap: anywhere;
+}
+.review-action {
+  flex-wrap: wrap;
+}
+.team-view {
+  flex: 1;
+}
+.team-view summary {
+  margin: 20px var(--inset);
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--body);
+}
+.chartroom:has(.team-view[open]) .recent {
+  display: none;
+}
 .recent {
-  margin-top: auto;
-  padding-top: 26px;
+  padding: var(--air) var(--inset) 0;
+}
+.recent small {
+  display: block;
+  white-space: normal;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 5px;
+  line-height: 1.45;
 }
 .recent .watch-heading {
-  margin-bottom: 12px;
+  margin: 0 0 12px;
 }
 .recent > a {
   min-width: 0;
@@ -639,7 +682,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .harbor {
-    grid-template-columns: minmax(0, 1fr) 332px;
+    grid-template-columns: minmax(0, 1fr) minmax(355px, 49%);
     --inset: 20px;
   }
   .map-tools {

@@ -78,6 +78,15 @@ describe('waits', () => {
     expect(waits(task({ forged }))).toBe(false);
   });
 
+  it('counts unavailable sites, mismatched revisions and unrun live scripts', () => {
+    const trial = { script: 'smoke', end: { ran: false, why: 'none', at, detail: null } } as const;
+    for (const released of [
+      out({ expectsTrial: true, trial }),
+      out({ test: null, seen: { up: false, at } }),
+      out({ deployment: { at, revision: 'b'.repeat(40) } }),
+    ])
+      expect(waits(task({ forged: made({ released }) }))).toBe(true);
+  });
   it('counts a release that failed, and a change that was not released', () => {
     expect(waits(task({ forged: made({ released: out({ test: 'broke' }) }) }))).toBe(true);
     const trial = { script: 'smoke', end: ran(false) };

@@ -36,6 +36,10 @@ describe('Launch', () => {
     );
     expect(drawn({ on: true, url, workflow: 'invalid' })).toContain('aria-invalid="true"');
   });
+  it('asks for confirmation when a previous version only recorded a working URL', () => {
+    expect(drawn({ on: false, url, confirm: true })).toContain('Confirm release permission');
+  });
+
   it('says what a script of the owner is above its field, before one is named', () => {
     const release = { on: false, url: null };
     const html = drawn(release);

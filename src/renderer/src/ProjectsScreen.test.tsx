@@ -56,6 +56,12 @@ describe('ProjectsScreen', () => {
       />,
     ).replaceAll('&#x27;', "'");
 
+  it('opens saved projects and links to setup when AI tools are unavailable', () => {
+    const html = drawn({ ai: { ...ai, models: null } });
+    expect(html).toContain('#/p/thing');
+    expect(html).toContain('#/tools');
+    expect(html).not.toContain('id="add-project"');
+  });
   it('has a field for a link, and a button that waits for one', () => {
     const html = drawn();
 
@@ -64,9 +70,7 @@ describe('ProjectsScreen', () => {
     expect(html).toContain('>Pick folder…</button>');
     expect(html).toContain('id="add-live-url"');
     expect(html).toMatch(/id="add-live-url"[^>]*aria-describedby="deploy-hint"/);
-    expect(html).toContain(
-      'For repos, a verified URL enables auto-deploy. Leave blank to stop at pull requests.',
-    );
+    expect(html).toContain('Used for monitoring. Adding a URL never turns on automatic releases.');
     expect(html).toMatch(
       /<button type="submit" class="button primary" aria-describedby="project-starts" disabled="">Add project<\/button>/,
     );
@@ -111,6 +115,7 @@ describe('ProjectsScreen', () => {
 
   it('opens the form immediately for a first project and on request for later projects', async () => {
     expect(drawn({ projects: [] })).not.toContain('id="add-project" hidden=""');
+    page.reset();
     const screen = <ProjectsScreen ai={ai} projects={[code]} said={null} load={async () => {}} />;
     expect(page.drawn(screen)).toContain('id="add-project" hidden=""');
     await page.does(
@@ -145,13 +150,15 @@ describe('ProjectsScreen', () => {
   it('says beside the form what starts by itself, for the first project and for each later one', () => {
     for (const html of [drawn({ projects: [] }), drawn()]) {
       const open = html.replace(/<details.*?<\/details>/g, '');
+      expect(open).toContain('Find one bug');
+      expect(open).toContain('Ongoing maintenance is optional');
       expect(open).toContain('Autopilot starts after the first scan and uses your AI plan.');
       expect(open).toContain('For repositories, Radar reads GitHub alerts and failed runs.');
       expect(open).toContain('measures page speed');
       expect(open).toContain('push changes and open pull requests');
       expect(open).toContain('auto-deploy to the main branch');
       expect(open).toContain('checks and AI review');
-      expect(open).toContain('Signal drafts emails for you to send.');
+      expect(open).toContain('Outreach stays off until you start it in Signal.');
       expect(open.indexOf('auto-deploy to the main branch')).toBeLessThan(open.indexOf('<form'));
       expect(open).not.toContain('asks you once');
     }
@@ -200,7 +207,7 @@ describe('Listed', () => {
     expect(html).toContain('<dt>Agents working</dt><dd class="number">1</dd>');
   });
 
-  it('totals the rows across the listed projects, including drafts, approvals and custom agents', () => {
+  it('totals the rows across the listed projects, excluding unsent drafts, including approvals and custom agents', () => {
     const busy = {
       ...calm,
       board: { running: true, tasks: [{ id: 1, closed: { as: 'done' } }, { id: 2 }] },
@@ -214,7 +221,7 @@ describe('Listed', () => {
       ['removed', seen(busy)],
     ]);
     expect(html).toContain('<dt>Projects</dt><dd class="number">2</dd>');
-    expect(html).toContain('<dt>Waiting for you</dt><dd class="number">2</dd>');
+    expect(html).toContain('<dt>Waiting for you</dt><dd class="number">1</dd>');
     expect(html).toContain('<dt>Open tasks</dt><dd class="number">2</dd>');
     expect(html).toContain('<dt>Agents working</dt><dd class="number">3</dd>');
   });
@@ -263,7 +270,7 @@ describe('Listed', () => {
     expect(rows([['thing', seen(withDrafts)]]).words[0]).toEqual([
       'thing',
       'github.com/o/thing',
-      '2',
+      '1',
       '1',
       'Idle',
     ]);
@@ -342,6 +349,80 @@ it.each(['full', 'custom'] as const)(
 
 describe('the live website URL of a new project', () => {
   afterEach(() => vi.unstubAllGlobals());
+  it('defaults a repository to a focused local investigation, and offers only scanning on a website', async () => {
+    const given = vi.fn(async () => ({ ok: true, project: code }));
+    vi.stubGlobal('window', { gritship: { projects: { add: given } } });
+    const screen = <ProjectsScreen ai={ai} projects={[]} said={null} load={async () => {}} />;
+    page.drawn(screen);
+    await page.does(
+      page.part('input', (p) => p.id === 'link'),
+      'onChange',
+      'github.com/o/thing',
+    );
+    const html = page.drawn(screen);
+    expect(html).toContain('Find one bug');
+    expect(html).toContain('6 AI tool starts');
+    expect(html).not.toContain('id="automation"');
+    await page.does(
+      page.part('input', (p) => p.id === 'goal'),
+      'onChange',
+      '  Complete checkout  ',
+    );
+    page.drawn(screen);
+    await page.does(page.part('form'), 'onSubmit');
+    expect(given.mock.calls).toEqual([
+      ['github.com/o/thing', undefined, { mode: 'once', goal: 'Complete checkout' }],
+    ]);
+    page.drawn(screen);
+    await page.does(
+      page.part('input', (p) => p.id === 'link'),
+      'onChange',
+      'product.example',
+    );
+    const site = page.drawn(screen);
+    expect(site).not.toContain('id="automation"');
+    expect(site).not.toContain('id="add-live-url"');
+    expect(site).not.toContain('id="goal"');
+    expect(site).toContain('Website scan');
+  });
+
+  it('keeps the merge decision with the owner until a separate release route is selected', async () => {
+    vi.stubGlobal('window', { gritship: { mail: { known: async () => [] } } });
+    const screen = <ProjectsScreen ai={ai} projects={[]} said={null} load={async () => {}} />;
+    expect(page.drawn(screen)).toContain('Find one bug');
+    expect(page.drawn(screen)).not.toContain('id="automation"');
+    await page.does(
+      page.part('input', (p) => p.id === 'link'),
+      'onChange',
+      'github.com/o/thing',
+    );
+    page.drawn(screen);
+    await page.does(
+      page.part('select', (p) => p.id === 'project-mode'),
+      'onChange',
+      'ongoing',
+    );
+    expect(page.drawn(screen)).toContain('You review and merge pull requests.');
+    await page.does(
+      page.part('select', (p) => p.id === 'automation'),
+      'onChange',
+      'full',
+    );
+    expect(page.drawn(screen)).toContain('You review and merge pull requests.');
+    await page.does(
+      page.part('select', (p) => p.id === 'delivery'),
+      'onChange',
+      'merge',
+    );
+    expect(page.drawn(screen)).toContain('No direct pushes');
+    await page.does(
+      page.part('select', (p) => p.id === 'delivery'),
+      'onChange',
+      'direct',
+    );
+    expect(page.drawn(screen)).toContain('without a pull request');
+  });
+
   it.each(['custom', 'full'])(
     'submits the selected %s automation policy before the first run',
     async (mode) => {
@@ -353,6 +434,12 @@ describe('the live website URL of a new project', () => {
         page.part('input', (p) => p.id === 'link'),
         'onChange',
         'github.com/o/thing',
+      );
+      page.drawn(screen);
+      await page.does(
+        page.part('select', (p) => p.id === 'project-mode'),
+        'onChange',
+        'ongoing',
       );
       page.drawn(screen);
       await page.does(
@@ -371,14 +458,14 @@ describe('the live website URL of a new project', () => {
       } else {
         expect(html).toContain('automatic retries');
         expect(html).toContain('Drafts only until you select an account');
-        expect(html).toContain('release to main');
+        expect(html).toContain('You review and merge pull requests.');
       }
       await page.does(page.part('form'), 'onSubmit');
       expect(given.mock.calls).toEqual([
         [
           'github.com/o/thing',
           undefined,
-          mode === 'full' ? { mode } : { mode, automatic: ['security'] },
+          mode === 'full' ? { mode, delivery: 'review' } : { mode, automatic: ['security'] },
         ],
       ]);
     },
@@ -423,8 +510,14 @@ describe('the live website URL of a new project', () => {
       );
     }
     page.drawn(screen);
+    await page.does(
+      page.part('select', (p) => p.id === 'project-mode'),
+      'onChange',
+      'ongoing',
+    );
+    page.drawn(screen);
     await page.does(page.part('form'), 'onSubmit');
-    expect(given.mock.calls).toEqual([['github.com/o/thing', 'product.example']]);
+    expect(given.mock.calls).toEqual([['github.com/o/thing', 'product.example', 'maintenance']]);
     return page.drawn(screen);
   };
 

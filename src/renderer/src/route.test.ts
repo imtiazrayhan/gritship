@@ -162,6 +162,12 @@ describe('the screen that the app shows', () => {
     }
   });
 
+  it('keeps saved projects, tools and preferences usable without a ready model', () => {
+    for (const route of [...asked, { at: 'preferences' } as const])
+      expect(shown(route, none, false, true)).toEqual(route);
+    expect(shown(null, none, false, true)).toEqual({ at: 'projects' });
+  });
+
   it('is the one that the address names once a tool is ready, and else the projects', () => {
     for (const route of asked) expect(shown(route, ready, false)).toBe(route);
     expect(shown(null, ready, false)).toEqual({ at: 'projects' });

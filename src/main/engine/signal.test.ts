@@ -465,6 +465,21 @@ describe('known', () => {
 });
 
 describe('run', () => {
+  it('limits the first voluntary outreach batch to three examples', async () => {
+    const root = projects();
+    const ai = tools(found(Array.from({ length: 5 }, (_, n) => person(n))));
+    const result = await run('thing', {
+      root,
+      models: both,
+      ask: ai.ask,
+      now,
+      log: quiet,
+      sample: true,
+    });
+    expect(result.drafts).toHaveLength(3);
+    expect(ai.jobs[0]?.prompt).toContain('At most 3 people');
+  });
+
   it('rejects weak, uncertain and unexplained pitches before checking or saving a draft', async () => {
     const root = projects();
     const rejected = [

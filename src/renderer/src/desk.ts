@@ -102,7 +102,18 @@ export interface Doing {
   signal: true;
   /** The number of the agent of the user for whose run the page waits. */
   agent: number;
-  helm: 'social' | 'autonomy' | 'turn' | 'give' | 'content' | 'budget' | Timer | 'quiet' | 'look';
+  helm:
+    | 'social'
+    | 'autonomy'
+    | 'turn'
+    | 'give'
+    | 'content'
+    | 'budget'
+    | Timer
+    | 'limit'
+    | 'resume'
+    | 'quiet'
+    | 'look';
   /** The answer to the question whether Forge starts the work. */
   answer: true;
   /** The number of the task that is changed, or null for a new one. */
@@ -210,6 +221,8 @@ export interface Acts {
   turn(which: 'turn' | 'give' | 'content' | 'budget' | Timer, on: boolean): void;
   /** Sets the hours in which Helm starts nothing by itself, or takes them away with null. */
   quiet(hours: Quiet | null): void;
+  limit(count: number): void;
+  resume(): void;
   social(): void;
   autonomy(choice: NonNullable<Helm['autonomy']> | 'standard'): void;
   look(): void;
@@ -486,8 +499,12 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     // First, because the app answers in the order in which it is asked: every run waits for this
     // answer, and else the screens would say for a moment that GritShip reads the project.
     const { profile } = state.facts;
-    // Helm can retry a failed first reading while the overview stays open.
-    if (!profile || (profile.starts && !profile.found && !state.doing.read)) {
+    // A one-off project can still be in preflight when the first look sees an
+    // empty profile. It has no pending Autopilot start to signal a retry.
+    if (
+      !profile ||
+      ((profile.starts || state.facts.helm?.one) && !profile.found && !state.doing.read)
+    ) {
       void see(['read', text], async () => {
         const known = await app.projects.known(name);
         const { profile: found, starts } = known;
@@ -713,6 +730,16 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
             release: await app.release.known(name),
           });
         },
+      ),
+    resume: () =>
+      void act(
+        ['helm', 'resume'],
+        ['helm', (words) => ({ text: words, problem: true })],
+        async () => take({ helm: await app.helm.resume(name) }),
+      ),
+    limit: (count) =>
+      void act(['helm', 'limit'], ['helm', (words) => ({ text: words, problem: true })], async () =>
+        take({ helm: await app.helm.limit(name, count) }),
       ),
     quiet: (hours) =>
       void act(['helm', 'quiet'], ['helm', (words) => ({ text: words, problem: true })], async () =>

@@ -56,7 +56,7 @@ export function Automation({
           disabled={locked}
           onChange={(e) => {
             const mode = e.target.value;
-            if (mode === 'full') change({ mode, sender: choice?.sender });
+            if (mode === 'full') change({ mode, delivery: 'review', sender: choice?.sender });
             else if (mode === 'custom') change({ mode, automatic: [] });
             else change(undefined);
           }}
@@ -93,7 +93,12 @@ export function Automation({
                     type="checkbox"
                     name={key}
                     checked={automatic(choice, key)}
-                    onChange={() => change(toggle(choice, key))}
+                    onChange={() => {
+                      const next = toggle(choice, key);
+                      if (key === 'releases')
+                        next.delivery = automatic(next, key) ? 'merge' : 'review';
+                      change(next);
+                    }}
                   />
                   {labels[key]}
                 </label>
@@ -103,6 +108,43 @@ export function Automation({
             <p className="hint">Social posts stay in Drafts for you to copy.</p>
           )}
         </>
+      )}
+      {repo && choice && (choice.mode === 'full' || automatic(choice, 'releases')) && (
+        <div className="words">
+          <label htmlFor="delivery">Who releases changes to main?</label>
+          <select
+            id="delivery"
+            disabled={locked}
+            value={choice.delivery ?? 'legacy'}
+            onChange={(event) => {
+              const delivery = event.target.value;
+              if (delivery !== 'review' && delivery !== 'direct' && delivery !== 'merge') return;
+              const next =
+                choice.mode === 'custom' && delivery === 'review'
+                  ? toggle(choice, 'releases')
+                  : choice;
+              change({ ...next, delivery });
+            }}
+          >
+            {!choice.delivery && (
+              <option value="legacy" disabled>
+                Previous release settings
+              </option>
+            )}
+            <option value="review">I review and merge pull requests</option>
+            <option value="merge">Sentinel merges eligible pull requests</option>
+            <option value="direct">Agents push directly to main</option>
+          </select>
+          <p className="hint">
+            {choice.delivery === 'direct'
+              ? 'Agents can release to main without a pull request. You decide any PR merges.'
+              : choice.delivery === 'merge'
+                ? 'No direct pushes. Enables autonomous Sentinel review and merging after checks. A live test script requires your decision.'
+                : choice.delivery === 'review'
+                  ? 'You review and merge pull requests.'
+                  : 'Choose a release route before saving changes to automation.'}
+          </p>
+        </div>
       )}
       {outreach && (
         <div className="words">
@@ -150,11 +192,13 @@ export function Automation({
 export function AutomationSettings({
   desk,
   current,
+  permissions,
   mail,
   locked,
 }: {
   desk: Desk;
   current?: Autonomy;
+  permissions?: React.ReactNode;
   mail: Connection[];
   locked: boolean;
 }) {
@@ -162,20 +206,19 @@ export function AutomationSettings({
   const repo = !!desk.project.repo;
   return (
     <Panel title="Project automation">
+      {permissions}
       <div className="body">
         <Automation choice={choice} change={change} mail={mail} locked={locked} repo={repo} />
         {!choice && (
           <p className="hint">
             {repo &&
-              'Eligible tasks run automatically. Releases use your saved auto-deploy setting and require a verified live URL. '}
+              'Eligible tasks can push branches and open PRs. Returning to Standard leaves merges to you. '}
             You send outreach yourself. Scheduled social posts stop.
           </p>
         )}
-        {choice && repo && (
+        {choice && repo && !automatic(choice, 'releases') && (
           <p className="hint">
-            {automatic(choice, 'releases')
-              ? 'Eligible changes can go to main without approval. Without a live URL, releases have no live check or rollback.'
-              : 'You review and merge pull requests.'}
+            Agents can push eligible branches and open pull requests. You control releases.
           </p>
         )}
         <p className="hint">Helm and the individual agent switches still control when work runs.</p>
@@ -183,7 +226,11 @@ export function AutomationSettings({
           <button
             type="button"
             className="button primary"
-            disabled={locked || JSON.stringify(choice) === JSON.stringify(current)}
+            disabled={
+              locked ||
+              !!(repo && choice && automatic(choice, 'releases') && !choice.delivery) ||
+              JSON.stringify(choice) === JSON.stringify(current)
+            }
             onClick={() => desk.acts.autonomy(choice ?? 'standard')}
           >
             Save automation

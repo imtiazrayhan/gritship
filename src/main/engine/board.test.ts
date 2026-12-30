@@ -168,6 +168,29 @@ function git(refused: string | null = null) {
 }
 
 const both = () => Promise.resolve(['gemini-4-neon-medium', 'claude-sonnet-5-6']);
+it('limits a focused investigation to one verified code defect, even if a tool overproduces', async () => {
+  const root = projects();
+  const issue = { ...link(), kind: 'code', defect: true };
+  const ai = tools(
+    found([
+      { ...issue, key: 'feature', defect: false },
+      { ...issue, key: 'unsupported', evidence: 'Missing.ts:13' },
+      issue,
+      { ...issue, key: 'another' },
+    ]),
+  );
+  const board = await run('thing', {
+    root,
+    models: both,
+    ask: ai.ask,
+    refresh: git().refresh,
+    goal: 'Open footer documentation',
+  });
+  expect(ai.jobs[0]!.prompt).toContain('Open footer documentation');
+  expect(board.tasks.map((t) => t.key)).toEqual([issue.key]);
+  expect(board.tasks[0]).toMatchObject({ auto: true, defect: true });
+});
+
 const agyOnly = () => Promise.resolve(['gemini-4-neon-medium']);
 const date = expect.stringMatching(/^\d{4}-\d\d-\d\dT/) as unknown as string;
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { automatic } from '../../shared/autonomy';
 import type { Helm } from '../../shared/helm';
 import type { ProfileEdit, AgentId, Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
@@ -417,6 +418,40 @@ function RemoveProject({
 }
 
 /** What GritShip understood, the mail connections, the services and the project itself. */
+function Permissions({ helm, release }: { helm: Helm; release: Release }) {
+  const monitor = helm.sentinel;
+  const legacy = !!helm.autonomy && !helm.autonomy.delivery && automatic(helm.autonomy, 'releases');
+  const merge =
+    release.on &&
+    !release.script &&
+    monitor?.github &&
+    monitor.mode === 'autonomous' &&
+    (monitor.requirePull || legacy);
+  const direct = release.on && !monitor?.requirePull;
+  return (
+    <div className="body">
+      <strong>Current permissions for eligible changes</strong>
+      <ul className="bullets">
+        <li>Push task branches · Allowed</li>
+        <li>Open pull requests · Allowed</li>
+        <li>Merge pull requests · {merge ? 'Allowed' : 'Off'}</li>
+        <li>Push directly to main · {direct ? 'Allowed' : 'Off'}</li>
+      </ul>
+      {!helm.on && (
+        <p className="hint">
+          Autopilot is paused. These permissions still apply to work you start.
+        </p>
+      )}
+      {release.confirm && (
+        <p className="hint">
+          The earlier setting only recorded a verified URL. Confirm release permission before
+          automatic releases can resume.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function SettingsScreen({
   desk,
   state,
@@ -474,11 +509,25 @@ export function SettingsScreen({
       {/* Switching tabs must leave unsaved edits in their fields. */}
       <div className="settings-layout">
         <div className="settings-project" hidden={!!current}>
-          {helm && (
+          {helm?.one && (
+            <Panel title="Project automation">
+              <div className="body">
+                <p>
+                  Find one bug keeps changes local until you choose Open PR. Automatic merges and
+                  direct pushes are off.
+                </p>
+                <a href={to(project.name, { on: 'overview' })}>See the investigation in Harbor</a>
+              </div>
+            </Panel>
+          )}
+          {helm && !helm.one && (
             <AutomationSettings
               key={JSON.stringify(helm.autonomy)}
               desk={desk}
               current={helm.autonomy}
+              permissions={
+                project.repo && release ? <Permissions helm={helm} release={release} /> : undefined
+              }
               mail={mail ?? []}
               locked={doing.helm !== undefined}
             />

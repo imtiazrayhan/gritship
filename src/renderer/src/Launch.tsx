@@ -115,7 +115,9 @@ export function Launch({
   unnamed,
   choose,
   settings,
+  viaPull,
 }: {
+  viaPull?: boolean;
   release: Release;
   /** True while a turn of the switch is on its way: the app looks at the page first. */
   doing: boolean;
@@ -143,12 +145,22 @@ export function Launch({
   return (
     <Switch
       title="Auto-deploy to main"
-      words={further(release)}
+      words={
+        viaPull
+          ? 'Require pull requests is on. This grants permission for eligible merges in Autonomous mode. Direct pushes to main stay off.'
+          : further(release)
+      }
       label="Forge and Beacon release by themselves for this project"
       on={release.on}
       locked={!able}
       turn={(on) => turn(on, url)}
     >
+      {release.confirm && (
+        <p className="note problem" role="status">
+          Confirm release permission. Your previous setting could have come from a website check.
+          Automatic releases are off until you enable them.
+        </p>
+      )}
       <More>
         <p className="about">{mandate(release)}</p>
         <p className="about">

@@ -137,6 +137,7 @@ function File({
 
 /** What the button of the head and the parts under it both need. */
 interface Smith {
+  one?: import('../../shared/one').OneRun;
   task: Task;
   project: Project;
   /** Which agent handles this task: Forge for code, Beacon for content. Defaults to Forge. */
@@ -161,6 +162,7 @@ export function Next({
   start,
   push,
   page,
+  one,
 }: Smith & {
   /** Commits the change and pushes its branch to GitHub. */
   push: () => void;
@@ -174,12 +176,12 @@ export function Next({
     wait: { off: true, does: undefined },
     // The address is made by the app itself, and opens in the browser of the user.
     pull: { off: false, does: page },
-    push: { off: busy, does: push },
-    code: { off: busy || stop !== null, does: start },
+    push: { off: busy || !!(one && (one.task !== task.id || one.phase !== 'review')), does: push },
+    code: { off: !!one || busy || stop !== null, does: start },
   }[what.act];
   return (
     <button type="button" className="button primary" disabled={off} onClick={does}>
-      {what.text}
+      {one && what.act === 'push' ? 'Open PR' : what.text}
     </button>
   );
 }
@@ -190,6 +192,7 @@ export function Next({
  * away. A release and a pull request are said here too. What comes next is the button of `Next`.
  */
 export function Work({
+  one,
   view,
   task,
   project,
@@ -267,7 +270,7 @@ export function Work({
   const seen = !here || checking || fixing || reading || pushing || releasing || opening;
   const change = did?.ok && seen ? did : null;
   const local = change && !change.cleared;
-  const canRevise = local && can;
+  const canRevise = !one && local && can;
   const canCheck = local && !here;
   const fixed = mended(did);
   const kept = unrevised(did);
@@ -283,8 +286,8 @@ export function Work({
   const printed = printout(checks);
   const proved = printout(trial?.end);
   const busy = locked || at !== null;
-  const again = can && !here && next(task, project, at, worker)?.act !== 'code';
-  const cure = mend ? remedy(task, project) : null;
+  const again = !one && can && !here && next(task, project, at, worker)?.act !== 'code';
+  const cure = !one && mend ? remedy(task, project) : null;
   const quote = (path: string, line: number) => {
     // The form can be shut, and only a field that is drawn takes the focus.
     flushSync(() => setNote((now) => quoted(now, path, line)));
@@ -439,7 +442,7 @@ export function Work({
               </ul>
             )}
             {change && change.more > 0 && <p className="about">{rest(change.more)}</p>}
-            {can && !here && !stop && (
+            {!one && can && !here && !stop && (
               <More title={`What ${who} does`}>
                 <Bullets text={pledge(did?.ok === true, live, script, maker)} />
               </More>

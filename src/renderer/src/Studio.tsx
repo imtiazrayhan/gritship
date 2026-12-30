@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { Screen } from './desk';
 import { DraftReview } from './DraftsScreen';
 import { Icon } from './Icon';
 import { Head, Said } from './Parts';
-import { reviewQueue, reviewLink } from './ReviewQueue';
+import { reviewQueue, reviewLink, outreach } from './ReviewQueue';
 import { to, type Place } from './route';
 import { TaskScreen } from './TaskScreen';
 import './studio.css';
@@ -15,6 +15,7 @@ export function Studio({ item, ...screen }: Screen & { item?: Selection }) {
   const { name } = desk.project;
   const { board, signal } = state.facts;
   const queue = reviewQueue(state.facts);
+  const drafts = queue.filter(outreach).length;
   // Keep a review on the same item when the agents add work or a decision removes it.
   const [chosen, setChosen] = useState(item);
   const first = queue[0];
@@ -30,28 +31,32 @@ export function Studio({ item, ...screen }: Screen & { item?: Selection }) {
       </a>
       <div className="watch-heading">
         <h2>Review queue</h2>
-        <span>{queue.length} pending</span>
+        <span>{queue.length - drafts} pending</span>
       </div>
       <div className="queue-items">
-        {queue.map((one) => (
-          <a
-            href={reviewLink(name, one)}
-            key={one.kind + one.id}
-            aria-current={one === selected ? 'page' : undefined}
-          >
-            <span className={one.kind}>
-              <Icon
-                name={one.kind === 'draft' ? 'drafts' : one.task.forged?.ok ? 'changes' : 'tasks'}
-                size={21}
-              />
-            </span>
-            <div>
-              <strong>{one.title}</strong>
-              <small>
-                {one.subtitle} · {one.status}
-              </small>
-            </div>
-          </a>
+        {queue.map((one, i) => (
+          <Fragment key={one.kind + one.id}>
+            {i === queue.length - drafts && (
+              <div className="watch-heading">
+                <h3>Outreach</h3>
+                <span>{drafts} unsent</span>
+              </div>
+            )}
+            <a href={reviewLink(name, one)} aria-current={one === selected ? 'page' : undefined}>
+              <span className={one.kind}>
+                <Icon
+                  name={one.kind === 'draft' ? 'drafts' : one.task.forged?.ok ? 'changes' : 'tasks'}
+                  size={21}
+                />
+              </span>
+              <div>
+                <strong>{one.title}</strong>
+                <small>
+                  {one.subtitle} · {one.status}
+                </small>
+              </div>
+            </a>
+          </Fragment>
         ))}
       </div>
     </nav>

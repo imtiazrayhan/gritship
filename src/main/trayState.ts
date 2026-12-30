@@ -7,6 +7,7 @@ import { list } from './engine/project';
 import { known as signalOf } from './engine/signal';
 import type { Task } from '../shared/board';
 import type { Helm } from '../shared/helm';
+import { releaseProblem } from '../shared/deployment';
 import { repairGroups, scheduledPull } from '../shared/sentinel';
 import type { ProjectSummary } from './menu';
 
@@ -31,7 +32,7 @@ export function waits(task: Task, helm?: Pick<Helm, 'retries' | 'sentinel'>): bo
   if (!did.ok) return did.why !== 'later' || task.outside?.able === true;
   if (failing(did.checks) || !did.released?.ok) return true;
   // The main branch has the change. Only a release that failed is left for the owner.
-  return did.released.test === 'broke' || failing(did.released.trial?.end);
+  return releaseProblem(did.released) !== null;
 }
 
 /** Counts items waiting for the user and detects any active agent across all projects. */
@@ -58,7 +59,7 @@ export function summarizeProjects(): {
 
     let projectWaiting = 0;
     if (h.asks) projectWaiting++;
-    projectWaiting += s.drafts.filter((d) => !d.closed).length;
+    projectWaiting += s.drafts.filter((d) => !d.closed && d.tried).length;
     const attention = b.tasks.filter(
       (task) => !task.closed && f.task !== task.id && bc.work?.task !== task.id && waits(task, h),
     );

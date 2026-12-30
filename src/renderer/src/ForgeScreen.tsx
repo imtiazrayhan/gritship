@@ -139,18 +139,23 @@ export function ForgeScreen({ desk, state }: Screen) {
                   give={(on) => acts.turn('give', on)}
                 />
               )}
-              <Launch
-                // A new saved address is a new start for what the field shows.
-                key={release.url ?? ''}
-                release={release}
-                doing={doing.release === true}
-                said={said.release ?? null}
-                turn={acts.release}
-                saving={doing.script === true}
-                unnamed={said.script ?? null}
-                choose={acts.script}
-                settings={to(project.name, { on: 'settings' })}
-              />
+              {helm?.one ? (
+                <p className="body">Automatic releases are off for this investigation.</p>
+              ) : (
+                <Launch
+                  viaPull={helm?.sentinel?.requirePull}
+                  // A new saved address is a new start for what the field shows.
+                  key={release.url ?? ''}
+                  release={release}
+                  doing={doing.release === true}
+                  said={said.release ?? null}
+                  turn={acts.release}
+                  saving={doing.script === true}
+                  unnamed={said.script ?? null}
+                  choose={acts.script}
+                  settings={to(project.name, { on: 'settings' })}
+                />
+              )}
               <a className="foot" href={to(project.name, { on: 'pulls' })}>
                 Manage PR routing and reviews with Sentinel
               </a>

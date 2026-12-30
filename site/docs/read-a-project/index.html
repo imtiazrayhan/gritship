@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Read a project</h1>
-      <p class="lede">GritShip reads a new project as soon as you add it. An AI describes the product and suggests agents. After a successful reading, <a href="/docs/add-a-project#starts">the team starts work under your automation settings</a>. In a repository, Forge and Beacon can <a href="/docs/add-a-project#ask">change files in the first round</a>.</p>
+      <p class="lede">An AI reads the project and describes the product. What happens next depends on the <a href="/docs/add-a-project#automation">mode you chose</a>.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#reading">What a reading does</a>
@@ -106,7 +106,8 @@
       <p>The limits behind this, and <a href="/docs/what-a-job-can-touch#outside">what holds for text from outside</a>, are on the page <a href="/docs/what-a-job-can-touch">What a job can touch</a>.</p>
 
       <h2 id="first-run">The first run</h2>
-      <p>The “First run” panel in Harbor shows the reading and progress for Radar, Beacon and Signal. Projects with a repository also show Forge. Each step can take a few minutes. Forge and Beacon can work on separate tasks at the same time.</p>
+      <p>For <a href="/docs/add-a-project#one-bug">Find one bug</a>, Harbor shows your chosen user action, remaining AI tool starts and any evidence found. Autopilot stays off. If you quit during the investigation, review the saved progress in Harbor before resuming.</p>
+      <p>For ongoing work the “First run” panel shows the reading and the enabled agents. Projects with a repository also show Forge. Each step can take a few minutes. Helm limits the number of unfinished changes.</p>
       <dl class="says">
         <div>
           <dt>“Next”</dt>
@@ -134,7 +135,7 @@
         </div>
       </dl>
       <p>Above the rows the panel can say “This project waits for its turn.” When GritShip begins the work by itself, it works for two projects at a time, and it works for two others then. When Forge works in one of them, the wait can be long. A line about the Mac can stand there too, such as “Helm waits until the Mac is cooler”: see <a href="/docs/tasks#strain">when a look waits</a>.</p>
-      <p>You can leave this screen or close the window while the first run continues. The Harbor map and review queue appear when the first round ends. If you quit after the reading, Helm keeps its settings and resumes on the next launch.</p>
+      <p>You can leave this screen or close the window while the first run continues. The review queue and optional team map appear when the first round ends. If you quit after the reading, Helm keeps its settings and resumes on the next launch.</p>
 
       <h2 id="fails">When the first reading fails</h2>
       <p>Then Helm and the other agents wait for a successful reading. The same is true when you quit GritShip before the reading has ended. The overview says why the reading failed, and it has the button “Read the project”. The button is in “Settings” too. GritShip does not try again by itself.</p>

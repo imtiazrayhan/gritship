@@ -5,6 +5,7 @@ import { Now } from './Now';
 import { Columns, Head, Panel, Said, Stats, Stop } from './Parts';
 import { trouble } from './reading';
 import { asked, paced, resting, spare } from './steering';
+import { to } from './route';
 import { back, soon } from './telling';
 import { AgentPerformance } from './AgentPerformance';
 import { StrategyPanel } from './StrategyPanel';
@@ -76,6 +77,32 @@ export function HelmScreen({ desk, state, ai }: Screen) {
               },
             ]}
           />
+          {project.repo && helm?.capacity && (
+            <Panel title="Work in progress">
+              <div className="body">
+                <label>
+                  Unfinished change limit{' '}
+                  <select
+                    value={helm.capacity.limit}
+                    onChange={(event) => acts.limit(Number(event.target.value))}
+                    disabled={!!doing.helm}
+                  >
+                    {[1, 2, 3].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="note">
+                  {helm.capacity.used} unfinished {helm.capacity.used === 1 ? 'change' : 'changes'}.{' '}
+                  {helm.capacity.used >= helm.capacity.limit
+                    ? 'Discovery and new assignments are paused. Review or close existing changes to free a slot. A manual check-in can start more work.'
+                    : 'Forge and Beacon share this limit until each change is resolved.'}
+                </p>
+              </div>
+            </Panel>
+          )}
           {told.helm.strategy && (
             <StrategyPanel
               name={project.name}
@@ -107,7 +134,14 @@ export function HelmScreen({ desk, state, ai }: Screen) {
             }
             side={
               <Panel title="What Helm does by itself">
-                <Itself {...told} turn={(on) => acts.turn('turn', on)} />
+                {told.helm.one ? (
+                  <p className="body">
+                    Autopilot is off for this investigation.{' '}
+                    <a href={to(project.name, { on: 'overview' })}>View result in Harbor</a>
+                  </p>
+                ) : (
+                  <Itself {...told} turn={(on) => acts.turn('turn', on)} />
+                )}
                 <Hours {...told} set={acts.quiet} />
                 {told.helm.on && typeof acts?.pauseAll === 'function' && (
                   <div className="body">

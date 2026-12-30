@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { saveAutonomy } from './autonomy';
 import { stopScope, withScope } from './exec';
 import { only } from './outer';
 import {
@@ -83,7 +84,7 @@ describe('the release switch', () => {
     const release = { on: true, url: 'https://www.thing.example/app' };
     expect(did).toEqual({ ok: true, release });
     expect(live.asked).toEqual(['https://www.thing.example/app']);
-    expect(at.saved()).toEqual(release);
+    expect(at.saved()).toEqual({ ...release, approved: 'direct' });
     expect(fs.statSync(at.file).mode & 0o777).toBe(0o600);
     expect(known('thing', at.root)).toEqual(release);
   });
@@ -105,6 +106,57 @@ describe('the release switch', () => {
 
     fs.chmodSync(at.file, 0o600);
     expect(at.saved()).toEqual(before);
+  });
+
+  it('holds old Standard settings until a deliberate grant and preserves it through checks', async () => {
+    const at = projects();
+    const url = 'https://thing.example/';
+    fs.writeFileSync(at.file, JSON.stringify({ on: true, url }));
+    expect(known('thing', at.root).on).toBe(false);
+    expect(choose('thing', 'test:live', at.root).release.on).toBe(false);
+    expect((await setUrl('thing', url, { root: at.root })).release.on).toBe(false);
+    await turn('thing', true, url, { root: at.root, look: page().look });
+    expect(choose('thing', '', at.root, 'open /\nexpect #ready').release.on).toBe(true);
+    expect(known('thing', at.root).on).toBe(true);
+  });
+
+  it('never copies a temporary release grant into Standard when saving a check or URL', async () => {
+    const { root, file } = projects();
+    const folder = path.dirname(file),
+      url = 'https://thing.example/';
+    fs.writeFileSync(file, JSON.stringify({ on: false, url }));
+    saveAutonomy(folder, { mode: 'full' });
+    expect(choose('thing', 'test:live', root).release.on).toBe(true);
+    await setUrl('thing', url, { root, look: page().look });
+    saveAutonomy(folder, 'standard');
+    expect(known('thing', root)).toEqual({ on: false, url, script: 'test:live' });
+  });
+
+  it('cannot turn releases on with a page-speed URL or script edit while a live check lacks its page', async () => {
+    const { root, file } = projects();
+    const folder = path.dirname(file),
+      url = 'https://thing.example/';
+    saveAutonomy(folder, { mode: 'full' });
+    fs.writeFileSync(file, JSON.stringify({ on: false, url: null, script: 'test:live' }));
+    expect(known('thing', root).on).toBe(false);
+    expect(namePage(folder, url)).toBe(false);
+    expect((await setUrl('thing', url, { root })).release.on).toBe(false);
+    expect(choose('thing', '', root).release.on).toBe(false);
+    expect(known('thing', root).on).toBe(false);
+  });
+
+  it('does not restore a revoked grant when an earlier URL check completes', async () => {
+    const { root } = projects();
+    const url = 'https://thing.example/';
+    const result = await turn('thing', true, url, {
+      root,
+      look: async () => {
+        await turn('thing', false, url, { root });
+        return true;
+      },
+    });
+    expect(result).toMatchObject({ ok: false, why: 'changed' });
+    expect(known('thing', root).on).toBe(false);
   });
 
   it('stays off when the page does not answer', async () => {
@@ -296,7 +348,7 @@ describe('the test of the owner', () => {
     for (const invalid of [false, {}, 'open /'])
       expect(choose('thing', '', at.root, invalid)).toMatchObject({ ok: false, why: 'workflow' });
     expect(known('thing', at.root)).toMatchObject({ workflow, script: 'test:live' });
-    fs.writeFileSync(at.file, JSON.stringify({ on: true, url, workflow: 3 }));
+    fs.writeFileSync(at.file, JSON.stringify({ on: true, url, approved: 'direct', workflow: 3 }));
     expect(known('thing', at.root).workflow).toBe('Invalid workflow');
     expect(choose('thing', '', at.root, '').ok).toBe(true);
     expect(known('thing', at.root)).toEqual({ on: true, url });
@@ -308,14 +360,14 @@ describe('the test of the owner', () => {
 
     const named = { on: true, url, script: 'test:live' };
     expect(choose('thing', ' test:live ', at.root)).toEqual({ ok: true, release: named });
-    expect(at.saved()).toEqual(named);
+    expect(at.saved()).toEqual({ ...named, approved: 'direct' });
     expect(known('thing', at.root)).toEqual(named);
 
     const none = { on: true, url };
     for (const nothing of ['', '  ']) {
       choose('thing', 'test:live', at.root);
       expect(choose('thing', nothing, at.root)).toEqual({ ok: true, release: none });
-      expect(at.saved()).toEqual(none);
+      expect(at.saved()).toEqual({ ...none, approved: 'direct' });
       expect(known('thing', at.root)).not.toHaveProperty('script');
     }
   });
@@ -383,12 +435,12 @@ describe('the test of the owner', () => {
 
   it('is not there in a file that names none, or that names what is no script', () => {
     const at = projects();
-    fs.writeFileSync(at.file, JSON.stringify({ on: true, url }));
+    fs.writeFileSync(at.file, JSON.stringify({ on: true, approved: 'direct', url }));
     expect(known('thing', at.root)).toEqual({ on: true, url });
     expect(known('thing', at.root)).not.toHaveProperty('script');
 
     for (const script of ['', 'a b', '-h', 'x'.repeat(65), 7, null, ['test']]) {
-      fs.writeFileSync(at.file, JSON.stringify({ on: true, url, script }));
+      fs.writeFileSync(at.file, JSON.stringify({ on: true, approved: 'direct', url, script }));
       // The release itself goes on: the page is still looked at.
       expect(known('thing', at.root), String(script)).toEqual({ on: true, url });
       expect(known('thing', at.root)).not.toHaveProperty('script');

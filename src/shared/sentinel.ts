@@ -10,7 +10,7 @@ export interface ScheduledPull {
   at: string;
   number: number;
   head: string;
-  action: 'fix' | 'update' | 'recheck' | 'merge' | 'shared' | 'retry';
+  action: 'review' | 'fix' | 'update' | 'recheck' | 'merge' | 'shared' | 'retry';
   /** Checks that failed on the proposed merge and on the default branch. */
   checks?: string[];
 }

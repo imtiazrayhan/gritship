@@ -8,6 +8,8 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { Logged } from '../../shared/activity';
 import type { Checks, Forged, Opened, Step, Task } from '../../shared/board';
 import type { End } from '../../shared/helm';
+import { resumeOne } from './start';
+import { statusOf, withAllowance } from './one';
 import { known as activityOf } from './activity';
 import { exchange } from './agentNotes';
 import { fits, Later, type Answer, type Job } from './ask';
@@ -49,12 +51,12 @@ import {
 } from './forge';
 import type { Pull } from './github';
 import type { Camera } from './pictures';
-import { ENDS, round, turn, turnForge, turnRadar } from './helm';
+import { ENDS, round, setLimit, turn, turnForge, turnRadar } from './helm';
 import { refresh } from './project';
 import { refresh as patrol } from './sentinel';
 import type { Remote } from './sentinelGit';
 import type { Form } from './pull';
-import { AWAY, LOOKS, PACE, prepareRelease, STRIKES } from './release';
+import { AWAY, LOOKS, PACE, prepareRelease, STRIKES, turn as turnRelease } from './release';
 
 const there12: Opened = { ok: true, at: '2026-12-25T10:11:00.000Z', number: 12 };
 
@@ -1883,7 +1885,7 @@ describe('a check that fails without the change too', () => {
     signed();
     const put = (key: string, value: object) =>
       fs.writeFileSync(path.join(at.root, 'thing', key + '.json'), JSON.stringify(value));
-    put('release', { on: true, url: 'https://example.com/' });
+    put('release', { on: true, approved: 'merge', url: 'https://example.com/' });
     put('sentinel-policy', { mode: 'autonomous', requirePull: true });
     await work('thing', 1, {
       root: at.root,
@@ -3350,6 +3352,59 @@ describe('the push', () => {
       };
     };
 
+    it.each([21, 41])(
+      'follows every eligible PR among %i despite newer arrivals and restart',
+      async (count) => {
+        const commit = 'a'.repeat(40),
+          base = 'main',
+          when = '2026-12-20T09:00:00.000Z';
+        const end = { as: 'merged', at: later() } as const;
+        const tasks = Array.from({ length: count + 1 }, (_, index) => {
+          const id = index + 1;
+          return old(id, {
+            forged: {
+              ok: true,
+              at: when,
+              by: 'claude',
+              branch: branchOf(id),
+              folder: 'work/task-' + id,
+              files: [{ path: 'README.md', added: 1, removed: 1 }],
+              more: 0,
+              pushed: { ok: true, at: when, commit, base },
+              opened: { ok: true, at: when, number: id, ...(id > count && { end }) },
+            },
+          });
+        });
+        const at = projects(tasks);
+        const checked = new Set<number>();
+        const ask = vi.fn(async (_repo: string | null, number: number | string) => {
+          if (typeof number !== 'number') throw new Error('missing number');
+          checked.add(number);
+          return { number, head: branchOf(number), commit, base, end: number === 1 ? end : null };
+        });
+        expect(await follow('thing', at.root, ask)).toEqual([]);
+        expect(ask).toHaveBeenCalledTimes(20);
+        expect(checked.has(count + 1)).toBe(false);
+        // A fresh process has no memory of which IDs were checked.
+        const newest = structuredClone(tasks[0]!);
+        newest.id = count + 2;
+        if (newest.forged?.ok && newest.forged.opened?.ok) {
+          newest.forged.branch = branchOf(newest.id);
+          newest.forged.opened.number = newest.id;
+        }
+        const other = projects([...tasks.filter((t) => t.id !== count), newest]);
+        const cursor = (a: At) => path.join(a.root, 'thing', 'pull-cursor.json');
+        fs.copyFileSync(cursor(at), cursor(other));
+        for (let pass = 1; pass < Math.ceil(count / 20); pass++) {
+          ask.mockClear();
+          await follow('thing', other.root, ask);
+          expect(ask.mock.calls.length).toBeLessThanOrEqual(20);
+        }
+        expect(checked.size).toBe(count);
+        expect(other.task(1)?.closed?.as).toBe('done');
+      },
+    );
+
     it('leaves a task open if a different revision or target was merged on GitHub', async () => {
       const at = projects();
       signed();
@@ -4357,10 +4412,10 @@ describe('the push', () => {
   describe('with the release switched on', () => {
     const url = 'https://thing.example/';
     /** Switches the release on for the project, and has the stand-in for GitHub take a push to its main branch. */
-    const on = (at: At) => {
+    const on = (at: At, approved: 'direct' | 'merge' = 'direct') => {
       fs.writeFileSync(
         path.join(at.root, 'thing', 'release.json'),
-        JSON.stringify({ on: true, url }),
+        JSON.stringify({ on: true, approved, url }),
       );
       // The stand-in is a folder with its main branch checked out, and git refuses a push to
       // such a branch unless the folder says otherwise.
@@ -4421,7 +4476,7 @@ describe('the push', () => {
     it('routes eligible automatic releases through a PR and binds eligibility to the pushed commit', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       const before = tip(at);
       const tool = gh(),
@@ -4438,7 +4493,7 @@ describe('the push', () => {
       async (reason) => {
         const at = projects();
         signed();
-        on(at);
+        on(at, 'merge');
         route(at, reason === 'assisted' ? 'assisted' : 'autonomous');
         await work('thing', 1, {
           root: at.root,
@@ -4466,7 +4521,7 @@ describe('the push', () => {
     it('opens a PR on a manual branch push with routing on, without automatic merge permission', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       await work('thing', 1, {
         root: at.root,
@@ -4484,7 +4539,7 @@ describe('the push', () => {
     it('supplies resources only in the isolated Sentinel correction until the correction succeeds', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       await releasing(at, live(true));
       const resources = [{ id: 'jetbrains-mono', directory: 'fonts' }];
@@ -4515,7 +4570,7 @@ describe('the push', () => {
     it('lets a Sentinel worker investigate in a disposable copy before the full checks and independent review', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       await releasing(at, live(true));
       const head = there(at)!;
@@ -4587,7 +4642,7 @@ describe('the push', () => {
       async (kind) => {
         const at = projects();
         signed();
-        on(at);
+        on(at, 'merge');
         route(at);
         await releasing(at, live(true));
         const head = there(at)!;
@@ -4616,7 +4671,7 @@ describe('the push', () => {
     it('rechecks and reopens only the reviewed branch after a Sentinel correction', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       const before = tip(at);
       await releasing(at, live(true));
@@ -4656,7 +4711,7 @@ describe('the push', () => {
     it('leaves a delete/modify conflict for the owner without asking an AI to restore the file', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       await releasing(at, live(true));
       const head = there(at)!;
@@ -4685,7 +4740,7 @@ describe('the push', () => {
     it('checks the verified repair tree without reading local edits or changing the task', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       await releasing(at, live(true));
       const task = at.task(1)!;
@@ -4709,7 +4764,7 @@ describe('the push', () => {
     it('distinguishes a failed merge preview from a broken default branch before requesting a fix', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       await releasing(at, live(true));
       const head = there(at)!;
@@ -4738,7 +4793,7 @@ describe('the push', () => {
     it('repairs on the current base when only the previous shared check failed, without losing upstream edits', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       await releasing(at, live(true));
       const head = there(at)!;
@@ -4792,7 +4847,7 @@ describe('the push', () => {
     it('checks a clean merge with the repaired base without moving either branch', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       await releasing(at, live(true));
       const head = there(at)!;
@@ -4844,7 +4899,7 @@ describe('the push', () => {
     it('rebuilds missing regression evidence using only the new test from the proposed tree', async () => {
       const at = projects([old(1, { kind: 'code', defect: true })]);
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       const file = 'gritship-regression-1.test.ts';
       await releasing(at, live(true), waits(), (dir) => {
@@ -4903,7 +4958,7 @@ describe('the push', () => {
     it('updates only the task branch from the exact repaired base with fresh checks and review', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       await releasing(at, live(true));
       const head = there(at)!;
@@ -4945,7 +5000,7 @@ describe('the push', () => {
     it('leaves the remote branch alone if the fresh checks omit a script from the preview', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       await releasing(at, live(true));
       const head = there(at)!;
@@ -4973,7 +5028,7 @@ describe('the push', () => {
     it('keeps the published PR through a failed repair and retries only over the saved candidate', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       await releasing(at, live(true));
       const head = there(at)!;
@@ -5046,7 +5101,7 @@ describe('the push', () => {
       async (source) => {
         const at = projects();
         signed();
-        on(at);
+        on(at, 'merge');
         route(at);
         await releasing(at, live(true));
         const head = there(at)!;
@@ -5133,7 +5188,7 @@ describe('the push', () => {
     it('keeps a repair local if it skipped a previously required check', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       await releasing(at, live(true));
       const head = there(at)!;
@@ -5163,7 +5218,7 @@ describe('the push', () => {
     it('reconciles two independently added versions of the same regular text file', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       await releasing(at, live(true), waits(), (dir) =>
         fs.writeFileSync(path.join(dir, 'theirs.txt'), 'our instructions\n'),
@@ -5204,7 +5259,7 @@ describe('the push', () => {
     it('resolves a conflict against the exact new base in isolation before checking and reviewing it', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       await releasing(at, live(true));
       const head = there(at)!;
@@ -5271,7 +5326,7 @@ describe('the push', () => {
       async (kind) => {
         const at = projects();
         signed();
-        on(at);
+        on(at, 'merge');
         route(at);
         await releasing(at, live(true));
         const head = there(at)!;
@@ -5321,7 +5376,7 @@ describe('the push', () => {
     it('returns the location of unresolved markers to the worker before discarding an incomplete conflict repair', async () => {
       const at = projects();
       signed();
-      on(at);
+      on(at, 'merge');
       route(at);
       await releasing(at, live(true));
       const head = there(at)!;
@@ -5421,7 +5476,7 @@ describe('the push', () => {
         const before = tip(at);
         fs.writeFileSync(
           path.join(at.root, 'thing', 'release.json'),
-          JSON.stringify({ on: true, url, workflow: 'open /\nexpect #ready' }),
+          JSON.stringify({ on: true, approved: 'direct', url, workflow: 'open /\nexpect #ready' }),
         );
         const camera: Camera = {
           take: async () => null,
@@ -5475,7 +5530,7 @@ describe('the push', () => {
       page.look = async () => {
         fs.writeFileSync(
           path.join(at.root, 'thing', 'release.json'),
-          JSON.stringify({ on: true, url, workflow: 'open /\nexpect #ready' }),
+          JSON.stringify({ on: true, approved: 'direct', url, workflow: 'open /\nexpect #ready' }),
         );
         return true;
       };
@@ -5669,24 +5724,31 @@ describe('the push', () => {
       expect(at.task(1)?.forged).not.toHaveProperty('held');
     });
 
-    it.each([true, false])(
-      'uses the live page verified at setup (verified = %s) for the first change',
-      async (verified) => {
+    it.each([
+      [true, false],
+      [false, false],
+      [true, true],
+    ])(
+      'checks the live page on the first change only with permission (verified = %s, granted = %s)',
+      async (verified, granted) => {
         const at = projects();
         signed();
         gitIn(at.from, 'config', 'receive.denyCurrentBranch', 'ignore');
         const before = tip(at);
         const page = live(verified, true);
         await prepareRelease(path.join(at.root, 'thing'), url, page.look);
-
+        if (granted)
+          expect(
+            (await turnRelease('thing', true, url, { root: at.root, look: page.look })).ok,
+          ).toBe(true);
         await releasing(at, page);
 
         const forged = at.task(1)?.forged;
         expect(forged).toMatchObject({ ok: true, pushed: { ok: true } });
-        expect(tip(at)).toBe(verified ? there(at) : before);
-        if (verified) {
+        expect(tip(at)).toBe(granted ? there(at) : before);
+        if (granted) {
           expect(forged).toMatchObject({ released: { ok: true, url, test: 'held' } });
-          expect(page.asked).toEqual(Array.from({ length: 2 + LOOKS }, () => url));
+          expect(page.asked).toEqual(Array.from({ length: 3 + LOOKS }, () => url));
         } else {
           expect(forged).toMatchObject({ opened: there12 });
           expect(forged).not.toHaveProperty('released');
@@ -5954,7 +6016,7 @@ describe('the push', () => {
         await closed(at);
         fs.writeFileSync(
           path.join(at.root, 'thing', 'release.json'),
-          JSON.stringify({ on: true, url: 'https://other.example/' }),
+          JSON.stringify({ on: true, approved: 'direct', url: 'https://other.example/' }),
         );
         const page = live(false);
 
@@ -6345,7 +6407,7 @@ describe('the push', () => {
       const file = (at: At) => path.join(at.root, 'thing', 'release.json');
       /** Names the script of the project, or takes it away. */
       const name = (at: At, script?: string) =>
-        fs.writeFileSync(file(at), JSON.stringify({ on: true, url, script }));
+        fs.writeFileSync(file(at), JSON.stringify({ on: true, approved: 'direct', url, script }));
       /** Stands in for the run of the script: it ends as the list says, run by run. */
       const ending = (...ends: (Checks | Error)[]) => {
         const got: { live: unknown; files: Record<string, string> }[] = [];
@@ -7037,7 +7099,7 @@ describe('going on with the change that a task has', () => {
       gitIn(at.from, 'ls-tree', '-r', '--name-only', commit).split('\n');
     /** The release is on. The live page answers as the list says, and then as its last entry says. */
     const live = (at: ReturnType<typeof projects>, ...answers: boolean[]) => {
-      const says = JSON.stringify({ on: true, url: 'https://thing.example/' });
+      const says = JSON.stringify({ on: true, approved: 'direct', url: 'https://thing.example/' });
       fs.writeFileSync(path.join(at.root, 'thing', 'release.json'), says);
       gitIn(at.from, 'config', 'receive.denyCurrentBranch', 'ignore');
       let looks = 0;
@@ -7339,7 +7401,9 @@ describe('going on with the change that a task has', () => {
     expect(github.got).toHaveLength(1);
     expect(after.rounds[0]?.forge).toEqual({ ok: true, task: 1, end: 'pushed' });
     expect(at.log().map(({ did }) => did)).toEqual(['ended', 'began', 'began']);
-    expect(after.forge.next).toBe(2);
+    expect(after.capacity).toEqual({ used: 1, limit: 1 });
+    expect(after.forge.next).toBeNull();
+    expect(setLimit('thing', 2, at.root).forge.next).toBe(2);
   });
 });
 
@@ -8665,6 +8729,94 @@ describe('regression protection', () => {
         }),
       ]),
     });
+  });
+  it('keeps a one-off fix local until Open PR and follows only that reviewed commit', async () => {
+    const at = projects([old(1, { kind: 'code', defect: true })]);
+    signed();
+    const folder = path.join(at.root, 'thing');
+    fs.writeFileSync(
+      path.join(folder, 'one.json'),
+      JSON.stringify({
+        goal: 'Follow a docs link',
+        limit: 6,
+        used: 4,
+        phase: 'preparing',
+        task: 1,
+        detail: '',
+      }),
+    );
+    fs.writeFileSync(
+      path.join(folder, 'sentinel-policy.json'),
+      JSON.stringify({ mode: 'off', requirePull: true }),
+    );
+    const edit = (dir: string) => {
+      fixLink(dir);
+      fs.writeFileSync(
+        path.join(dir, file),
+        "it('checks the link',()=>expect(link()).toBe('/docs'));\n",
+      );
+    };
+    const check: Io['check'] = async (fill) => {
+      const dir = temp('one-base-');
+      await fill(dir + path.sep);
+      if (fs.readFileSync(path.join(dir, 'README.md'), 'utf8').includes('/docs')) return green;
+      if (!fs.existsSync(path.join(dir, file))) return passed;
+      return {
+        ran: true,
+        at: passed.at,
+        left: [],
+        steps: [
+          {
+            name: 'test',
+            ok: false,
+            secs: 1,
+            out: 'FAIL ' + file + ' > checks the link\nAssertionError: expected /docs',
+          },
+        ],
+      };
+    };
+    const open = vi.fn(
+      async () => ({ ok: true, at: new Date().toISOString(), number: 7 }) as const,
+    );
+    const ai = acts({ edit }, { value: fine });
+    const build = () =>
+      work('thing', 1, { root: at.root, models: readers, ask: ai.ask, check, open });
+    expect((await build()).ok).toBe(false);
+    await withAllowance(folder, build);
+    const made = at.task(1)?.forged;
+    expect(made).toMatchObject({
+      ok: true,
+      regression: { file },
+      review: { read: true, found: [] },
+    });
+    expect(made).not.toHaveProperty('pushed');
+    expect(open).not.toHaveBeenCalled();
+    expect(gitIn(at.from, 'branch', '--list', branchOf(1))).toBe('');
+    expect((await publish('thing', 1, at.root, open)).ok).toBe(false);
+    // A crash between saving Forge's review and updating Harbor must not strand a ready patch.
+    const extra = vi.fn(async () => null);
+    resumeOne('thing', { root: at.root, preflight: extra });
+    expect(statusOf(folder)).toMatchObject({ phase: 'review', task: 1, used: 4 });
+    expect(extra).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect((await publish('thing', 1, at.root, open)).ok).toBe(true);
+    expect(open).toHaveBeenCalledOnce();
+    await publish('thing', 1, at.root, open);
+    expect(open).toHaveBeenCalledOnce();
+    const sent = at.task(1)?.forged;
+    if (!sent?.ok || !sent.pushed?.ok) throw new Error('Missing reviewed push');
+    const { commit, base } = sent.pushed;
+    if (!base) throw new Error('Missing base branch');
+    expect(
+      await follow('thing', at.root, async () => ({
+        head: branchOf(1),
+        number: 7,
+        commit,
+        base,
+        end: { as: 'merged', at: new Date().toISOString() },
+      })),
+    ).toEqual([1]);
+    expect(at.task(1)?.closed?.as).toBe('done');
   });
   it('copies only the staged test over a clean base and retains the proof for later releases', async () => {
     const at = projects([old(1, { kind: 'code', defect: true }), old(2), old(3), old(4)]);

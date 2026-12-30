@@ -105,6 +105,59 @@ const talk = (id: number, who: unknown, messages: object[], answering = false) =
   messages,
 });
 const words = (html: string) => html.split(/<[^>]*>/).filter(Boolean);
+it('reports a clean single run and a stopped preflight without starting autopilot', () => {
+  const one = {
+    goal: 'Complete checkout',
+    limit: 6,
+    used: 2,
+    phase: 'clean',
+    detail: 'No new defect.',
+  };
+  const clean = drawn({ helm: { ...facts.helm, on: false, one } });
+  expect(clean).toContain('Complete checkout');
+  expect(clean).toContain('2 of 6 AI tool starts');
+  expect(clean).toContain('Enable ongoing maintenance');
+  expect(clean).toContain('Run again');
+  const review = drawn({
+    board: {
+      ...facts.board,
+      tasks: [
+        task(7, {
+          why: 'A reader gets a 404.',
+          ...made({ regression: { file: 'links.test.js' } }),
+        }),
+      ],
+    },
+    helm: {
+      ...facts.helm,
+      on: false,
+      one: { ...one, task: 7, phase: 'review', detail: 'Reviewed the change.' },
+    },
+  });
+  expect(review).toContain('A reader gets a 404.');
+  expect(review).toContain('links.test.js');
+  const stalled = drawn({
+    board: { ...facts.board, tasks: [task(7, { ...made({ checks: failed }) })] },
+    helm: {
+      ...facts.helm,
+      on: false,
+      one: { ...one, task: 7, phase: 'stopped', detail: 'Review incomplete.' },
+    },
+  });
+  expect(stalled).toContain('Resume · 4 starts left');
+  expect(stalled).not.toContain('Enable ongoing maintenance');
+  const missing = drawn({
+    profile: { found: null },
+    helm: {
+      ...facts.helm,
+      on: false,
+      one: { ...one, used: 0, phase: 'stopped', detail: 'No test command' },
+    },
+  });
+  expect(missing).toContain('No test command');
+  expect(missing).toContain('Example only');
+  expect(missing).not.toContain('Enable ongoing maintenance');
+});
 /** The part of the page under one title. */
 const part = (html: string, title: string) =>
   html.split('<section').find((one) => one.includes(`>${title}</h2>`)) ?? '';
@@ -608,7 +661,8 @@ describe('OverviewScreen', () => {
 
   it('names a single draft recipient just once in the review queue', () => {
     const html = drawn({ signal: { drafts: [{ id: 1, name: 'Maya', site: 'maya.example' }] } });
-    const waiting = part(html, 'Waiting for you');
+    const waiting = part(html, 'Outreach');
+    expect(part(html, 'Waiting for you')).not.toContain('Maya');
     expect(waiting).toContain('href="#/p/thing/drafts"');
     expect(waiting.match(/Maya/g)).toHaveLength(1);
   });
@@ -633,8 +687,8 @@ describe('OverviewScreen', () => {
     expect(part(html, 'Waiting for you')).toContain('Task 20 · Review to approve');
     expect(part(html, 'Waiting for you')).toContain('href="#/p/thing/tasks/20"');
     expect(part(html, 'Waiting for you')).toContain('Needs you');
-    expect(part(html, 'Waiting for you')).toContain('2 outreach drafts ready to review');
-    expect(part(html, 'Waiting for you')).toContain('href="#/p/thing/drafts"');
+    expect(part(html, 'Outreach')).toContain('2 outreach drafts ready to review');
+    expect(part(html, 'Outreach')).toContain('href="#/p/thing/drafts"');
     expect(html).toContain('Last 24 hours: 1 pull request opened.');
   });
 

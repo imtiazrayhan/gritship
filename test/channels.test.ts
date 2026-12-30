@@ -225,7 +225,7 @@ describe('the channels between the page and the app', () => {
   // A project that is added starts by itself. Its first round is one of Helm like any other, so it
   // needs the same three. `add` and `read` of the engine's other files start nothing.
   it('starts a new project from the main process, with what each round of Helm gets', () => {
-    expect(main).toMatch(/import \{ add, known, read \} from '\.\/engine\/start';/);
+    expect(main).toMatch(/import \{ add, known, read, resumeOne \} from '\.\/engine\/start';/);
     expect(main).toMatch(
       /const alone = \{\s*helm: \{\s*agent: startAgent, radar: startRadar, beacon: startBeacon, post: selectedSender,?\s*\},?\s*\};/,
     );
@@ -239,6 +239,12 @@ describe('the channels between the page and the app', () => {
       "answer('projects:read', (name, going) => read(name, alone, going === true));",
     );
     expect(main).toContain("answer('projects:known', (name) => known(name));");
+    expect(main).toMatch(
+      /answer\('helm:resume', \(name\) => \{\s*resumeOne\(name, alone\);\s*return helmOf\(name\);\s*\}\);/,
+    );
+    expect(read('preload/index.ts')).toContain(
+      "resume: (name) => ipcRenderer.invoke('helm:resume', name),",
+    );
     expect(read('preload/index.ts')).toContain(
       "read: (name, going) => ipcRenderer.invoke('projects:read', name, going),",
     );

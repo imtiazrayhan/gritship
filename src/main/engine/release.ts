@@ -1,7 +1,5 @@
-// The release switch of a project, and the test of its live page. With the switch on, Forge
-// puts a change that it pushed by itself on the main branch too, and GritShip then looks at
-// the live page for a while. The live page must answer before releases can start, including
-// when a project is added. The owner can also name a script of the repo that then tests the
+// Release permission and the live page are separate. A verified URL alone never permits a
+// default-branch write. The owner can also name a script of the repo that then tests the
 // live site. No AI is asked here, and no AI can turn the switch or name the script: its file is
 // outside the folder of every job.
 import fs from 'node:fs';
@@ -16,6 +14,8 @@ import { write } from './atomic';
 import { halted } from './exec';
 import { ask, Inner, innerName, only, visit, type Asking } from './outer';
 import { find } from './profile';
+import { oneOf } from './one';
+import { policy } from './sentinelPolicy';
 import { projectsRoot, target } from './project';
 
 /** The time between two looks at the live page after a release. */
@@ -47,16 +47,21 @@ function scriptName(value: unknown): string | null {
   return /^[\w:.][\w:.-]{0,63}$/.test(name) ? name : null;
 }
 
-/** The switch of a project folder. Off when its file is not there or cannot be trusted. */
-export function stateOf(folder: string): Release {
+interface StoredRelease extends Release {
+  approved?: 'direct' | 'merge';
+  suspended?: boolean;
+}
+
+// Read older files losslessly. A stored switch is not permission to write.
+export function stateOf(folder: string): StoredRelease {
   let saved: unknown;
   try {
     saved = JSON.parse(fs.readFileSync(fileOf(folder), 'utf8'));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT' && autonomyOf(folder)) saved = OFF;
-    else return OFF;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') saved = OFF;
+    else return { ...OFF, suspended: true };
   }
-  if (!isRecord(saved)) return OFF;
+  if (!isRecord(saved)) return { ...OFF, suspended: true };
   // The address is asked for by this Mac, so one from the file is checked like one that was typed.
   const to = target(saved['url']);
   const url = to.kind === 'site' ? to.url : null;
@@ -70,12 +75,12 @@ export function stateOf(folder: string): Release {
             : 'Invalid workflow',
       }
     : {};
-  const choice = autonomyOf(folder);
-  // Only an explicit project choice authorizes a push without a site to monitor.
   return {
-    on: choice
-      ? automatic(choice, 'releases') && (!!url || (saved.url === null && !script))
-      : saved['on'] === true && url !== null,
+    on: saved.on === true && url !== null,
+    ...(saved.approved === 'merge' || saved.approved === 'direct'
+      ? { approved: saved.approved }
+      : {}),
+    ...((saved.suspended !== undefined || (!url && saved.url !== null)) && { suspended: true }),
     url,
     ...workflow,
     ...(script ? { script } : {}),
@@ -90,7 +95,35 @@ export function stateOf(folder: string): Release {
 export const livePage = (project: Pick<Project, 'repo' | 'site'>, folder: string): string | null =>
   project.repo ? stateOf(folder).url : project.site;
 
-function save(folder: string, release: Release): void {
+// The Standard switch used to be set by a successful URL check. Only a
+// deliberate grant can distinguish a release from monitoring on those Macs.
+export function effective(folder: string): Release {
+  const { on, approved, suspended, ...checks } = stateOf(folder);
+  const choice = autonomyOf(folder);
+  const viaPull = policy(folder).requirePull;
+  const route = viaPull ? 'merge' : 'direct';
+  const enabled = choice
+    ? automatic(choice, 'releases') &&
+      (!choice.delivery || choice.delivery === route) &&
+      (!!checks.url || !checks.script)
+    : on && approved === route;
+  return {
+    ...checks,
+    on: !suspended && enabled && !oneOf(folder),
+    ...(!choice && on && !approved && { confirm: true }),
+  };
+}
+
+const verifying = new Map<string, symbol>();
+
+export function clearReleaseGrant(folder: string) {
+  verifying.delete(folder);
+  const { url, script, workflow, on, approved, suspended } = stateOf(folder);
+  if (approved || on || (suspended && fs.existsSync(fileOf(folder))))
+    save(folder, { on: false, url, script, workflow });
+}
+
+function save(folder: string, release: StoredRelease): void {
   write(fileOf(folder), release);
 }
 
@@ -101,12 +134,14 @@ function save(folder: string, release: Release): void {
  * on without a saved page or the new address is invalid.
  */
 export function namePage(folder: string, url: unknown): boolean {
-  // Read by `stateOf`, so a file that says "on" without a page does not go on by getting one.
-  const now = stateOf(folder);
+  const now = effective(folder);
   if (now.on) return now.url !== null;
+  const choice = autonomyOf(folder);
+  if (choice && automatic(choice, 'releases')) return false;
   const to = target(url);
   if (to.kind !== 'site') return false;
-  save(folder, { ...now, url: to.url });
+  verifying.delete(folder);
+  save(folder, { on: false, url: to.url, script: now.script, workflow: now.workflow });
   return true;
 }
 
@@ -148,10 +183,9 @@ export async function prepareRelease(
   }
   const to = target(url);
   if (to.kind !== 'site' || innerName(to.host)) return 'link';
-  const on = await look(to.url);
-  // Keep the verified setting for a later return to standard. An explicit policy overrides it.
-  save(folder, { on, url: to.url });
-  return on ? undefined : 'down';
+  const answered = await look(to.url);
+  save(folder, { on: false, url: to.url });
+  return answered ? undefined : 'down';
 }
 
 /**
@@ -256,7 +290,7 @@ export interface Io {
 /** The release switch of a project. Off for a project that is not there. */
 export function known(name: unknown, root = projectsRoot): Release {
   const project = find(name, root);
-  return project?.repo ? stateOf(path.join(root, project.name)) : OFF;
+  return project?.repo ? effective(path.join(root, project.name)) : OFF;
 }
 
 /**
@@ -274,23 +308,48 @@ export async function turn(
   const project = find(name, root);
   if (!project) return { ok: false, why: 'unknown', release: OFF };
   const folder = path.join(root, project.name);
-  const now = stateOf(folder);
-  const not = (why: Unturned): Turned => ({ ok: false, why, release: now });
+  const not = (why: Unturned): Turned => ({ ok: false, why, release: effective(folder) });
   if (!project.repo) return not('repo');
-  const next = async (): Promise<Release | Unturned> => {
-    if (on !== true) return { ...now, on: false };
-    const to = target(url);
-    if (to.kind !== 'site') return 'link';
-    // Read again after the look, which takes a while: the owner may have named a script since.
-    return (await look(to.url)) ? { ...stateOf(folder), on: true, url: to.url } : 'down';
-  };
-  const release = await next();
-  if (typeof release === 'string') return not(release);
-  const choice = autonomyOf(folder);
-  if (choice && automatic(choice, 'releases') !== release.on)
-    saveAutonomy(folder, toggle(choice, 'releases'));
-  save(folder, release);
-  return { ok: true, release };
+  if (on === true && oneOf(folder)) return not('changed');
+  const route = policy(folder).requirePull ? 'merge' : 'direct';
+  const operation = Symbol();
+  verifying.set(folder, operation);
+  try {
+    let page = stateOf(folder).url;
+    if (on === true) {
+      const to = target(url);
+      if (to.kind !== 'site') return not('link');
+      if (!(await look(to.url))) return not('down');
+      page = to.url;
+    }
+    const current = find(name, root);
+    if (
+      verifying.get(folder) !== operation ||
+      !current ||
+      current.added !== project.added ||
+      current.repo !== project.repo ||
+      policy(folder).requirePull !== (route === 'merge')
+    )
+      return not('changed');
+    const { script, workflow } = stateOf(folder);
+    const choice = autonomyOf(folder);
+    // A temporary project policy must never leave a grant behind in Standard.
+    save(folder, {
+      on: on === true && !choice,
+      url: page,
+      script,
+      workflow,
+      ...(on === true && !choice && { approved: route }),
+    });
+    if (choice) {
+      const next =
+        automatic(choice, 'releases') === (on === true) ? choice : toggle(choice, 'releases');
+      saveAutonomy(folder, { ...next, delivery: on === true ? route : 'review' });
+    }
+    return { ok: true, release: effective(folder) };
+  } finally {
+    if (verifying.get(folder) === operation) verifying.delete(folder);
+  }
 }
 
 /**
@@ -307,12 +366,12 @@ export function choose(
   const project = find(name, root);
   if (!project) return { ok: false, why: 'unknown', release: OFF };
   const folder = path.join(root, project.name);
-  const now = stateOf(folder);
+  const now = effective(folder);
   if (!project.repo) return { ok: false, why: 'repo', release: now };
   const none = typeof script === 'string' && script.trim() === '';
   const named = scriptName(script);
   if (!none && !named) return { ok: false, why: 'script', release: now };
-  const release = { ...now };
+  const release = stateOf(folder);
   if (named) release.script = named;
   else delete release.script;
   if (workflow !== undefined) {
@@ -321,8 +380,9 @@ export function choose(
     if (workflow.trim()) release.workflow = workflow.trim();
     else delete release.workflow;
   }
+  if (!now.on && !now.url && now.script && autonomyOf(folder)) release.suspended = true;
   save(folder, release);
-  return { ok: true, release };
+  return { ok: true, release: effective(folder) };
 }
 
 /**
@@ -334,27 +394,33 @@ export async function setUrl(name: unknown, url: unknown, io: Partial<Io> = {}):
   const project = find(name, root);
   if (!project) return { ok: false, why: 'unknown', release: OFF };
   const folder = path.join(root, project.name);
-  const now = stateOf(folder);
-  const not = (why: Unturned): Turned => ({ ok: false, why, release: now });
+  const now = effective(folder);
+  const not = (why: Unturned): Turned => ({ ok: false, why, release: effective(folder) });
   if (!project.repo) return not('repo');
-  const trimmed = typeof url === 'string' ? url.trim() : '';
-  if (!trimmed) {
-    if (now.on) return not('link');
-    const release: Release = {
-      ...now,
-      url: null,
-    };
-    save(folder, release);
-    return { ok: true, release };
-  }
+  if (typeof url !== 'string') return not('link');
+  const trimmed = url.trim();
   const to = target(trimmed);
-  if (to.kind !== 'site') return not('link');
-  if (now.on && !(await look(to.url))) return not('down');
-  const fresh = stateOf(folder);
-  const release: Release = {
-    ...fresh,
-    url: to.url,
-  };
-  save(folder, release);
-  return { ok: true, release };
+  if (trimmed && to.kind !== 'site') return not('link');
+  const page = to.kind === 'site' ? to.url : null;
+  if (now.on && !page) return not('link');
+  const operation = Symbol();
+  verifying.set(folder, operation);
+  try {
+    if (now.on && page && !(await look(page))) return not('down');
+    const current = find(name, root);
+    if (
+      verifying.get(folder) !== operation ||
+      !current ||
+      current.added !== project.added ||
+      current.repo !== project.repo
+    )
+      return not('changed');
+    const fresh = stateOf(folder);
+    const choice = autonomyOf(folder);
+    if (!now.on && choice && automatic(choice, 'releases')) fresh.suspended = true;
+    save(folder, { ...fresh, url: page });
+    return { ok: true, release: effective(folder) };
+  } finally {
+    if (verifying.get(folder) === operation) verifying.delete(folder);
+  }
 }

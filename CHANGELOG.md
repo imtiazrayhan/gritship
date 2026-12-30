@@ -6,6 +6,9 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Added
 
+- Find one bug investigates one user action in a GitHub repository. The run has six AI tool starts, keeps changes local for review, and follows the PR after you choose Open PR.
+- Harbor shows the next decision, failed checks, unfinished changes and recent activity. The team map opens on demand.
+
 - Helm separates checked direct pushes and merged PRs from confirmed deployments and behavior checks. Agent performance also shows linked product readings, pending drafts and recorded outreach results.
 - The pull request queue groups checks that GitHub billing prevented from starting. Sentinel reviews clean managed PRs ahead of unrelated conflicts and can finish a fresh recheck and independent review in one pass.
 - Forge and Sentinel recognize simple Node test commands with multiple file patterns and existing standalone `scripts/*.test.mjs` suites. Helm asks for guidance after two attempts stop for the same missing regression evidence.
@@ -28,6 +31,10 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Changed
 
+- A verified website URL enables monitoring only. New repositories leave merging to you. Choose automatic PR merges or direct pushes separately. Older Standard settings with unclear release permission wait for confirmation.
+- Ongoing maintenance defaults to one unfinished change. Helm can allow two or three. Existing projects over the limit keep their work and continue following PRs.
+- New maintenance projects leave outreach off unless you authorize a sender. The first manual search drafts up to three examples. Ordinary drafts have their own count. Uncertain delivery still needs a decision.
+
 - With **All verified GritShip repairs**, Sentinel can resolve incomplete local reviews and verify narrowly scoped Vitest worker limits or added Turbo build prerequisites. Fresh checks and independent review must confirm the repair preserves coverage. The PR queue shows when verification is pending.
 - Signal checks the audience, the gap a pitch would fill and whether email is appropriate before drafting. It can suggest internal pages without Pulse, ask for a curated tool listing or propose a contextual link swap. Swaps always wait for your review.
 - Forge and Beacon get one more pass on unfinished review findings in the same draft. They record any findings still open on the task. Offline checks set `GRITSHIP_ISOLATED_CHECK=1` to distinguish them from ordinary CI.
@@ -37,6 +44,10 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - Helm excludes outside PRs, drafts and held PRs from the backlog pause when it checks GitHub.
 
 ### Fixed
+
+- PR checks rotate through large queues across restarts. Reviews Sentinel can carry out stay out of the owner count until a decision is needed.
+- Saved projects remain accessible when AI tools disconnect. Task details wrap on keyboard focus and the State column stays aligned on narrow windows.
+- Progress distinguishes a responding page from a confirmed deployment and a verified change in behavior.
 
 - A fix that lands separately can retire a shared repair task while preserving its checked local draft. Sentinel leaves published repair PRs for review, excludes obsolete repairs from the backlog pause and rechecks affected PRs against the current default branch.
 - Sentinel can finish a verified repair after the target branch advances when the proposed merge preserves the exact patch. It prioritizes green repairs and uses fresh checks and independent review from the same pass without repeating them. The final reviewer now receives evidence when the same test failed on the original code and passed on the proposed merge.

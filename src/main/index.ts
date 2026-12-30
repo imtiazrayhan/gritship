@@ -80,6 +80,7 @@ import {
   pauseAll,
   round,
   setAutonomy,
+  setLimit,
   setQuiet,
   tick,
   turn,
@@ -144,7 +145,7 @@ import {
   source,
   type Post,
 } from './engine/signal';
-import { add, known, read } from './engine/start';
+import { add, known, read, resumeOne } from './engine/start';
 import { suggest } from './engine/suggest';
 import { sweep } from './engine/sweep';
 import { usageSummary } from './engine/usage';
@@ -721,6 +722,11 @@ function start(): void {
   answer('helm:content', (name, on) => turnContent(name, on));
   answer('helm:signal', (name, on) => turnSignal(name, on));
   // Two times of the day are taken, or null, and nothing else.
+  answer('helm:resume', (name) => {
+    resumeOne(name, alone);
+    return helmOf(name);
+  });
+  answer('helm:limit', (name, limit) => setLimit(name, limit));
   answer('helm:quiet', (name, quiet) => setQuiet(name, quiet));
   answer('helm:answer', (name, start) => agree(name, start));
   answer('helm:round', (name) =>
@@ -817,7 +823,7 @@ function start(): void {
   answer('signal:outreach', (name, action) =>
     changeOutreach(name, action, (only) => mailboxOf(name, doors(name, only))),
   );
-  answer('signal:run', (name) => runSignal(name));
+  answer('signal:run', (name) => runSignal(name, { sample: true }));
   // The number of a draft is only compared with the numbers on the record, and only the two
   // things that an owner can do with a draft are taken.
   answer('signal:mark', (name, id, as) => mark(name, id, as));

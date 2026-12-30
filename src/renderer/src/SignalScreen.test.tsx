@@ -125,6 +125,7 @@ describe('the screen of Signal', () => {
     const html = drawn(fresh, { said: { signal: 'Try again.' } });
     expect(open(html)).toEqual([['note problem', 'Try again.']]);
     expect(html).toMatch(/Numbers.*Before the first run.*A run sends nothing/);
+    expect(html).toContain('up to three emails');
     expect(html).not.toContain('Latest runs');
     expect(drawn({ ...fresh, signal: { ...fresh.signal, running: true } })).not.toContain(
       'Before the first run',

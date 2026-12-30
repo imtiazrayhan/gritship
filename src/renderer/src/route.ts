@@ -208,15 +208,15 @@ export function hashOf(route: Route): string {
 /** The address of a place in a project. */
 export const to = (name: string, place: Place): string => hashOf({ at: 'project', name, place });
 
-/**
- * The screen that the app shows. Nothing in the app works without an AI, so until a tool is ready
- * it is the one of the AI tools, whatever the address names. `asked` is what the address names, or
- * null when it names nothing. `ai` is null until the app said what tools there are, and `failed` is
- * true when it could not. Before the one or the other there is no screen.
- */
-export function shown(asked: Route | null, ai: AiState | null, failed: boolean): Route | null {
+// Saved projects and stop controls remain usable when a tool signs out.
+export function shown(
+  asked: Route | null,
+  ai: AiState | null,
+  failed: boolean,
+  saved = false,
+): Route | null {
   if (!ai && !failed) return null;
-  if (!ai?.models) return { at: 'tools' };
+  if (!ai || (!ai.models && !saved)) return { at: 'tools' };
   return asked ?? { at: 'projects' };
 }
 

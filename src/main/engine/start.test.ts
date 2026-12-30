@@ -17,6 +17,7 @@ import {
   agree,
   known as helmOf,
   setAutonomy,
+  setLimit,
   tick,
   turn,
   turnBeacon,
@@ -28,6 +29,7 @@ import { known as mailOf } from './mail';
 import { load as profileOf } from './profile';
 import { add as addOnly, list } from './project';
 import { known as releaseOf, turn as turnRelease } from './release';
+import { policy } from './sentinelPolicy';
 import { known as servicesOf, turnGithub, turnSpeed } from './services';
 import { known as signalOf } from './signal';
 import { add, known, read, type Io } from './start';
@@ -187,6 +189,98 @@ function origin(): string {
   );
   return source;
 }
+
+describe('Find one bug', () => {
+  const goal = 'A buyer completes checkout';
+  it.each(['clean', 'missing tests', 'unproved'] as const)(
+    'stops after a %s result without recurring work',
+    async (result) => {
+      const { io, root, order, put, good } = world();
+      const scan = vi.fn(async (name: string, action: string) => {
+        expect(action).toBe(goal);
+        const board = await io.helm!.radar!(name);
+        if (result === 'clean') put(name, 'board.json', { tasks: [], last: good(0) });
+        else
+          put(name, 'board.json', {
+            tasks: [{ ...board.tasks[0], added: board.last!.at, defect: true, kind: 'code' }],
+            last: board.last,
+          });
+        return boardOf(name, root);
+      });
+      const added = await add(
+        REPO,
+        {
+          ...io,
+          preflight: async () => (result === 'missing tests' ? 'No test command' : null),
+          scan,
+        },
+        undefined,
+        { mode: 'once', goal },
+      );
+      expect(added.ok).toBe(true);
+      const get = () => helmOf('thing', root);
+      await vi.waitFor(() =>
+        expect(get().one?.phase).toBe(result === 'clean' ? 'clean' : 'stopped'),
+      );
+      expect(get()).toMatchObject({
+        on: false,
+        signal: { on: false },
+        forge: { on: false },
+        one: { goal, limit: 6 },
+      });
+      expect(known('thing', root).starts).toBeUndefined();
+      expect(order).toEqual(
+        result === 'missing tests'
+          ? []
+          : result === 'clean'
+            ? ['read thing', 'radar thing']
+            : ['read thing', 'radar thing', 'forge thing'],
+      );
+      const before = [...order];
+      await tick({ ...io.helm, root, pulls: async () => [] });
+      expect(order).toEqual(before);
+      expect(get().one?.detail).toBeTruthy();
+      expect(() => setAutonomy('thing', { mode: 'full', delivery: 'direct' }, root)).toThrow(
+        /investigation/,
+      );
+      expect(
+        (await turnRelease('thing', true, 'example.com', { root, look: async () => true })).ok,
+      ).toBe(false);
+      expect(releaseOf('thing', root).on).toBe(false);
+      if (result !== 'clean') {
+        expect(turn('thing', true, root).on).toBe(false);
+        expect(get().one?.goal).toBe(goal);
+      } else {
+        expect(turn('thing', true, root)).toMatchObject({ on: true, signal: { on: false } });
+        expect(get().one).toBeUndefined();
+      }
+    },
+  );
+  it.each([
+    'maintenance',
+    { mode: 'full', delivery: 'review' },
+    { mode: 'custom', automatic: ['documentation'] },
+  ])('keeps prospecting and sending off for ongoing maintenance with %j', async (options) => {
+    const { root, io, order, over } = world();
+    expect((await add(REPO, io, undefined, options)).ok).toBe(true);
+    await over('thing');
+    expect(helmOf('thing', root)).toMatchObject({
+      on: true,
+      signal: { on: false },
+      forge: { on: true },
+    });
+    expect(order).not.toContain('signal thing');
+  });
+  it('rejects a missing goal and a website-only investigation before project creation', async () => {
+    const { io, root } = world();
+    for (const [link, goal] of [
+      [REPO, '  '],
+      [SITE, 'Signup'],
+    ])
+      expect(await add(link, io, undefined, { mode: 'once', goal })).toMatchObject({ ok: false });
+    expect(fs.existsSync(path.join(root, 'thing'))).toBe(false);
+  });
+});
 
 const REPO = 'github.com/owner/thing';
 const SITE = 'example.com';
@@ -683,15 +777,16 @@ describe('automatic changes and pending questions from earlier versions', () => 
     };
   };
 
-  it('starts both kinds of eligible work in the same first round for a new repo', async () => {
+  it('reserves the last slot once when both workers are eligible for a new repo', async () => {
     const { now, wrote, order, say } = await writer(add);
 
     expect(now()).toMatchObject(all);
     expect(now()).not.toHaveProperty('asks');
     expect(now().rounds).toHaveLength(1);
-    expect(now().rounds[0]).toMatchObject({ forge: { task: 1 }, content: { task: 9 } });
+    expect(now().rounds[0]).toMatchObject({ forge: { task: 1 } });
+    expect(now().capacity).toEqual({ used: 1, limit: 1 });
     expect(order).toContain('forge thing');
-    expect(wrote()).toBe(1);
+    expect(wrote()).toBe(0);
     expect(say(false)).toMatchObject(all);
   });
 
@@ -711,7 +806,8 @@ describe('automatic changes and pending questions from earlier versions', () => 
   });
 
   it('has Beacon begin at once after a yes, beside Forge', async () => {
-    const { say, now, wrote, order } = await writer();
+    const { say, now, wrote, order, root } = await writer();
+    setLimit('thing', 2, root);
 
     expect(say(true)).toMatchObject({ forge: { on: true }, content: { on: true } });
 
@@ -1096,7 +1192,16 @@ describe('the defaults of a new project', () => {
     expect(mailOf(home, 'thing')).toMatchObject([sender]);
   });
 
-  it('restores standard release and task rules after a custom project with a verified URL', async () => {
+  it('requires a human merge on a new repo even with a responding monitor', async () => {
+    const { root, io, over } = world();
+    await add(REPO, { ...io, look: async () => true }, 'product.example');
+    await over('thing');
+    expect(servicesOf('thing', root).speed).toBe(true);
+    expect(releaseOf('thing', root)).toEqual({ on: false, url: 'https://product.example/' });
+    expect(policy(path.join(root, 'thing'))).toMatchObject({ requirePull: true, mode: 'off' });
+  });
+
+  it('returns to standard without granting a release from a verified URL', async () => {
     const { root, io, over, has } = world();
     await add(REPO, { ...io, look: async () => true }, 'product.example', {
       mode: 'custom',
@@ -1107,10 +1212,12 @@ describe('the defaults of a new project', () => {
     expect(boardOf('thing', root).tasks[0]?.approval).toBe(true);
     expect(setAutonomy('thing', 'standard', root).autonomy).toBeUndefined();
     expect(has('thing', 'autonomy.json')).toBe(false);
-    expect(releaseOf('thing', root).on).toBe(true);
+    expect(releaseOf('thing', root).on).toBe(false);
     expect(boardOf('thing', root).tasks[0]?.approval).toBeUndefined();
     await turnRelease('thing', false, '', { root });
     setAutonomy('thing', { mode: 'full' }, root);
+    expect(releaseOf('thing', root).on).toBe(false);
+    setAutonomy('thing', { mode: 'full', delivery: 'direct' }, root);
     expect(releaseOf('thing', root).on).toBe(true);
     setAutonomy('thing', 'standard', root);
     expect(releaseOf('thing', root).on).toBe(false);
@@ -1118,7 +1225,7 @@ describe('the defaults of a new project', () => {
 
   it('removes permission to release without a URL only on an explicit return to standard', async () => {
     const { root, io, over } = world();
-    await add(REPO, io, undefined, { mode: 'full' });
+    await add(REPO, io, undefined, { mode: 'full', delivery: 'direct' });
     await over('thing');
     for (const bad of [undefined, null, { mode: 'standard', automatic: ['releases'] }])
       expect(() => setAutonomy('thing', bad, root)).toThrow(/automation/);
@@ -1131,7 +1238,7 @@ describe('the defaults of a new project', () => {
 
   it('never silently drops a malformed live check from an automatic release', async () => {
     const { root, io } = world();
-    const result = await add(REPO, io, 'http://127.0.0.1', { mode: 'full' });
+    const result = await add(REPO, io, 'http://127.0.0.1', { mode: 'full', delivery: 'direct' });
     expect(result).toMatchObject({ ok: false, why: 'failed' });
     expect(list(root)).toEqual([]);
   });
@@ -1141,7 +1248,7 @@ describe('the defaults of a new project', () => {
     const choice = { mode: 'custom', automatic: ['documentation'] };
     await add(REPO, { ...io, look: async () => true }, 'product.example', choice);
     await over('thing');
-    expect(order).toEqual(firstJobs.slice(0, -1));
+    expect(order).toEqual(['read thing', 'radar thing', 'beacon thing']);
     expect(boardOf('thing', root).tasks[0]).toMatchObject({ approval: true });
     expect(helmOf('thing', root)).toMatchObject({ autonomy: choice, forge: { next: null } });
     expect(releaseOf('thing', root)).toEqual({ on: false, url: 'https://product.example/' });
@@ -1150,12 +1257,25 @@ describe('the defaults of a new project', () => {
     expect(helmOf('thing', root).autonomy).toEqual(choice);
   });
 
+  it.each(['merge', 'direct'] as const)('grants only the selected %s route', async (delivery) => {
+    const { root, io, over } = world();
+    await add(REPO, io, undefined, { mode: 'full', delivery });
+    await over('thing');
+    expect(releaseOf('thing', root).on).toBe(true);
+    expect(policy(path.join(root, 'thing'))).toMatchObject({
+      mode: delivery === 'merge' ? 'autonomous' : 'off',
+      requirePull: delivery === 'merge',
+    });
+    setAutonomy('thing', 'standard', root);
+    expect(releaseOf('thing', root).on).toBe(false);
+  });
+
   it('can authorize releases to main without a live URL and revoke them later', async () => {
     const { root, io, over, order } = world();
-    await add(REPO, io, undefined, { mode: 'full' });
+    await add(REPO, io, undefined, { mode: 'full', delivery: 'direct' });
     await over('thing');
     expect(order).toContain('forge thing');
-    expect(helmOf('thing', root).autonomy).toEqual({ mode: 'full' });
+    expect(helmOf('thing', root).autonomy).toEqual({ mode: 'full', delivery: 'direct' });
     expect(releaseOf('thing', root)).toEqual({ on: true, url: null });
     await turnRelease('thing', false, '', { root });
     expect(releaseOf('thing', root).on).toBe(false);
@@ -1205,7 +1325,9 @@ describe('the defaults of a new project', () => {
     const url = 'https://product.example/home';
     expect(look.mock.calls).toEqual([[url]]);
     expect(added).not.toHaveProperty('liveIssue');
-    expect(releaseOf('thing', root)).toEqual({ on: true, url });
+    expect(releaseOf('thing', root)).toEqual({ on: false, url });
+    await turnRelease('thing', true, url, { root, look: async () => true });
+    expect(releaseOf('thing', root).on).toBe(true);
     expect(servicesOf('thing', root)).toEqual({ github: true, gmail: false, speed: true });
     await over('thing');
     expect(order).toEqual(firstJobs);
@@ -1274,7 +1396,17 @@ describe('the defaults of a new project', () => {
       ...{ ...task, id: 10 + n, key: `more-${n}`, title: `Another matter ${n}`, auto: true },
     }));
     put('thing', 'board.json', { tasks: more, last: boardOf('thing', root).last });
-    for (let looks = 0; looks < 6; looks++) await tick({ ...io.helm, root });
+    for (let looks = 0; looks < 6; looks++) {
+      await tick({ ...io.helm, root });
+      const { tasks, last } = boardOf('thing', root);
+      expect(tasks.filter((t) => !t.closed && t.forged)).toHaveLength(1);
+      put('thing', 'board.json', {
+        tasks: tasks.map((t) =>
+          t.forged ? { ...t, closed: { as: 'done', at: new Date().toISOString() } } : t,
+        ),
+        last,
+      });
+    }
 
     expect(order.filter((what) => what === 'forge thing')).toHaveLength(7);
     expect(boardOf('thing', root).tasks.filter((task) => task.forged)).toHaveLength(6);

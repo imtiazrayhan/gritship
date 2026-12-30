@@ -54,7 +54,7 @@ export function Shell({
               <kbd>⌘ K</kbd>
             </button>
           )}
-          {project && helm && project.state.facts.profile?.found && (
+          {project && helm && !helm.one && project.state.facts.profile?.found && (
             <label>
               Autopilot
               <button

@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Finding } from '../shared/doctor';
-import { installer, managerOf, tools, type Manager } from './engine/check';
+import { installer, managerOf, plan, tools, type Manager } from './engine/check';
 import { free, full } from './engine/disk';
 import { exec, PLACES } from './engine/exec';
 import { list, projectsRoot } from './engine/project';
@@ -70,7 +70,7 @@ async function aboutGit({ dirs, xcode }: Mac): Promise<Finding[]> {
   ];
 }
 
-async function aboutGh({ dirs }: Mac): Promise<Finding[]> {
+async function aboutGh({ dirs }: Mac, strict = false): Promise<Finding[]> {
   const bin = find(dirs);
   const none = 'GritShip makes no pull request for the changes that it pushes';
   if (!bin) {
@@ -82,6 +82,13 @@ async function aboutGh({ dirs }: Mac): Promise<Finding[]> {
     ];
   }
   const { code, out, err } = await ask(bin, ['auth', 'status', '--hostname', 'github.com']);
+  if (strict && code !== 0)
+    return [
+      {
+        text: 'Verify GitHub CLI access on this Mac before starting.',
+        commands: ['gh auth status'],
+      },
+    ];
   // gh also ends with 1 when it cannot reach GitHub. That says nothing about the sign-in.
   return code !== 0 && /not logged in|token in .* is invalid/i.test(out + err)
     ? [
@@ -119,6 +126,20 @@ function aboutPackages(clones: readonly string[], { dirs }: Mac): Finding[] {
           },
         ],
   );
+}
+
+export async function beforeOne(clone: string, on = mac()): Promise<string | null> {
+  const checks = plan(clone, ['test'], true);
+  if (!checks.ok)
+    return checks.why === 'none'
+      ? 'No supported test command was found. Add a test script before trying a fix.'
+      : 'Check your package manager and lockfile before trying a fix.';
+  const issues = [
+    ...(await aboutGit(on)),
+    ...aboutPackages([clone], on),
+    ...(await aboutGh(on, true)),
+  ];
+  return issues[0]?.text ?? null;
 }
 
 /** All that is missing. Only the space on the disk counts for somebody who has no repo here. */

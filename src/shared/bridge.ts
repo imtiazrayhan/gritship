@@ -74,7 +74,11 @@ export interface Bridge {
      * Makes a project from a link. For a repo this clones it, which can take minutes. The project
      * starts on its own. A verified live URL enables auto-deploy for a new repo.
      */
-    add(link: string, liveUrl?: string, choice?: Helm['autonomy']): Promise<Added>;
+    add(
+      link: string,
+      liveUrl?: string,
+      choice?: Helm['autonomy'] | import('./one').OneRequest | 'maintenance',
+    ): Promise<Added>;
     /** What is known of a project, and whether an AI reads it now. No AI is asked. */
     known(name: string): Promise<Known>;
     /**
@@ -137,6 +141,8 @@ export interface Bridge {
   helm: {
     /** The switches of Helm for a project, what its last rounds did, whether one goes on, when the next runs of Radar, of Beacon, of Signal and of the user's own agents are due, and the task that it would give Forge next. No AI is asked. */
     known(name: string): Promise<Helm>;
+    resume(name: string): Promise<Helm>;
+    limit(name: string, limit: number): Promise<Helm>;
     /** Switches Helm on or off for a project. */
     turn(name: string, on: boolean): Promise<Helm>;
     /**

@@ -1,21 +1,36 @@
-// A new project's first successful reading starts Helm and its agents. Keep the pending start
+// An ongoing project starts Helm after its first successful reading. Keep the pending start
 // on disk so a failed or interrupted reading can still start the project on the next try.
 import path from 'node:path';
 import type { Known, Read } from '../../shared/profile';
 import type { Added, LiveIssue, Project } from '../../shared/project';
 import { begin, finish, inTurn, mark, owe, owes, round, type Io as HelmIo } from './helm';
-import { find, known as readingOf, read as readProject, type Io as ReadIo } from './profile';
-import { add as addProject, projectsRoot, type Io as AddIo } from './project';
-import { parseAutonomy, saveAutonomy, sameSender } from './autonomy';
+import { beforeOne } from '../doctor';
+import { oneOf, prepareOne, statusOf, updateOne, withAllowance } from './one';
+import { halted, withScope } from './exec';
+import { isRecord } from './ask';
+import { run as scanBoard, known as boardOf } from './board';
+import { work, readyForPull, mend } from './forge';
+import {
+  find,
+  known as readingOf,
+  read as readProject,
+  readers,
+  type Io as ReadIo,
+} from './profile';
+import { add as addProject, projectsRoot, target, type Io as AddIo } from './project';
+import { routeDelivery } from './sentinelPolicy';
+import { requestedAutonomy, saveAutonomy, sameSender } from './autonomy';
 import { automatic } from '../../shared/autonomy';
 import { known as senders, prepareSender } from './mail';
 import { prepareRelease } from './release';
 import { prepareServices } from './services';
 
 export interface Io {
+  preflight: (clone: string) => Promise<string | null>;
+  scan: (name: string, goal: string) => ReturnType<typeof scanBoard>;
   /** The folder that holds the projects. */
   root: string;
-  /** Checks the live page before enabling automatic releases. */
+  /** Checks whether the monitor answers at setup. */
   look: (url: string) => Promise<boolean>;
   /** What each of the three parts gets beside that folder. */
   add: Partial<AddIo>;
@@ -75,6 +90,113 @@ function start(
   return reading;
 }
 
+const reviewed = {
+  phase: 'review',
+  detail:
+    'Regression reproduced on the original code. The patch passed checks and review. Inspect the diff before opening a PR.',
+} as const;
+
+// This flow owns no recurring timers. An interrupted pass stays on disk until
+// the owner resumes it, even when an AI tool becomes available again.
+function investigate(project: Project, folder: string, io: Partial<Io>) {
+  const { root = projectsRoot } = io;
+  const { name } = project;
+  const run = oneOf(folder);
+  if (!run?.goal) return;
+  void withScope(name, () =>
+    withAllowance(folder, () =>
+      inTurn(folder, async () => {
+        const stopped = () => halted() || find(name, root)?.added !== project.added;
+        const hold = (detail: string) => {
+          if (find(name, root)?.added !== project.added) return;
+          const state = oneOf(folder);
+          updateOne(folder, {
+            phase: 'stopped',
+            detail:
+              state && state.used >= state.limit
+                ? 'The AI tool allowance ran out. ' + detail
+                : detail,
+          });
+        };
+        try {
+          const issue = await (io.preflight ?? beforeOne)(path.join(folder, 'repo'));
+          if (issue) return hold(issue);
+          if (stopped()) return hold('Stopped before the project reading.');
+          if (!(await (io.read?.models ?? readers)())?.length)
+            return hold('Connect an AI tool before investigating.');
+          if (stopped()) return hold('Stopped before the project reading.');
+          if (!readingOf(name, root).profile) {
+            updateOne(folder, { phase: 'reading', detail: 'Reading your project.' });
+            const read = await readProject(name, { ...io.read, root });
+            if (!read.ok || stopped()) return hold('The project reading did not finish.');
+          }
+          let task = boardOf(name, root).tasks.find((t) => t.id === run.task);
+          if (!task) {
+            updateOne(folder, {
+              phase: 'scanning',
+              detail: 'Checking the user action against the code.',
+            });
+            const board = await (io.scan?.(name, run.goal) ??
+              scanBoard(name, { root, goal: run.goal }));
+            if (!board.last?.ok || stopped()) return hold('The investigation did not finish.');
+            task = board.tasks.find(
+              (t) => t.added === board.last?.at && t.auto && t.defect && !t.outside && !t.closed,
+            );
+            if (!task) {
+              updateOne(folder, {
+                phase: 'clean',
+                detail: 'No new, reproducible defect was selected. ' + board.last.summary,
+              });
+              return;
+            }
+            updateOne(folder, {
+              phase: 'preparing',
+              task: task.id,
+              detail: 'Preparing and reviewing a local fix.',
+            });
+          }
+          if (stopped() || task.closed || (task.forged?.ok && task.forged.pushed?.ok))
+            return hold('Review the saved task before continuing.');
+          const result = task.forged?.ok
+            ? await mend(name, task.id, { root })
+            : await (io.helm?.forge?.(name, task.id, false) ?? work(name, task.id, { root }));
+          if (!result.ok || stopped()) return hold('The local fix did not finish.');
+          const fixed = result.board.tasks.find((t) => t.id === task.id);
+          if (!fixed || !readyForPull(fixed))
+            return hold(
+              'The fix needs regression evidence, passing checks and a clean review. See the task for details.',
+            );
+          updateOne(folder, reviewed);
+        } catch {
+          hold('The investigation stopped. Review the available evidence before continuing.');
+        }
+      }),
+    ),
+  ).catch(() => console.error('Could not save the investigation status.'));
+}
+
+export function resumeOne(name: unknown, io: Partial<Io> = {}) {
+  const root = io.root ?? projectsRoot;
+  const project = find(name, root);
+  if (!project?.repo) return;
+  const folder = path.join(root, project.name);
+  const run = statusOf(folder);
+  if (!run?.goal) return;
+  const task = run.task
+    ? boardOf(project.name, root).tasks.find((t) => t.id === run.task)
+    : undefined;
+  if (run.phase !== 'stopped' && run.phase !== 'clean' && !(run.phase === 'review' && task?.closed))
+    return;
+  if (task && !task.closed && task.forged?.ok) {
+    if (task.forged.pushed?.ok) return;
+    if (readyForPull(task)) return updateOne(folder, reviewed);
+  }
+  if (run.used >= run.limit || run.phase === 'clean' || task?.closed) {
+    prepareOne(folder, run.goal, task && !task.closed ? task.id : undefined);
+  } else updateOne(folder, { phase: 'reading', detail: 'Resuming the investigation.' });
+  investigate(project, folder, io);
+}
+
 /**
  * Makes a project from a link, as `add` in project.ts does, and has it start by itself. The answer
  * does not wait for that, and the reading waits for its turn among the jobs that GritShip began by
@@ -87,8 +209,18 @@ export async function add(
   options?: unknown,
 ): Promise<Added> {
   const { root = projectsRoot } = io;
-  const choice = parseAutonomy(options);
-  if (options !== undefined && !choice)
+  const once = isRecord(options) && options.mode === 'once';
+  const goal = once && typeof options.goal === 'string' ? options.goal.trim() : '';
+  if (
+    once &&
+    (!goal ||
+      goal.length > 300 ||
+      target(link).kind !== 'repo' ||
+      Object.keys(options).some((k) => k !== 'mode' && k !== 'goal'))
+  )
+    return { ok: false, why: 'failed', detail: 'Name a user action and a GitHub repository.' };
+  const choice = requestedAutonomy(options);
+  if (!once && options !== 'maintenance' && options !== undefined && !choice)
     return { ok: false, why: 'failed', detail: 'Choose valid automation settings.' };
   if (choice?.sender && !senders(path.dirname(root)).some((s) => sameSender(choice.sender, s)))
     return { ok: false, why: 'failed', detail: 'Choose a connected sender.' };
@@ -99,19 +231,24 @@ export async function add(
     // The project must not be visible to the first round with only some of its settings.
     prepare: async (folder, project) => {
       if (choice) saveAutonomy(folder, choice);
-      if (project.repo) liveIssue = await prepareRelease(folder, liveUrl, io.look);
+      if (project.repo) {
+        routeDelivery(folder, choice ?? undefined, true);
+        liveIssue = await prepareRelease(folder, liveUrl, io.look);
+      }
       if (liveIssue === 'link' && choice && automatic(choice, 'releases'))
         throw new Error(
           'Enter a valid public website or leave the URL blank to release without a live check.',
         );
       if (choice?.sender) prepareSender(path.dirname(root), folder, choice.sender);
       prepareServices(folder, project);
-      owe(folder);
+      if (once) prepareOne(folder, goal);
+      else owe(folder, options === 'maintenance' || (!!choice && !choice.sender));
     },
   });
   if (!added.ok) return added;
   const folder = path.join(root, added.project.name);
-  void start(added.project, root, io, (job) => inTurn(folder, job));
+  if (once) investigate(added.project, folder, io);
+  else void start(added.project, root, io, (job) => inTurn(folder, job));
   return liveIssue ? { ...added, liveIssue } : added;
 }
 

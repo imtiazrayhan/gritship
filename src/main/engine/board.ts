@@ -1408,6 +1408,7 @@ export interface Filer {
 
 /** What a run can get beside what every agent that files tasks gets. */
 export interface Extra {
+  goal?: string;
   investigation?: Investigation;
   /** What GritShip looks up for the agent before the run. */
   looks?: readonly Look[];
@@ -1575,7 +1576,7 @@ async function work(
   folder: string,
   profile: Profile,
   able: readonly string[],
-  { ask, refresh, looks = [], investigation }: Io & Extra,
+  { ask, refresh, looks = [], investigation, goal }: Io & Extra,
   as?: Filer,
 ): Promise<Ran> {
   const web = as?.web === true;
@@ -1609,7 +1610,13 @@ async function work(
   // The web phase gets no notes or recipients.
   const report = as?.agent === 'growth' ? withNotes : notes.schema;
   const answer = await ask({
-    prompt,
+    prompt: goal
+      ? [
+          prompt,
+          data('User action to investigate', goal),
+          'Investigate only this user action. Return at most one small, actionable code defect with repository evidence and a reproducible failing test. Return no tasks for a clean or uncertain result. Describe the paths and cases checked in summary. Do not propose features, content or initiatives.',
+        ].join('\n\n')
+      : prompt,
     schema: report(
       !as && !strangers && project.repo
         ? {
@@ -1623,7 +1630,7 @@ async function work(
                   defect: { type: 'boolean' },
                   ...(classify && { area: { type: 'string', enum: workAreas } }),
                 }),
-                maxItems: PER_RUN,
+                maxItems: goal ? 1 : PER_RUN,
               },
               intelligence: intelligenceShape,
               ...(focus && {
@@ -1747,7 +1754,14 @@ async function work(
   const finding =
     same && review?.finding ? said({ ...review.finding, kind: 'code', defect: true }) : null;
   if (finding) wanted.unshift(finding);
-  const added = choose(wanted, held, roomFor(folder, board.tasks, as)).map((task): Task => ({
+  const findings = goal
+    ? wanted.filter((t) => t.auto && t.defect && t.kind === 'code' && !strangers)
+    : wanted;
+  const added = choose(
+    findings,
+    held,
+    goal ? Math.min(1, roomFor(folder, board.tasks, as)) : roomFor(folder, board.tasks, as),
+  ).map((task): Task => ({
     id: next++,
     ...task,
     ...(as?.kind ? { kind: as.kind } : {}),

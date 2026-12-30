@@ -192,10 +192,12 @@ export function TaskScreen({
   const busy = working(state);
   const approval = standing(task, facts)?.kind === 'approval';
   const dependency = waitingForStep(board?.tasks ?? [], id);
+  const investigation = helm?.one?.task === id ? helm.one : undefined;
   const smith = {
     task,
     project,
     worker,
+    one: investigation,
     at: active.task,
     stop: dependency ?? stopped(ai, busy.reading, worker),
     locked: locked || !!dependency || (approval && edit !== null),
@@ -290,7 +292,19 @@ export function TaskScreen({
       <p className="about">{task.closed ? ending(task.closed) : doer(task)}</p>
     </>
   );
-  const action = <Next {...smith} push={() => acts.forge(id, 'push')} page={() => acts.pull(id)} />;
+  const action =
+    investigation?.phase === 'stopped' && !task.closed ? (
+      <a href={to(project.name, { on: 'overview' })} className="button primary">
+        Resume in Harbor
+      </a>
+    ) : (
+      <Next
+        {...smith}
+        one={helm?.one}
+        push={() => acts.forge(id, 'push')}
+        page={() => acts.pull(id)}
+      />
+    );
   const feedback = (
     <>
       <Said
@@ -352,7 +366,12 @@ export function TaskScreen({
   const made = task.forged?.ok ? task.forged : null;
   const pictures = made?.pictures;
   const selected = tab === 'preview' && !pictures?.ok ? null : tab;
-  const view = studio && made ? (selected ?? (pictures?.ok ? 'preview' : 'files')) : 'task';
+  const issue = standing(task, facts)?.kind;
+  const view =
+    studio && made
+      ? (selected ??
+        (issue === 'release' || issue === 'check' ? 'checks' : pictures?.ok ? 'preview' : 'files'))
+      : 'task';
   const work = (
     <Work
       view={view === 'files' || view === 'checks' ? view : undefined}

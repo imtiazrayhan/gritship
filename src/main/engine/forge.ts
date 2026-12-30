@@ -38,11 +38,13 @@ import type {
   Worker,
 } from '../../shared/board';
 import { managedKey } from '../../shared/outcomes';
+import { oneOf, outsideInvestigation } from './one';
 import { passedAgain, passedScripts, publication, repairsCheck } from '../../shared/repairs';
 import type { Forge, Forging, Patch } from '../../shared/forge';
 import type { End } from '../../shared/helm';
 import type { Project } from '../../shared/project';
 import { engineFor, isRecord, Later, not as no, type Answer, type Job } from './ask';
+import { write } from './atomic';
 import { exchange } from './agentNotes';
 import {
   able,
@@ -110,9 +112,9 @@ import { inert, open, type Form } from './pull';
 import { altered, listed, pack, uses, type Shown } from './reading';
 import { redact } from './redact';
 import { approvedVersions, catalog, provide, resourceSchema } from './resources';
-import { initiativeOf, verified, waitingForStep } from '../../shared/initiative';
+import { passed, initiativeOf, verified, waitingForStep } from '../../shared/initiative';
 import { runWorkflow, workflowHold } from './workflow';
-import { AWAY, fine, holds, hosts, online, PACE, stateOf } from './release';
+import { AWAY, fine, holds, hosts, online, PACE, effective as releaseOf } from './release';
 import { autonomyOf } from './autonomy';
 import { fallback, policy } from './sentinelPolicy';
 import { leaks, leaksIn, places } from './secrets';
@@ -1537,7 +1539,7 @@ async function examine(
           }
         : {}),
     });
-    const { workflow } = stateOf(folder);
+    const { workflow } = releaseOf(folder);
     if (workflow && checks.ran && !failing(checks)) {
       const outcome = await runWorkflow(workflow, siteOf(folder, id), built ? io.camera : null);
       checks = { ...checks, workflow: outcome };
@@ -2652,7 +2654,7 @@ async function once(
         stops: 'push',
         said: 'This exact version was rolled back after a failed live check. Correct the implementation before releasing again.',
       });
-    const reason = workflowHold(stateOf(folder).workflow, change.checks);
+    const reason = workflowHold(releaseOf(folder).workflow, change.checks);
     if (reason) held.push({ stops: 'release', said: reason });
     const missing = outstanding(task, change.checks);
     if (missing.length)
@@ -2689,7 +2691,7 @@ async function once(
 
   /** The push of a change that needs no look of the owner first, and what follows a push that worked. */
   async function offered(): Promise<Forging> {
-    if (!after.ok || halted()) return after;
+    if (!after.ok || halted() || oneOf(folder)) return after;
     const task = after.board.tasks.find((one) => one.id === id);
     const change = task?.forged;
     if (!task || !change?.ok || !proved(change) || stays(change)) return after;
@@ -2731,7 +2733,7 @@ async function once(
     // commit on the next remote read, including after an interrupted push.
     if (from?.correction?.verify) return kept;
     // Only a push the agent made by itself can qualify for automatic release.
-    const to = stateOf(folder);
+    const to = releaseOf(folder);
     // The main branch gets only a change in which there is nothing for the owner to look at.
     const route = policy(folder);
     let routePull =
@@ -3004,6 +3006,28 @@ function settled(review: Review | undefined, files: string | null): boolean {
   return last?.read === true && !last.found.length && files !== null && last.tree === files;
 }
 
+export function readyForPull(task: Task) {
+  const made = task.forged;
+  if (
+    !made?.ok ||
+    !task.defect ||
+    !made.regression ||
+    made.held?.length ||
+    !made.checks?.ran ||
+    !passed(made.checks)
+  )
+    return false;
+  const regression = made.regression.file;
+  const review = lastReading(made.review);
+  return !!(
+    review?.read &&
+    review.tree &&
+    !review.found.length &&
+    supported(task, review.criteria) &&
+    made.checks.steps.some((step) => step.name === 'test' && step.regressions?.includes(regression))
+  );
+}
+
 /** The longest address of a pull request page that GritShip makes. */
 const LINK = 6000;
 
@@ -3041,7 +3065,12 @@ export function pushRefusal(said: string, timedOut = false): Extract<Unpushed, U
  * The branch on GitHub is written only when it is not there, or stands where GritShip left
  * it. A branch that someone else made or moved holds work that is not GritShip's.
  */
-async function send(folder: string, task: Task, correction?: Correction): Promise<Pushed> {
+async function send(
+  folder: string,
+  task: Task,
+  correction?: Correction,
+  approvedTree?: string,
+): Promise<Pushed> {
   const clone = cloneOf(folder);
   const work = workOf(folder, task.id);
   const admin = adminOf(clone, task.id);
@@ -3171,6 +3200,10 @@ async function send(folder: string, task: Task, correction?: Correction): Promis
           if (!saved.ok)
             return fail('failed', 'The correction could not be recorded before pushing.');
         }
+        if (approvedTree && (await said(['rev-parse', sha + '^{tree}'])) !== approvedTree)
+          return fail('moved');
+        if (halted() || (!approvedTree && oneOf(folder)))
+          return fail('failed', 'The push was stopped.');
         if (correction && (halted() || !correction.allowed()))
           return fail('failed', 'Sentinel was paused.');
         const did = await inClone(
@@ -3242,7 +3275,7 @@ async function release(
     if (url && !(await io.look(url))) return not('down');
     // Seen before the release, so that the change has no say in what its own test may reach.
     // Without all of them the script could fail on a site that is fine, and undo a good release.
-    const reach = stateOf(folder).script ? await io.hosts(url).catch(() => undefined) : null;
+    const reach = releaseOf(folder).script ? await io.hosts(url).catch(() => undefined) : null;
     if (reach === undefined) return not('down');
     // The owner stopped the project while the page was looked at, where no program runs that
     // a stop could end. Asked here, the last moment before the main branch is written. After
@@ -3250,7 +3283,7 @@ async function release(
     if (halted()) return not('failed', new Stopped().message);
     const main = `refs/heads/${sent.base}`;
     const did = await withCloneLock(clone, () => {
-      const current = stateOf(folder);
+      const current = releaseOf(folder);
       if (!current.on || (current.url ?? '') !== url || halted() || policy(folder).requirePull)
         throw new Stopped();
       const hold =
@@ -3283,7 +3316,7 @@ async function release(
     // A slow or failed deployment can leave a healthy previous build in production.
     if (deployment.revision && deployment.revision !== sent.commit) return held;
     // Read again: the owner can name another script during the watch, or take it away.
-    const { script } = stateOf(folder);
+    const { script } = releaseOf(folder);
     if (!reach || !script) return held;
     now.step = 'trial';
     note({ ...held, trial: { script, end: null } });
@@ -3319,7 +3352,7 @@ export async function confirmLate(
   look: Io['look'] = (url, report) => fine(url, undefined, () => false, report),
 ) {
   const current = () => {
-    const settings = stateOf(path.join(root, name));
+    const settings = releaseOf(path.join(root, name));
     const item = latestRelease(name, root);
     const r = item?.out;
     if (
@@ -3411,12 +3444,12 @@ export async function rewatch(
   for (const { name } of list(io.root)) {
     const began = latestRelease(name, io.root);
     if (!began || began.out.test !== null || began.out.seen) continue;
-    if (stateOf(path.join(io.root, name)).url !== began.out.url) continue;
+    if (releaseOf(path.join(io.root, name)).url !== began.out.url) continue;
     watches.push(
       watchDeployment(began.out.url, io).then(({ up, deployment }) => {
         const now = latestRelease(name, io.root);
         if (up === null || now?.task !== began.task || now.at !== began.at) return;
-        const settings = stateOf(path.join(io.root, name));
+        const settings = releaseOf(path.join(io.root, name));
         if (
           settings.url !== began.out.url ||
           now.out.commit !== began.out.commit ||
@@ -3663,6 +3696,10 @@ function goOn(
     return !correction && now.id === id ? now.done : Promise.resolve(no('busy', String(now.id)));
   const refused = unfit(project, task);
   if (!task || refused) return Promise.resolve(no(refused ?? 'gone'));
+  if (outsideInvestigation(folder, task.id))
+    return Promise.resolve(
+      no('failed', 'Resume this investigation in Harbor to continue within its AI allowance.'),
+    );
   const hold = waitingForStep(tasks, task.id);
   if (hold) return Promise.resolve(no('failed', hold));
   const other = going.get(slotOf(folder, otherOf(worker)));
@@ -3733,6 +3770,10 @@ export function workFor(
   const expected = worker === 'beacon' ? 'content' : 'code';
   const refused = unfit(project, task) ?? (task && kindOf(task) !== expected ? 'kind' : null);
   if (!task || refused) return Promise.resolve(no(refused ?? 'gone'));
+  if (outsideInvestigation(folder, task.id))
+    return Promise.resolve(
+      no('failed', 'Resume this investigation in Harbor to continue within its AI allowance.'),
+    );
   const hold = waitingForStep(tasks, task.id);
   if (hold) return Promise.resolve(no('failed', hold));
   const other = going.get(slotOf(folder, otherOf(worker)));
@@ -4002,7 +4043,30 @@ export function publish(
   const hold = blocked(folder, task.id);
   if (hold) return Promise.resolve(no('failed', hold));
   const done = withScope(project.name, async (): Promise<Forging> => {
-    const result = await send(folder, task);
+    const one = oneOf(folder);
+    let approvedTree: string | undefined;
+    if (one) {
+      if (
+        !one.goal ||
+        one.phase !== 'review' ||
+        one.task !== task.id ||
+        task.closed ||
+        !readyForPull(task) ||
+        change.pushed?.ok ||
+        !policy(folder).requirePull
+      )
+        return no(
+          'failed',
+          'Open PR requires a local, reviewed fix with a passing regression test.',
+        );
+      const files = await tree(adminOf(cloneOf(folder), task.id), workOf(folder, task.id)).catch(
+        () => null,
+      );
+      if (!files || !settled(change.review, files))
+        return no('failed', 'The patch changed after review. Review it again before opening a PR.');
+      approvedTree = files;
+    }
+    const result = await send(folder, task, undefined, approvedTree);
     let noted = pushed(project.name, task.id, change.at, result, root);
     if (noted.ok && result.ok && project.repo && !halted() && policy(folder).requirePull) {
       const made = await create(project.repo, {
@@ -4106,6 +4170,26 @@ export async function preview(
 /** The most pull requests of a project that one look asks GitHub about. */
 const PULLS = 20;
 
+// IDs survive additions and closures between polls. Save the next boundary
+// before the first lookup so an interrupted request cannot starve older PRs.
+function pullBatch(folder: string, open: Task[]) {
+  if (open.length <= PULLS) return open;
+  const file = path.join(folder, 'pull-cursor.json');
+  let before = Infinity;
+  try {
+    const value: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) before = value;
+  } catch {
+    // Only the order of this pass depends on the cursor.
+  }
+  const sorted = open.sort((a, b) => a.id - b.id);
+  const older = sorted.filter((t) => t.id < before);
+  const remaining = older.length ? older : sorted;
+  const batch = remaining.slice(-PULLS);
+  write(file, remaining.length > PULLS ? batch[0]!.id : 0);
+  return batch;
+}
+
 /**
  * Asks GitHub what became of the pull requests of the open tasks of a project, and writes it on
  * them. The owner merges or closes a pull request on GitHub, and GritShip hears of it only here.
@@ -4124,14 +4208,17 @@ export async function follow(
   const folder = path.join(root, project.name);
   const done: number[] = [];
   const open = boardOf(project.name, root).tasks.filter(
-    ({ closed, forged }) => !closed && forged?.ok && forged.pushed?.ok && !forged.released?.ok,
+    ({ closed, forged }) =>
+      !closed &&
+      forged?.ok &&
+      forged.pushed?.ok &&
+      !forged.released?.ok &&
+      !(forged.opened?.ok && forged.opened.end?.as === 'merged'),
   );
-  for (const { id, forged } of open.slice(-PULLS)) {
+  for (const { id, forged } of pullBatch(folder, open)) {
     if (!forged?.ok || !forged.pushed?.ok) continue;
     const { opened, pushed: sent } = forged;
     const known = opened?.ok ? opened : null;
-    // The owner opened the task again after the merge. That end was heard of.
-    if (known?.end?.as === 'merged') continue;
     const now = await ask(project.repo, known?.number ?? branchOf(id));
     // GitHub finds the last pull request of a branch, and an earlier change can have had one.
     if (now?.head !== branchOf(id) || (now.end && now.end.at < sent.at)) continue;

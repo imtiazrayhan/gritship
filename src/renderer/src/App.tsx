@@ -105,14 +105,15 @@ export function App() {
     void ask('check');
   }, [ask]);
 
-  const route = shown(asked, ai, fault !== null);
+  const savedProjects = !!projects?.length;
+  const route = shown(asked, ai, fault !== null, savedProjects);
   const known = ai !== null;
   const answered = fresh !== null;
   const landed = useRef(false);
   useEffect(() => {
     // Wait until projects load on fresh launch so returning users reopen their last project directly.
-    if (!known || !route || asked || landed.current) return;
-    if (route.at === 'projects' && ai?.models) {
+    if (!known || !route || asked || landed.current || (!projects && !unlisted)) return;
+    if (route.at === 'projects') {
       if (projects === null && !unlisted) return;
       landed.current = true;
       const saved = readLastProject();
@@ -157,7 +158,7 @@ export function App() {
 
   // Global macOS keyboard shortcuts: ⌘K palette, ⌘, preferences, ⌘N new task, ⌘1-5 project tabs.
   useEffect(() => {
-    if (!ai?.models) return;
+    if (!ai?.models && !savedProjects) return;
     const onKeyDown = (event: KeyboardEvent) => {
       const tag = (event.target as HTMLElement | null)?.tagName;
       const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
@@ -175,7 +176,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [ai?.models, activeProject]);
+  }, [ai?.models, activeProject, savedProjects]);
 
   const lastFocus = useRef(0);
   // Automatically re-check AI tools when returning from Terminal during setup.
@@ -214,8 +215,8 @@ export function App() {
     return (
       <>
         <Shell
-          openPalette={ai?.models ? openPalette : undefined}
-          side={<Outside at="tools" alone={!ai?.models} />}
+          openPalette={ai?.models || savedProjects ? openPalette : undefined}
+          side={<Outside at="tools" alone={!ai?.models && !savedProjects} />}
         >
           <ToolsScreen
             ai={ai}

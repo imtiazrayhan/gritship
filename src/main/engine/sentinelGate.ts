@@ -17,7 +17,7 @@ import { atWork, branchOf, incompleteCorrection, lastReading, repairableHolds } 
 import { load as activity } from './log';
 import { find } from './profile';
 import { missingRegression, passing, regressionHold, regressionId } from './regression';
-import { stateOf } from './release';
+import { effective as releaseOf } from './release';
 import { routineRepair, verifiableHolds } from './sentinelRecovery';
 import type { RecordOfPull } from './sentinelState';
 import { autonomyOf } from './autonomy';
@@ -145,7 +145,7 @@ export function preview(
   tasks: readonly Task[],
   reviewing = false,
   task = linked(saved.pr, tasks),
-  release = stateOf(folder),
+  release = releaseOf(folder),
   managed = task && manages(folder, task, saved),
   repairForReview = !!managed && policyOf(folder).repairForReview === true,
 ) {
@@ -352,7 +352,7 @@ export function entry(
   );
   const blockers: string[] = [],
     manual: string[] = [];
-  const release = stateOf(folder);
+  const release = releaseOf(folder);
   const against = made?.ok && made.checks?.ran && made.checks.against;
   const rechecked = against && against.head === pr.head && against.base === pr.base;
   // Reviews made before setup repairs were supported have no coverage verdict.

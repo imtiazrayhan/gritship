@@ -18,7 +18,15 @@ const task = (id: number, title: string, more: object = {}) =>
     ...more,
   }) as Task;
 const passed = { ran: true, steps: [{ name: 'test', ok: true }], left: [] };
-const released = { ok: true, test: 'held', at };
+const commit = 'a'.repeat(40);
+const released = {
+  ok: true,
+  test: 'held',
+  at,
+  url: 'https://example.org/',
+  commit,
+  deployment: { revision: commit, at },
+};
 const work = (more: object = {}) => ({ forged: { ok: true, checks: passed, released, ...more } });
 
 it('prioritizes supported open findings without requiring measurement or treating a proposal as a result', () => {
@@ -75,6 +83,16 @@ it('does not suggest connections for unverified, reverted or unrelated changes',
     expect(result).toMatchObject({ tested: 0, live: 0, suggestion: undefined });
   }
   expect(progress([task(1, 'Update navigation', work())], now).suggestion).toBeUndefined();
+});
+
+it('separates 56 healthy responses from a revision match', () => {
+  const tasks = Array.from({ length: 56 }, (_, i) =>
+    task(i, 'Signup', work({ released: { ...released, deployment: { at, revision: null } } })),
+  );
+  expect(progress(tasks, now)).toMatchObject({ available: 56, live: 0, suggestion: undefined });
+  const html = renderToStaticMarkup(<ProjectProgress name="demo" tasks={tasks} />);
+  expect(html).toContain('56 available');
+  expect(html).toContain('0 revisions confirmed');
 });
 
 it('omits a different deployment and a failed browser workflow from the matching success counts', () => {

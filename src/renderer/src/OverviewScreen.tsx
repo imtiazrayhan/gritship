@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { TeamMap } from './Team';
-import { Watch } from './ReviewQueue';
+import { Watch, Recent } from './ReviewQueue';
 import { BrowserChecksPanel } from './BrowserChecksPanel';
 import { Ask } from './Ask';
 import { chart, pushes, totalWaiting, waitingDrafts, waitingDecisions, week } from './counting';
@@ -30,7 +30,7 @@ import {
 } from './Parts';
 import { filer } from './planning';
 import { blocked } from './reading';
-import { FIVE, to, type Who } from './route';
+import { FIVE, hashOf, to, type Who } from './route';
 import { whom } from './signaling';
 import { firstRun } from './starting';
 import {
@@ -104,7 +104,9 @@ export function OverviewScreen({
 
   const tasks = board?.tasks ?? [];
   const waits = waitingDecisions(state.facts);
-  const openDrafts = waitingDrafts(state.facts);
+  const drafts = waitingDrafts(state.facts);
+  const openDrafts = drafts.filter((d) => !d.tried);
+  const uncertain = drafts.filter((d) => d.tried);
   const waitingTotal = totalWaiting(state.facts, waits.length);
   const recentDigest = !first ? digest(log) : null;
   const waitingRows = [
@@ -129,6 +131,17 @@ export function OverviewScreen({
         ],
       };
     }),
+    ...uncertain.map((draft) => ({
+      key: 'delivery-' + draft.id,
+      href: to(project.name, { on: 'studio', item: { kind: 'draft', id: draft.id } }),
+      cells: [
+        <Two title={whom(draft)} sub={draft.subject} />,
+        <Badge tone="amber">Check delivery</Badge>,
+        <By who="signal" />,
+      ],
+    })),
+  ];
+  const outreachRows = [
     ...(openDrafts.length > 0
       ? [
           {
@@ -185,6 +198,119 @@ export function OverviewScreen({
       </button>
     ) : undefined;
 
+  const one = helm?.one;
+  const fix = tasks.find((t) => t.id === one?.task);
+  const patch = fix?.forged?.ok ? fix.forged : null;
+  const pull = patch?.opened?.ok ? patch.opened : null;
+  const running = one && !['clean', 'review', 'stopped'].includes(one.phase);
+  if (one && !progress)
+    return (
+      <>
+        <Head title="Find one bug" sub={one.goal}>
+          {running && typeof desk.acts.stop === 'function' && <Stop stop={desk.acts.stop} />}
+        </Head>
+        <Panel
+          title={
+            pull?.end?.as === 'merged'
+              ? 'Merged into the default branch'
+              : pull?.end
+                ? 'Pull request closed'
+                : pull
+                  ? 'Waiting for your merge decision'
+                  : patch?.pushed?.ok
+                    ? 'Branch pushed'
+                    : running
+                      ? 'Investigation in progress'
+                      : one.phase === 'clean'
+                        ? 'Scan complete'
+                        : one.phase === 'review'
+                          ? 'Review the local fix'
+                          : 'Investigation paused'
+          }
+        >
+          <div className="body">
+            {fix && <h3>{fix.title}</h3>}
+            {fix?.why && <p>{fix.why}</p>}
+            {patch?.regression && (
+              <p className="note">
+                Regression test · <code>{patch.regression.file}</code>
+              </p>
+            )}
+            <p role="status">
+              {pull?.end
+                ? 'See the task for the recorded GitHub result.'
+                : pull
+                  ? 'GritShip follows this PR while open. You control the merge.'
+                  : patch?.pushed?.ok
+                    ? 'Check GitHub before trying to open a pull request again.'
+                    : one.detail}
+            </p>
+            <p className="note">
+              {one.used} of {one.limit} AI tool starts used · Autopilot is off
+            </p>
+            {one.phase === 'stopped' && !one.used && !fix && (
+              <p className="note">
+                Example only · A test reproduces a broken checkout link. The patch passes that test
+                and a second review. You inspect the diff before opening a PR.
+              </p>
+            )}
+            <div className="row">
+              {fix && (
+                <a
+                  className="button primary"
+                  href={to(
+                    project.name,
+                    !fix.closed && patch
+                      ? { on: 'studio', item: { kind: 'task', id: fix.id } }
+                      : { on: 'task', id: fix.id },
+                  )}
+                >
+                  {fix.closed
+                    ? 'View result'
+                    : pull
+                      ? 'View pull request details'
+                      : patch
+                        ? 'Inspect fix and checks'
+                        : 'View task'}
+                </a>
+              )}
+              {!running &&
+                one.goal &&
+                (!patch?.pushed?.ok || fix?.closed) &&
+                (one.phase === 'clean' || one.phase === 'stopped' || !!fix?.closed) && (
+                  <button
+                    className="button primary"
+                    type="button"
+                    disabled={!ai.models || !!state.doing.helm}
+                    onClick={desk.acts.resume}
+                  >
+                    {one.phase === 'clean' || one.used >= one.limit || fix?.closed
+                      ? 'Run again · ' + one.limit + ' new starts'
+                      : 'Resume · ' + (one.limit - one.used) + ' starts left'}
+                  </button>
+                )}
+              {known && !running && one.phase !== 'stopped' && (
+                <button
+                  type="button"
+                  className="button"
+                  disabled={!!state.doing.helm}
+                  onClick={() => desk.acts.turn('turn', true)}
+                >
+                  Enable ongoing maintenance
+                </button>
+              )}
+            </div>
+            {known && !running && one.phase !== 'stopped' && (
+              <p className="note">
+                Ongoing maintenance lets Radar find tasks and Forge push checked changes and open
+                pull requests. You merge them. Outreach stays off.
+              </p>
+            )}
+          </div>
+        </Panel>
+        <Said line={state.said.helm ?? null} />
+      </>
+    );
   const controls = (
     <>
       <Head
@@ -207,7 +333,16 @@ export function OverviewScreen({
         )}
       </Head>
       <Now state={state} />
-      {known && !progress && <Ask desk={desk} state={state} chat={chat} agent={agent} />}
+      {known &&
+        !progress &&
+        (ai.models ? (
+          <Ask desk={desk} state={state} chat={chat} agent={agent} />
+        ) : (
+          <p className="reconnect">
+            <a href={hashOf({ at: 'tools' })}>Reconnect an AI tool</a> to ask an agent or start new
+            work.
+          </p>
+        ))}
       {/* A turn of a switch says nothing when it worked. Words about a look belong to Helm's screen. */}
       <Said line={state.said.helm?.problem ? state.said.helm : null} />
     </>
@@ -216,11 +351,15 @@ export function OverviewScreen({
     <>
       {known && !first && !progress ? (
         <div className="harbor">
+          <Watch desk={desk} state={state} waits={waits} />
           <div className="chartroom">
-            <TeamMap desk={desk} state={state} clicks={clicks} />
+            <Recent key={project.name} name={project.name} facts={state.facts} />
+            <details className="team-view">
+              <summary>Team map</summary>
+              <TeamMap desk={desk} state={state} clicks={clicks} />
+            </details>
             {controls}
           </div>
-          <Watch desk={desk} state={state} waits={waits} />
         </div>
       ) : (
         controls
@@ -239,13 +378,16 @@ export function OverviewScreen({
                   value: waitingTotal,
                   words: summed(
                     waits.map(({ stands }) => stands),
-                    { drafts: openDrafts.length, asks: helm.asks === true },
+                    { drafts: uncertain.length, asks: helm.asks === true },
                   ),
                 },
                 {
                   name: 'Open tasks',
                   value: tasks.filter(({ closed }) => !closed).length,
-                  of: board.limits.open,
+                  of:
+                    tasks.filter((t) => !t.closed).length > board.limits.open
+                      ? undefined
+                      : board.limits.open,
                   words: adds(tasks),
                 },
                 // A website without a repo has no code that Forge could change.
@@ -291,6 +433,11 @@ export function OverviewScreen({
                     board && <p className="body note">Nothing waits for you.</p>
                   )}
                 </Panel>
+                {outreachRows.length > 0 && (
+                  <Panel title="Outreach">
+                    <Rows cols="minmax(0, 1fr) fit-content(40%)" first={6} items={outreachRows} />
+                  </Panel>
+                )}
                 {!first && known && project.repo && (
                   <ProjectProgress name={project.name} tasks={tasks} />
                 )}

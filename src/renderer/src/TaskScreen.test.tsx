@@ -80,6 +80,7 @@ const drawn = (
     models = {} as object | null,
     others = [] as Task[],
     work = [] as ScheduledPull[],
+    one = undefined as object | undefined,
     release = null as { on: boolean; url: string } | null,
   } = {},
 ) => {
@@ -96,7 +97,7 @@ const drawn = (
         state: {
           facts: {
             board,
-            helm: { on: true, waits: [], ...(work.length && { sentinel: { work } }) },
+            helm: { on: !one, one, waits: [], ...(work.length && { sentinel: { work } }) },
             forge,
             beacon: null,
             agents: null,
@@ -120,6 +121,19 @@ const press = (text: string) => {
 const headings = (html: string) => [...html.matchAll(/<h2[^>]*>([^<]*)</g)].map(([, text]) => text);
 
 describe('one task', () => {
+  it('keeps AI retries inside the investigation and the owner in control of opening a PR', () => {
+    const one = { goal: 'Open docs', task: 9, phase: 'review', used: 5, limit: 6 };
+    const html = drawn({ forged }, { one });
+    expect(html).toContain('Open PR');
+    expect(html).not.toContain('Re-run Forge');
+    expect(html).not.toContain('Revise with Forge');
+    press('Open PR');
+    expect(acts.forge).toHaveBeenCalledWith(9, 'push');
+    const paused = drawn({ forged }, { one: { ...one, phase: 'stopped' } });
+    expect(paused).toContain('Resume in Harbor');
+    expect(() => press('Open PR')).toThrow();
+  });
+
   it('lists a preview failure under its repair only for the matching PR revision', () => {
     const others: Task[] = [
       {

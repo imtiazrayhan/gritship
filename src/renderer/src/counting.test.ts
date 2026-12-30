@@ -94,6 +94,9 @@ describe('standing', () => {
     const work = [{ id: 1, added: one.added, at: at(20), number: 12, head, action: 'fix' }];
     const now = facts([one], { helm: { waits: [], sentinel: { work } } as never });
     expect(standing(one, now)).toMatchObject({ kind: 'works', text: 'PR repair queued' });
+    work[0]!.action = 'review';
+    expect(standing(one, now)).toMatchObject({ kind: 'works', text: 'Sentinel review queued' });
+    expect(waitsForYou(now)).toEqual([]);
     work[0]!.action = 'retry';
     expect(standing(one, now)).toMatchObject({ kind: 'works', text: 'Sentinel will retry' });
     work[0]!.action = 'fix';
@@ -133,6 +136,17 @@ describe('standing', () => {
     });
     const undone = { kind: 'release', text: 'Release failed', tone: 'amber' };
     expect(of({ forged: made({ released: live({ test: 'broke' }) }) })).toEqual(undone);
+    const unrun = {
+      script: 'smoke',
+      end: { ran: false, why: 'none', at: at(21), detail: null },
+    } as const;
+    expect(
+      of({ forged: made({ released: live({ expectsTrial: true, trial: unrun }) }) })?.text,
+    ).toBe('Live check did not run');
+    expect(
+      of({ forged: made({ released: live({ test: null, seen: { up: false, at: at(21) } }) }) })
+        ?.text,
+    ).toBe('Site unavailable');
     const trial = { script: 'test:live', end: broken as Checks };
     expect(of({ forged: made({ released: live({ trial }) }) })).toEqual(undone);
     expect(of({ forged: made() })).toEqual({
@@ -338,7 +352,7 @@ describe('waitsForYou', () => {
     expect(totalWaiting(now)).toBe(3);
   });
 
-  it('counts waiting drafts and pending Forge setup in totalWaiting', () => {
+  it('counts uncertain delivery and pending Forge setup separately from routine outreach', () => {
     const known = facts([task(1, { outside: { able: true }, auto: false })], {
       helm: { waits: [], asks: true } as never,
       signal: {
@@ -349,6 +363,8 @@ describe('waitsForYou', () => {
       } as never,
     });
     expect(waitingDrafts(known)).toHaveLength(1);
+    expect(totalWaiting(known)).toBe(2);
+    known.signal!.drafts[0]!.tried = { at: at(22) } as never;
     expect(totalWaiting(known)).toBe(3);
   });
 });

@@ -18,12 +18,13 @@ You need an Apple silicon Mac running macOS 13 or newer, Git, and a signed-in [A
 
 ## Your first project
 
-Adding a GitHub repository or public website starts a scan on your AI plan. Your AI provider receives the request and [the files the tool reads](https://www.gritship.com/docs/what-a-job-can-touch). GritShip never stores your AI sign-in.
+Paste a GitHub repository and choose a user action, such as “A buyer can complete checkout.” **Find one bug** checks your Git identity, GitHub CLI sign-in and test setup before asking an AI to inspect the code. Use a repository with a supported package manager and a test script. Your AI provider receives the request and [the files the tool reads](https://www.gritship.com/docs/what-a-job-can-touch).
 
-**Autopilot starts after the first successful scan.** For repositories, agents work in a separate clone and can push branches and open pull requests on the first run.
+- The investigation gets up to six AI tool starts, including retries. It stops if it cannot identify a credible defect.
+- For a fix, inspect the diff, a regression test that failed on the original code and passed with the patch, the repository checks and a second review. **Open PR** pushes the branch and requests a pull request. You decide whether to merge.
+- **Ongoing maintenance** lets agents work repeatedly and push eligible branches and open PRs. The default limit is one unfinished change. Set it to two or three in Helm. Website-only projects use the separate website scan.
 
-- **Standard autopilot** is the default. Leave **Live website URL** blank to stop at pull requests. A verified URL enables automatic releases after checks and AI review.
-- **Choose by area** lets you pick which tasks run automatically. Leave **Release updates to main** unchecked to review every merge.
+A live website URL enables monitoring. You can authorize automatic PR merges or direct pushes to the default branch separately in **Settings → Project automation**. Without a live URL, a direct push has no site check or automatic rollback. An older release setting with no record of consent waits for confirmation.
 
 Closing the window keeps GritShip running. Turn off [Autopilot](https://www.gritship.com/docs/add-a-project#automation) to pause new work or choose **Stop all running jobs** to end current work.
 

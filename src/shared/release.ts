@@ -5,8 +5,10 @@
 
 /** The release switch of a project. */
 export interface Release {
-  /** On for a new repo when the supplied live URL passed verification. */
+  /** True only for an explicit release grant on the selected route. */
   on: boolean;
+  /** Older Standard settings did not record whether a person enabled the switch. */
+  confirm?: boolean;
   /**
    * The live page that is looked at before and after a release. Page speed measures the same one, and
    * its switch can name it too. Null when none was named yet.
@@ -31,6 +33,7 @@ export type Unturned =
   | 'link'
   /** The page did not answer. A release could not be tested on it. */
   | 'down'
+  | 'changed'
   /** What was typed cannot be the name of the script that tests a release. */
   | 'script'
   | 'workflow';

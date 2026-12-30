@@ -234,6 +234,8 @@ interface Props {
   pause?: string;
   workers?: { forge: boolean; beacon: boolean };
   deploy: boolean;
+  routedGrant?: boolean;
+  liveScript?: boolean;
   send: Controls['send'];
   pending?: string;
   stop: () => void;
@@ -272,6 +274,8 @@ export function PullsView({
   pause,
   workers,
   deploy,
+  routedGrant,
+  liveScript,
   send,
   pending,
   stop,
@@ -378,10 +382,15 @@ export function PullsView({
               Enabled agents can fix their own PRs even with auto-deploy off. Sentinel checks older
               PRs against the activity log and verifies the proposed merge before automatic release.
               A live test script requires your decision.{' '}
-              {(!deploy || !requirePull) && (
+              {deploy &&
+                !liveScript &&
+                !requirePull &&
+                routedGrant &&
+                'Sentinel can still merge eligible routed PRs under your existing release permission.'}
+              {(!deploy || liveScript || (!requirePull && !routedGrant)) && (
                 <>
-                  Automatic merging is paused. Enable PR routing and{' '}
-                  <a href={to(name, { on: 'agent', who: 'forge' })}>auto-deploy</a> to use it.
+                  Automatic merging is paused. Review{' '}
+                  <a href={to(name, { on: 'agent', who: 'forge' })}>auto-deploy</a> and PR routing.
                 </>
               )}
             </p>
@@ -693,6 +702,8 @@ export function PullsScreen({ desk, state }: Screen) {
             beacon: !!helm?.content?.on && !helm.content.stopped,
           }}
           deploy={!!state.facts.release?.on}
+          routedGrant={!!helm?.autonomy && !helm.autonomy.delivery}
+          liveScript={!!state.facts.release?.script}
         />
       )}
     </>

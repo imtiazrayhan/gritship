@@ -4,6 +4,7 @@
 // agent of the owner run as often as the owner chose for it. Helm itself changes only the board.
 // What an AI answers for it is outside text: it is checked, cut to size and kept as words. None of
 // it is run.
+import { finishOne, statusOf } from './one';
 import { initiativeOf, prerequisite } from '../../shared/initiative';
 import { affectedByCheck, publication, repairCauses, repairedAt } from '../../shared/repairs';
 import { areas, nextArea, type Area, type Investigation } from './investigation';
@@ -96,9 +97,10 @@ import { onSleep, strain } from './power';
 import { operation, refresh as reviewPulls } from './sentinel';
 import { blockedByCheck, entry as pullEntry, inBacklog, sharedChecks } from './sentinelGate';
 import type { Policy, ScheduledPull } from '../../shared/sentinel';
-import { autonomyOf, parseAutonomy, sameSender, saveAutonomy } from './autonomy';
+import { autonomyOf, requestedAutonomy, sameSender, saveAutonomy } from './autonomy';
 import { known as senders } from './mail';
-import { chosen, policy } from './sentinelPolicy';
+import { clearReleaseGrant } from './release';
+import { chosen, policy, routeDelivery } from './sentinelPolicy';
 import { decisions, load as sentinelState, type Snapshot } from './sentinelState';
 import { redact } from './redact';
 import { stateOf as services } from './services';
@@ -508,6 +510,7 @@ interface Start {
    * app was closed before the work ended, and when no AI could do the work.
    */
   ended?: true;
+  reserved?: true;
 }
 
 /** True while nobody worked on a task: Forge never began, or no AI could do the work then. */
@@ -778,6 +781,7 @@ export function pick(
   full = false,
   backlog?: string | true,
   affected = affectedByCheck(tasks),
+  permitted?: (task: Task) => boolean,
 ): Task | null {
   const candidates = eligible(
     tasks,
@@ -786,7 +790,7 @@ export function pick(
     backlog ?? (full ? undefined : repairUntil(tasks, affected, now)),
     now,
     full,
-  );
+  ).filter((task) => !permitted || permitted(task));
   // A fresh P1 cannot wait behind a routine retry. Retain the normal rotation
   // when only previously unavailable urgent jobs remain.
   const fit = candidates.some((t) => t.priority === 'p1' && !t.forged)
@@ -879,6 +883,33 @@ function priorities(folder: string, tasks: readonly Task[], profile: Profile, no
   return plan(folder, tasks, profile, now, available ? signal.drafts : undefined, saved);
 }
 
+// The board, a live worker and its persisted reservation can all describe
+// the same task. One ID occupies one place until the change is disposed of.
+function capacity(folder: string, tasks: readonly Task[], saved: Saved) {
+  const active = new Set<number>();
+  const name = path.basename(folder),
+    root = path.dirname(folder);
+  const coding = forgeOf(name, root).task,
+    writing = beaconOf(name, root).work?.task;
+  const reservations = [...saved.starts, ...(saved.contentStarts ?? [])].filter((s) => s.reserved);
+  let repairing = false;
+  for (const t of tasks) {
+    if (t.closed || t.outside) continue;
+    const made = publication(t);
+    if (
+      t.id === coding ||
+      t.id === writing ||
+      reservations.some((s) => s.task === t.id && s.at >= t.added) ||
+      (made && !made.cleared && !made.released?.ok && !(made.opened?.ok && made.opened.end))
+    ) {
+      active.add(t.id);
+      if (t.repairs) repairing = true;
+    }
+  }
+  const limit = saved.limit ?? 1;
+  return { active, repairing, full: active.size >= limit, summary: { used: active.size, limit } };
+}
+
 function selected(
   folder: string,
   tasks: readonly Task[],
@@ -890,7 +921,10 @@ function selected(
 ) {
   const profile = ranked ? null : profileOf(folder);
   const preferred = ranked ?? (profile ? priorities(folder, tasks, profile, now).preferred : []);
-  const pressure = force ? undefined : backlogOf(folder, tasks, now, load(folder));
+  const saved = load(folder);
+  const pressure = force ? undefined : backlogOf(folder, tasks, now, saved);
+  const { affected } = repairQueue(folder, tasks);
+  const room = capacity(folder, tasks, saved);
   return pick(
     tasks,
     starts,
@@ -899,7 +933,14 @@ function selected(
     now,
     autonomyOf(folder)?.mode === 'full',
     pressure?.pullsPaused !== undefined || pressure?.pullsUntil,
-    repairQueue(folder, tasks).affected,
+    affected,
+    force || !room.full
+      ? undefined
+      : (task) =>
+          room.active.has(task.id) ||
+          (!!task.repairs &&
+            !room.repairing &&
+            (affected.get(task.repairs.script)?.length ?? 0) >= 2),
   );
 }
 
@@ -923,6 +964,7 @@ const fileOf = (folder: string) => path.join(folder, 'helm.json');
 
 /** What helm.json holds. */
 interface Saved {
+  limit?: 1 | 2 | 3;
   /** Hold routine assignments until fewer than five PRs remain, including across restarts. */
   draining?: true;
   scan?: { at: string; area: Area; misses: number };
@@ -969,7 +1011,7 @@ interface Saved {
    * Older versions wrote true and promised to ask before changing files. Only projects added
    * with the new defaults get 'all', even when a reading is interrupted by an upgrade.
    */
-  owed?: true | 'all';
+  owed?: true | 'all' | 'maintenance';
   /**
    * There when the file is in the folder and could not be opened. What it holds is not known then,
    * so nothing that was made of this record is written: see `save`. It is never in the file.
@@ -1082,6 +1124,7 @@ function startOf(value: unknown): Start | null {
     at,
     ...(area ? { area } : {}),
     ...(value['ended'] === true ? { ended: true } : {}),
+    ...(value.reserved === true && !value.ended && { reserved: true }),
   };
 }
 
@@ -1152,6 +1195,7 @@ function load(folder: string): Saved {
   const quiet = quietOf(saved['quiet']);
   const full = autonomyOf(folder)?.mode === 'full';
   return {
+    ...((saved.limit === 1 || saved.limit === 2 || saved.limit === 3) && { limit: saved.limit }),
     ...(saved.draining === true && { draining: true }),
     ...(area && isRecord(scan) && isDate(scan.at) && count(scan.misses)
       ? { scan: { at: scan.at, area, misses: Math.min(4, scan.misses) } }
@@ -1191,7 +1235,9 @@ function load(folder: string): Saved {
       .map((one) => (full && one.fault ? { who: one.who, failed: one.failed } : one)),
     ...(quiet ? { quiet } : {}),
     ...(isDate(saved['passed']) ? { passed: saved['passed'] } : {}),
-    ...(saved.owed === true || saved.owed === 'all' ? { owed: saved.owed } : {}),
+    ...(saved.owed === true || saved.owed === 'all' || saved.owed === 'maintenance'
+      ? { owed: saved.owed }
+      : {}),
     // Where Forge has tasks already there is nothing to ask.
     ...(saved['asks'] === true && saved['forge'] !== true ? { asks: true } : {}),
   };
@@ -1227,8 +1273,8 @@ function takes(folder: string): void {
 }
 
 /** Leave the switches off until the first successful reading. A pause can cancel the start. */
-export const owe = (folder: string): void =>
-  save(folder, { ...load(folder), radar: false, owed: 'all' });
+export const owe = (folder: string, maintenance = false): void =>
+  save(folder, { ...load(folder), radar: false, owed: maintenance ? 'maintenance' : 'all' });
 
 /** True while a project was not started yet that has to start by itself. */
 export const owes = (folder: string): boolean => load(folder).owed !== undefined;
@@ -1245,7 +1291,7 @@ export function begin(project: Project, folder: string): boolean {
   const { owed, ...saved } = load(folder);
   const profile = profileOf(folder);
   if (!owed || !profile) return false;
-  const all = owed === 'all';
+  const all = owed === 'all' || owed === 'maintenance';
   const changes = all && project.repo !== null;
   delete saved.asks;
   save(folder, {
@@ -1255,7 +1301,7 @@ export function begin(project: Project, folder: string): boolean {
     radar: all || fits(profile, 'board'),
     beacon: all || fits(profile, 'growth'),
     content: changes,
-    signal: all || fits(profile, 'outreach'),
+    signal: owed !== 'maintenance' && (all || fits(profile, 'outreach')),
     ...(!all && project.repo && fits(profile, 'coder') ? { asks: true } : {}),
   });
   return true;
@@ -1635,7 +1681,7 @@ async function giveTask(
       save(folder, { ...latest, starts: updated });
     }
   };
-  note(start, true);
+  note({ ...start, reserved: true }, true);
   const runWorker =
     cut || (task.forged?.ok && !rolledBack(task))
       ? io.mend
@@ -2198,6 +2244,8 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   let radar: Ran | null = null,
     beacon: Ran | null = null,
     signal: Sought | null = null;
+  const atCapacity = () =>
+    !force && !!project.repo && capacity(folder, boardOf(name, io.root).tasks, load(folder)).full;
   // Recheck each switch, cadence and limit at the time of the turn.
   for (const who of order) {
     if (who === 'radar') {
@@ -2205,7 +2253,13 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
         const ready = () => {
           const board = boardOf(name, io.root);
           const saved = load(folder);
-          if (!saved.radar || board.running || ended() || (!force && rests(saved, io.now())))
+          if (
+            atCapacity() ||
+            !saved.radar ||
+            board.running ||
+            ended() ||
+            (!force && rests(saved, io.now()))
+          )
             return null;
           const plan = discovery(
             folder,
@@ -2269,7 +2323,10 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
       radar = begun(scouted, boardOf(name, io.root).last);
     } else if (who === 'beacon') {
       const looked = await takes('beacon', async () =>
-        timely(next('beacon'), project, folder, io) && !(await waits())
+        !atCapacity() &&
+        timely(next('beacon'), project, folder, io) &&
+        !(await waits()) &&
+        !atCapacity()
           ? attempt('beacon', project, folder, io, async () => (await io.beacon(name)).last)
           : null,
       );
@@ -2298,7 +2355,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
       );
     });
   }
-  const agents = await lead(project, folder, io, step, waits);
+  const agents = atCapacity() ? [] : await lead(project, folder, io, step, waits);
   // Last, so Forge (code) and Beacon (content) get the board as Helm and the scanners left it.
   // Dispatch both concurrently so Beacon content creation never waits while Forge works on code.
   const after = load(folder);
@@ -2352,11 +2409,22 @@ function scheduledPulls(
   settings: Policy,
   saved: Saved,
   tasks: Task[],
+  now: Date,
 ) {
-  if (!saved.on || settings.mode !== 'autonomous' || !services(folder).github) return;
+  if (
+    !saved.on ||
+    asleep ||
+    strained ||
+    rests(saved, now) ||
+    halted() ||
+    settings.mode !== 'autonomous' ||
+    !services(folder).github
+  )
+    return;
   try {
     const snapshot = sentinelState(folder, repo);
-    if (snapshot.error) return;
+    if (snapshot.error || !snapshot.at || !within(Date.parse(snapshot.at), now, 3 * PACE.every))
+      return;
     const work: ScheduledPull[] = [];
     const code = enabled(saved, tasks, 'forge'),
       content = enabled(saved, tasks, 'content');
@@ -2369,13 +2437,15 @@ function scheduledPulls(
         shared,
         retrying,
       } = pullEntry(folder, item, settings, tasks);
-      if (!item.review && !retrying) continue;
+      if (!item.review && !retrying && next !== 'review') continue;
+      if (next === 'review' && heldRun(TOOLS, now)) continue;
       const action = shared && code ? 'shared' : retrying ? 'retry' : next;
       if (
         !managed ||
         !linked ||
         !(linked.worker === 'forge' ? code : content) ||
-        (action !== 'fix' &&
+        (action !== 'review' &&
+          action !== 'fix' &&
           action !== 'update' &&
           action !== 'recheck' &&
           action !== 'retry' &&
@@ -2476,9 +2546,12 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     return before ? { ...next, saves: held } : next;
   };
   const left = on && project.repo ? heldTask(now) : null;
+  const one = statusOf(folder);
   const giving = left ? { saves: left } : {};
   return {
     on,
+    ...(one && { one }),
+    ...(project.repo && { capacity: capacity(folder, tasks, saved).summary }),
     ...(autonomy && { autonomy }),
     ...((autonomy || posts.length) && { posts }),
     ...(on &&
@@ -2516,14 +2589,16 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     rounds,
     ...(scan && { discovery: scan }),
     ...(sentinel &&
-    (sentinel.mode !== 'off' || tasks.some((t) => t.forged?.ok && t.forged.opened?.ok))
+    (sentinel.mode !== 'off' ||
+      sentinel.requirePull ||
+      tasks.some((t) => t.forged?.ok && t.forged.opened?.ok))
       ? {
           sentinel: {
             ...sentinel,
             github: services(folder).github,
             work:
               profile && project.repo
-                ? scheduledPulls(folder, project.repo, sentinel, saved, tasks)
+                ? scheduledPulls(folder, project.repo, sentinel, saved, tasks, now)
                 : undefined,
             busy: operation(folder),
             latest: decisions(folder, project.repo, 1)[0],
@@ -2679,6 +2754,17 @@ function set(
   // An owner who turns a switch has chosen, and no start turns it another way later.
   const saved = { ...load(folder), [what]: to === true };
   delete saved.owed;
+  const one = statusOf(folder);
+  if (what === 'on' && to === true && one) {
+    if (one.phase !== 'clean' && one.phase !== 'review')
+      return helmOf(folder, project, root, new Date());
+    finishOne(folder);
+    saved.radar = true;
+    saved.forge = true;
+    saved.signal = false;
+    saved.beacon = false;
+    saved.content = false;
+  }
   // A switch that is turned on is a new start for what it stands for.
   if (to === true) {
     saved.tries = saved.tries.flatMap((one) =>
@@ -2694,7 +2780,7 @@ function set(
 
 export function setAutonomy(name: unknown, value: unknown, root = projectsRoot): Helm {
   const project = find(name, root);
-  const choice = value === 'standard' ? value : parseAutonomy(value);
+  const choice = value === 'standard' ? value : requestedAutonomy(value);
   if (!project || !choice) throw new Error('Choose valid automation settings.');
   if (
     choice !== 'standard' &&
@@ -2703,7 +2789,21 @@ export function setAutonomy(name: unknown, value: unknown, root = projectsRoot):
   )
     throw new Error('Choose a connected sender.');
   const folder = path.join(root, project.name);
+  if (statusOf(folder))
+    throw new Error('Finish the investigation and enable ongoing maintenance first.');
+  if (project.repo) {
+    clearReleaseGrant(folder);
+    if (choice !== 'standard') routeDelivery(folder, choice);
+  }
   saveAutonomy(folder, choice);
+  return helmOf(folder, project, root, new Date());
+}
+
+export function setLimit(name: unknown, value: unknown, root = projectsRoot): Helm {
+  const project = find(name, root);
+  if (!project?.repo) return nothing();
+  const folder = path.join(root, project.name);
+  if (value === 1 || value === 2 || value === 3) save(folder, { ...load(folder), limit: value });
   return helmOf(folder, project, root, new Date());
 }
 

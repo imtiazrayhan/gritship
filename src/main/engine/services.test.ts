@@ -312,7 +312,7 @@ describe('the switch of page speed', () => {
   it('does not change the address while the release is on', () => {
     const root = projects();
     const on = { on: true, url, script: 'test:live' };
-    release(root, on);
+    release(root, { ...on, approved: 'direct' });
 
     for (const typed of ['https://other.example/', url, 'no address', '', undefined]) {
       expect(turnSpeed('thing', true, typed, root), String(typed)).toEqual({
@@ -321,7 +321,7 @@ describe('the switch of page speed', () => {
         release: on,
       });
       expect(turnSpeed('thing', false, typed, root).release).toEqual(on);
-      expect(saved(root)).toEqual(on);
+      expect(saved(root)).toEqual({ ...on, approved: 'direct' });
     }
   });
 

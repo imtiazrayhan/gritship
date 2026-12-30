@@ -56,7 +56,21 @@ export function SignalScreen({ desk, state, ai }: Screen) {
       }
       beforeFirstRun={ready && !signal?.last && signal?.readable === true}
       said={now ? aloud(now) : fault ? { text: fault, problem: true } : null}
-      more={now ? aside(now) : []}
+      more={
+        now
+          ? [
+              ...(!signal?.drafts.length && !now.scheduledSender
+                ? [
+                    {
+                      text: 'Your first manual search drafts up to three emails. Review or dismiss them before continuing.',
+                      problem: false,
+                    },
+                  ]
+                : []),
+              ...aside(now),
+            ]
+          : []
+      }
       action={
         <button
           type="button"

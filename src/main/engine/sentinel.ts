@@ -28,7 +28,7 @@ import { jobs } from './jobs';
 import { find, short } from './profile';
 import { projectsRoot } from './project';
 import { missingRegression, passing, regressionHold } from './regression';
-import { fine, stateOf as release } from './release';
+import { fine, effective as release } from './release';
 import { excerpts } from './sentinelContext';
 import {
   blockedByCheck,
@@ -1127,6 +1127,11 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     );
     checkpoint();
     check();
+    if (io.automatic) {
+      const live = release(folder);
+      if (!live.on || live.script || (!policy(folder).requirePull && !fallback(folder)))
+        throw new Error('Release permission changed. Review this pull request before merging.');
+    }
     const commit = await remote.merge(pr, pr.method);
     state.pulls = state.pulls.filter((x) => x.pr.number !== pr.number);
     log(state, pr, origin + ' merged into ' + pr.target + '.', commit);

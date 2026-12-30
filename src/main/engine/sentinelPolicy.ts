@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Policy, PullRequest } from '../../shared/sentinel';
-import { automatic } from '../../shared/autonomy';
+import { automatic, type Autonomy } from '../../shared/autonomy';
 import { autonomyOf } from './autonomy';
 import { isRecord } from './ask';
 import { write } from './atomic';
@@ -60,7 +60,7 @@ export function useLocalChecks(pr: PullRequest, settings: Policy) {
 /** An explicit release grant covers PR fallback when the default branch rejects direct pushes. */
 export function fallback(folder: string) {
   const choice = autonomyOf(folder);
-  return !!choice && automatic(choice, 'releases');
+  return !!choice && choice.delivery !== 'direct' && automatic(choice, 'releases');
 }
 
 export function policy(folder: string): Policy {
@@ -73,6 +73,16 @@ export function policy(folder: string): Policy {
   }
   // A damaged switch must never restore direct pushes or enable writes.
   return { mode: 'off', requirePull: true };
+}
+
+export function routeDelivery(folder: string, choice: Autonomy | undefined, creating = false) {
+  if (!creating && !choice?.delivery) return;
+  const prior = creating ? { mode: 'off' as const, requirePull: true } : policy(folder);
+  if (choice?.delivery === 'merge')
+    savePolicy(folder, { ...prior, mode: 'autonomous', requirePull: true });
+  else if (choice?.delivery === 'direct') savePolicy(folder, { ...prior, requirePull: false });
+  else if (creating || choice?.delivery === 'review')
+    savePolicy(folder, { ...prior, requirePull: true });
 }
 
 export function savePolicy(folder: string, value: unknown) {

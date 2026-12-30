@@ -16,7 +16,7 @@ const valid = (key: unknown): key is Permission => permissions.some((p) => p ===
 export function parseAutonomy(value: unknown): Autonomy | null {
   if (
     !isRecord(value) ||
-    Object.keys(value).some((k) => !['mode', 'automatic', 'sender'].includes(k))
+    Object.keys(value).some((k) => !['mode', 'automatic', 'sender', 'delivery'].includes(k))
   )
     return null;
   const { mode, sender } = value;
@@ -31,6 +31,16 @@ export function parseAutonomy(value: unknown): Autonomy | null {
   ) {
     choice = { mode, automatic: value.automatic };
   } else return null;
+  const delivery = value.delivery;
+  if (delivery !== undefined) {
+    if (delivery !== 'review' && delivery !== 'merge' && delivery !== 'direct') return null;
+    if (
+      choice.mode === 'custom' &&
+      choice.automatic.includes('releases') !== (delivery !== 'review')
+    )
+      return null;
+    choice.delivery = delivery;
+  }
   if (sender !== undefined) {
     if (
       !automatic(choice, 'outreach') ||
@@ -51,6 +61,14 @@ export function parseAutonomy(value: unknown): Autonomy | null {
       return null;
     choice.sender = { service, address, added };
   }
+  return choice;
+}
+
+// Old choices on disk retain their grant. Selecting a work mode now needs a separate route.
+export function requestedAutonomy(value: unknown) {
+  const choice = parseAutonomy(value);
+  if (choice && !choice.delivery && automatic(choice, 'releases'))
+    choice.delivery = choice.mode === 'full' ? 'review' : 'merge';
   return choice;
 }
 

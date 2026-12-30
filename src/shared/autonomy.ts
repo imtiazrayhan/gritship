@@ -35,11 +35,15 @@ export const labels: Record<Permission, string> = {
 export const AUTO_SEND_PER_DAY = 5;
 
 export type Sender = Pick<Connection, 'service' | 'address' | 'added'>;
+export type Delivery = 'review' | 'merge' | 'direct';
 export type Autonomy = ({ mode: 'full' } | { mode: 'custom'; automatic: Permission[] }) & {
   sender?: Sender;
+  /** Absent on older projects whose release grant covered both routes. */
+  delivery?: Delivery;
 };
 
 export function automatic(choice: Autonomy, permission: Permission) {
+  if (permission === 'releases' && choice.delivery) return choice.delivery !== 'review';
   return choice.mode === 'full' || choice.automatic.includes(permission);
 }
 
@@ -47,6 +51,14 @@ export function toggle(choice: Autonomy, permission: Permission): Autonomy {
   return {
     mode: 'custom',
     automatic: permissions.filter((key) => automatic(choice, key) !== (key === permission)),
+    ...(choice.delivery && {
+      delivery:
+        permission === 'releases'
+          ? automatic(choice, 'releases')
+            ? ('review' as const)
+            : ('merge' as const)
+          : choice.delivery,
+    }),
     ...(choice.sender && permission !== 'outreach' && { sender: choice.sender }),
   };
 }

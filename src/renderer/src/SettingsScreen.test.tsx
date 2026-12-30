@@ -8,6 +8,7 @@ import type { Desk, State } from './desk';
 import { ABOUT, KEEPING } from './mailing';
 import { AGAIN, blocked, BUILT, follows, promise, READING } from './reading';
 import type { Measurement, SettingsTab } from './route';
+import { helm } from './agentsFixture';
 import { SettingsScreen } from './SettingsScreen';
 
 const project: Project = {
@@ -82,6 +83,27 @@ const button = (html: string, text: string) =>
   new RegExp(`<button([^>]*)>${text}</button>`).exec(html)?.[1] ?? null;
 
 describe('SettingsScreen', () => {
+  it.each([
+    [false, true, 'off', false, false],
+    [true, true, 'off', false, false],
+    [true, true, 'autonomous', true, false],
+    [true, false, 'autonomous', false, true],
+  ] as const)(
+    'lists the active branch and PR permissions with release %s, PRs %s, Sentinel %s',
+    (on, requirePull, mode, merge, direct) => {
+      const html = drawn({
+        known: {
+          helm: { ...helm, on: true, sentinel: { mode, requirePull, github: true } },
+          release: { url: 'https://example.org', on },
+        },
+      });
+      expect(html).toContain('Push task branches · Allowed');
+      expect(html).toContain('Open pull requests · Allowed');
+      expect(html).toContain('Merge pull requests · ' + (merge ? 'Allowed' : 'Off'));
+      expect(html).toContain('Push directly to main · ' + (direct ? 'Allowed' : 'Off'));
+    },
+  );
+
   it('shows the suggested type separately from a publishing override and research consent', () => {
     const html = drawn({
       known: {

@@ -198,6 +198,25 @@ it('separates Sentinel work, owner decisions and waits with the active PR visibl
   expect(draw({ mode: 'off', pulls })).not.toContain('Sentinel can continue');
 });
 
+it('distinguishes routed merge grants, direct-only permission and a required live script', () => {
+  const show = (routedGrant: boolean, liveScript = false) =>
+    renderToStaticMarkup(
+      <PullsView
+        name="demo"
+        report={{ ...report, mode: 'autonomous', requirePull: false }}
+        helm
+        deploy
+        routedGrant={routedGrant}
+        liveScript={liveScript}
+        send={vi.fn()}
+        stop={vi.fn()}
+      />,
+    );
+  expect(show(true)).toContain('Sentinel can still merge eligible routed PRs');
+  expect(show(false)).toContain('Automatic merging is paused');
+  expect(show(true, true)).toContain('Automatic merging is paused');
+});
+
 it('shows paused automation and keeps disabled workers out of the automatic count', () => {
   const pulls = [
     { ...pr, next: 'fix' as const, task: { worker: 'forge' as const, id: 1 } },

@@ -29,6 +29,8 @@ function relevant(task: Task): Measurement | undefined {
 export function progress(tasks: readonly Task[], now: number) {
   const opportunities: Task[] = [];
   let tested = 0,
+    available = 0,
+    revisions = 0,
     live = 0;
   let suggestion: { source: Measurement; id: number; at: string } | undefined;
   for (const task of tasks) {
@@ -47,11 +49,15 @@ export function progress(tasks: readonly Task[], now: number) {
     if (passed(f.checks) && f.checks?.ran && f.checks.steps.some((s) => s.name === 'test'))
       tested++;
     const r = f.released;
+    if (r?.ok && r.test === 'held' && !r.undo) {
+      available++;
+      if (confirmed(r)) revisions++;
+    }
     if (
       !r?.ok ||
       r.test !== 'held' ||
       r.undo ||
-      (r.deployment && !confirmed(r)) ||
+      !confirmed(r) ||
       ((r.trial || r.expectsTrial) && !passed(r.trial?.end))
     )
       continue;
@@ -63,7 +69,14 @@ export function progress(tasks: readonly Task[], now: number) {
     if (source && (!suggestion || r.at > suggestion.at))
       suggestion = { source, id: task.id, at: r.at };
   }
-  return { tested, live, opportunities: ordered(opportunities).slice(0, 3), suggestion };
+  return {
+    tested,
+    live,
+    available,
+    revisions,
+    opportunities: ordered(opportunities).slice(0, 3),
+    suggestion,
+  };
 }
 
 function Suggestion({ name, source, id }: { name: string; source: Measurement; id: number }) {
@@ -121,19 +134,26 @@ function Suggestion({ name, source, id }: { name: string; source: Measurement; i
 }
 
 export function ProjectProgress({ name, tasks }: { name: string; tasks: readonly Task[] }) {
-  const { tested, live, opportunities, suggestion } = progress(tasks, Date.now());
-  if (!tested && !live && !opportunities.length) return null;
+  const { tested, available, revisions, opportunities, suggestion } = progress(tasks, Date.now());
+  if (!tested && !available && !opportunities.length) return null;
   return (
     <Panel
       title="Project progress"
       right={<a href={to(name, { on: 'tasks', tab: 'open' })}>All tasks</a>}
     >
-      {(tested > 0 || live > 0) && (
+      {(tested > 0 || available > 0) && (
         <div className="body">
           <p className="note">
             <strong>Checks</strong> · {tested} {tested === 1 ? 'change' : 'changes'} passed tests ·{' '}
-            {live} {live === 1 ? 'release' : 'releases'} passed availability checks
+            {available} available · {revisions} {revisions === 1 ? 'revision' : 'revisions'}{' '}
+            confirmed
           </p>
+          {available > revisions && (
+            <p className="note">
+              To verify a version, return the full deployed commit in the{' '}
+              <code>X-GritShip-Commit</code> header on the monitored HTTPS page.
+            </p>
+          )}
         </div>
       )}
       {opportunities.length > 0 && (

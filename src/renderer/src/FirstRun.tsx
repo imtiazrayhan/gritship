@@ -24,7 +24,9 @@ export function FirstRun({ first, desk, state }: Screen & { first: First }) {
           Your repository and AI tool are enough to get started. Forge and Beacon can work on code
           and content in parallel.{' '}
           {state.facts.release?.on
-            ? 'Auto-deploy is on. Changes that pass all release checks can go straight to the main branch.'
+            ? state.facts.helm?.sentinel?.requirePull
+              ? 'Changes go through pull requests. Sentinel can merge eligible PRs only in Autonomous mode.'
+              : 'Auto-deploy is on. Changes that pass all release checks can go straight to the main branch.'
             : 'They can push branches and open pull requests on GitHub.'}
         </p>
       )}

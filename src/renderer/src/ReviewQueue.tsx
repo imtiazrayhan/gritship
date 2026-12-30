@@ -1,3 +1,8 @@
+import { useState, useEffect } from 'react';
+import { confirmed } from '../../shared/deployment';
+import { deliveryOf, demonstrated } from '../../shared/verification';
+import { scheduledPull } from '../../shared/sentinel';
+import type { Task } from '../../shared/board';
 import { waitingDecisions, waitingDrafts } from './counting';
 import type { Facts, Screen } from './desk';
 import { Icon } from './Icon';
@@ -7,6 +12,22 @@ import { to, whoIs } from './route';
 import { brief } from './surveying';
 import { whom } from './signaling';
 import { when } from './telling';
+
+function cause(task: Task) {
+  const made = task.forged;
+  if (!made?.ok) return;
+  const out = made.released?.ok ? made.released : null;
+  const checks = out?.trial?.end ?? made.checks;
+  const failed = checks?.ran && checks.steps.find((step) => !step.ok && !step.alone);
+  if (failed) return failed.name + ' failed. ' + (failed.out?.trim().slice(0, 240) ?? '');
+  if (out?.test === 'broke' || out?.seen?.up === false)
+    return 'The monitored page stopped responding. Check the release and rollback status.';
+  if (out?.trial?.end?.ran === false)
+    return 'The required live script ' + out.trial.script + ' did not run.';
+  if (out?.deployment?.revision && !confirmed(out))
+    return 'The site reported a different or unconfirmed revision.';
+  if (out?.expectsTrial && !out.trial?.end) return 'The required live check has no result.';
+}
 
 export function reviewQueue(facts: Facts, waits = waitingDecisions(facts)) {
   const { board, signal } = facts;
@@ -29,7 +50,13 @@ export function reviewQueue(facts: Facts, waits = waitingDecisions(facts)) {
       title: task.title,
       subtitle: pr ? `PR #${pr}` : `Task #${task.id}`,
       status: stands.text,
-      detail: question?.text || task.why || task.todo || task.evidence,
+      inspect: stands.kind === 'release' || stands.kind === 'check',
+      detail:
+        question?.text ||
+        ((stands.kind === 'release' || stands.kind === 'check') && cause(task)) ||
+        task.why ||
+        task.todo ||
+        task.evidence,
       at: question?.at ?? did?.at ?? task.added,
       count,
       change:
@@ -47,10 +74,16 @@ export function reviewQueue(facts: Facts, waits = waitingDecisions(facts)) {
     detail: draft.why || draft.body,
     at: draft.added,
   }));
-  return [...decisions, ...drafts];
+  return [
+    ...decisions,
+    ...drafts.sort((a, b) => Number(!!b.draft.tried) - Number(!!a.draft.tried)),
+  ];
 }
 
 export type ReviewItem = ReturnType<typeof reviewQueue>[number];
+export function outreach(item: ReviewItem) {
+  return item.kind === 'draft' && !item.draft.tried;
+}
 export function reviewLink(name: string, { id, kind }: ReviewItem) {
   return to(name, { on: 'studio', item: { kind, id } });
 }
@@ -85,16 +118,15 @@ export function Watch({
   state: { facts },
   waits,
 }: Pick<Screen, 'desk' | 'state'> & { waits: ReturnType<typeof waitingDecisions> }) {
-  const queue = reviewQueue(facts, waits);
-  const recent = (facts.board?.tasks ?? [])
-    .flatMap((task) => {
-      const did = task.forged;
-      return did?.ok && did.pushed?.ok && did.pushed.at
-        ? [{ task, at: did.pushed.at, who: did.worker ?? 'forge' }]
-        : [];
-    })
-    .sort((a, b) => b.at.localeCompare(a.at))
-    .slice(0, 3);
+  const all = reviewQueue(facts, waits);
+  const queue = all.filter((item) => !outreach(item));
+  const drafts = all.filter(outreach);
+  const { helm } = facts;
+  const capacity = helm?.capacity;
+  const scheduled = (facts.board?.tasks ?? []).filter((t) => {
+    const action = scheduledPull(t, helm?.sentinel?.work);
+    return action && action !== 'shared';
+  });
   const ready = facts.board && facts.signal?.readable && facts.helm;
   return (
     <aside className="watch" aria-label="Project updates">
@@ -104,7 +136,7 @@ export function Watch({
           {queue.length === 1 ? '1 item' : `${queue.length} items`}
         </a>
       </div>
-      {queue.slice(0, 2).map((one, i) => (
+      {queue.slice(0, 1).map((one) => (
         <article key={one.kind + one.id}>
           <div className="review-tag">
             <By who={one.who} /> · {one.subtitle} {one.at && <time>{when(one.at)}</time>}
@@ -112,12 +144,14 @@ export function Watch({
           <h3>{one.title}</h3>
           <p>{one.detail}</p>
           <div className="review-action">
-            <a className={i === 0 ? 'button review-first' : 'button'} href={reviewLink(name, one)}>
+            <a className="button review-first" href={reviewLink(name, one)}>
               {one.kind === 'draft'
                 ? 'Read draft'
-                : one.task.forged?.ok
-                  ? 'Review change'
-                  : 'Review task'}{' '}
+                : one.inspect
+                  ? 'Inspect checks'
+                  : one.task.forged?.ok
+                    ? 'Review change'
+                    : 'Review task'}{' '}
               <Icon name="right" size={14} />
             </a>
             <span>{summary(one)}</span>
@@ -126,10 +160,12 @@ export function Watch({
       ))}
       {!queue.length && (
         <div className="watch-empty">
-          <h3>{ready ? 'You’re caught up' : 'No reviews loaded'}</h3>
+          <h3>
+            {helm?.asks ? 'Helm is waiting' : ready ? 'You’re caught up' : 'No reviews loaded'}
+          </h3>
           <p>
             {ready
-              ? 'New decisions and outreach drafts will appear here.'
+              ? 'New decisions will appear here.'
               : 'Check your task board and drafts for updates.'}
           </p>
           <a href={to(name, { on: 'tasks', tab: 'open' })}>
@@ -137,35 +173,146 @@ export function Watch({
           </a>
         </div>
       )}
-      {queue.length > 2 && (
+      {queue.length > 1 && (
         <a className="all-reviews" href={to(name, { on: 'studio' })}>
           View all {queue.length} in Studio <Icon name="right" />
         </a>
       )}
-      <div className="recent">
+      {!!drafts.length && (
         <div className="watch-heading">
-          <h3>{recent.length ? 'Recently pushed' : 'Recent activity'}</h3>
-          <a href={to(name, { on: 'activity', who: null })}>
-            Activity <Icon name="right" size={14} />
+          <h3>
+            <a href={to(name, { on: 'drafts', tab: 'waiting', id: null })}>
+              Outreach · {drafts.length} unsent
+            </a>
+          </h3>
+          <a href={reviewLink(name, drafts[0]!)}>
+            Read draft <Icon name="right" size={14} />
           </a>
         </div>
-        {recent.map(({ task, who, at }) => (
-          <a key={task.id} href={to(name, { on: 'task', id: task.id })}>
-            <Dot who={who} />
-            <span>{task.title}</span>
-            <time>{when(at)}</time>
+      )}
+      {helm?.asks && (
+        <p>
+          <a href={to(name, { on: 'agent', who: 'helm' })}>Helm needs your decision</a>
+        </p>
+      )}
+      {capacity && capacity.used >= capacity.limit && (
+        <div className="watch-next">
+          <h3>
+            {capacity.used} unfinished · limit {capacity.limit}
+          </h3>
+          <p>
+            New work waits for an existing change to finish.{' '}
+            <a href={to(name, { on: 'tasks', tab: 'open' })}>View open tasks</a>
+          </p>
+        </div>
+      )}
+      {!!scheduled.length && (
+        <div className="watch-next">
+          <h3>Waiting on Sentinel</h3>
+          <a href={to(name, { on: 'pulls' })}>
+            {scheduled.length === 1 ? '1 PR queued' : scheduled.length + ' PRs queued'}
+            {helm?.looks && ' · Next check ' + when(helm.looks)}
+          </a>
+        </div>
+      )}
+    </aside>
+  );
+}
+
+function evidence(task: Task) {
+  const made = task.forged;
+  if (!made?.ok) return;
+  const out = made.released?.ok ? made.released : null;
+  const place = out?.undo?.ok
+    ? 'Rolled back'
+    : out
+      ? 'Default branch'
+      : deliveryOf(task) === 'merged'
+        ? 'PR merged'
+        : made.opened?.ok
+          ? made.opened.end
+            ? 'PR closed'
+            : 'PR opened'
+          : 'Branch pushed';
+  const live = !out
+    ? null
+    : out.test === 'held'
+      ? confirmed(out)
+        ? 'Site available · revision confirmed'
+        : out.deployment?.revision
+          ? 'Site available · revision unconfirmed'
+          : 'Site available · revision unknown'
+      : out.test === 'unmonitored'
+        ? 'No site check'
+        : out.test === 'broke' || out.seen?.up === false
+          ? 'Site unavailable'
+          : 'Site check incomplete';
+  return [place, live, demonstrated(task)].filter(Boolean).join(' · ');
+}
+
+export function Recent({ name, facts }: { name: string; facts: Facts }) {
+  const key = 'gritship:harbor:' + name;
+  const [last] = useState(() => {
+    try {
+      return Number(window.localStorage.getItem(key));
+    } catch {
+      return 0;
+    }
+  });
+  const ready = !!facts.board;
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      window.localStorage.setItem(key, String(Date.now()));
+    } catch {
+      // The dates on the board remain available with local storage disabled.
+    }
+  }, [key, ready]);
+  const recent = (facts.board?.tasks ?? [])
+    .flatMap((task) => {
+      const did = task.forged;
+      if (!did?.ok || !did.pushed?.ok || !did.pushed.at) return [];
+      const out = did.released?.ok ? did.released : undefined;
+      const pr = did.opened?.ok ? did.opened : undefined;
+      const at =
+        out?.undo?.at ?? out?.deployment?.at ?? out?.at ?? pr?.end?.at ?? pr?.at ?? did.pushed.at;
+      return [{ task, at, who: did.worker ?? 'forge' }];
+    })
+    .sort((a, b) => b.at.localeCompare(a.at));
+  const fresh = last > 0 ? recent.filter(({ at }) => Date.parse(at) > last).length : 0;
+  return (
+    <div className="recent">
+      <div className="watch-heading">
+        <h3>
+          {fresh
+            ? (fresh === 1 ? '1 update' : fresh + ' updates') + ' since your last visit'
+            : recent.length
+              ? 'Recent changes'
+              : 'Recent activity'}
+        </h3>
+        <a href={to(name, { on: 'activity', who: null })}>
+          Activity <Icon name="right" size={14} />
+        </a>
+      </div>
+      {recent.slice(0, fresh ? Math.min(fresh, 3) : 3).map(({ task, who, at }) => (
+        <a key={task.id} href={to(name, { on: 'task', id: task.id })}>
+          <Dot who={who} />
+          <span>
+            {task.title}
+            <small>{evidence(task)}</small>
+          </span>
+          <time>{when(at)}</time>
+        </a>
+      ))}
+      {!recent.length &&
+        facts.log?.slice(0, 3).map((entry, i) => (
+          <a key={i} href={to(name, { on: 'activity', who: whoIs(entry.who) })}>
+            <Dot who={whoIs(entry.who)} />
+            <span>{brief(entry, facts)}</span>
+            <time>{when(entry.at)}</time>
           </a>
         ))}
-        {!recent.length &&
-          facts.log?.slice(0, 3).map((entry, i) => (
-            <a key={i} href={to(name, { on: 'activity', who: whoIs(entry.who) })}>
-              <Dot who={whoIs(entry.who)} />
-              <span>{brief(entry, facts)}</span>
-              <time>{when(entry.at)}</time>
-            </a>
-          ))}
-        {!recent.length && !facts.log?.length && <p>No activity yet.</p>}
-      </div>
-    </aside>
+      {!recent.length && !facts.log?.length && <p>No activity yet.</p>}
+    </div>
   );
 }

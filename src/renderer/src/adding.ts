@@ -64,8 +64,9 @@ export const STARTS = {
   checks:
     'Radar measures page speed with a live URL. For repositories, Radar reads GitHub alerts and failed runs.',
   changes: 'Forge and Beacon can push changes and open pull requests.',
-  deploy: 'A verified live URL enables auto-deploy to the main branch after checks and AI review.',
-  mail: 'Signal drafts emails for you to send.',
+  deploy:
+    'You review and merge pull requests. Passing checks and AI review never enable auto-deploy to the main branch.',
+  mail: 'Outreach stays off until you start it in Signal.',
 };
 
 /** A day with its year. `zone` is the time zone of the date: the Mac's own without it. */

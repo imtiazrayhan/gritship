@@ -696,6 +696,44 @@ describe('openDesk', () => {
     failed: { why: 'later', detail: 'out of quota' },
   } as const;
 
+  it('opens a one-off result when preflight finished between looks without starting a second reading', async () => {
+    const known = vi
+      .fn<Bridge['projects']['known']>()
+      .mockResolvedValue(read)
+      .mockResolvedValueOnce({ profile: null, reading: false });
+    const ask = vi.fn();
+    const one = {
+      goal: 'Open docs',
+      used: 4,
+      limit: 6,
+      task: 1,
+      phase: 'review',
+      detail: 'Check the fix.',
+    };
+    const status = vi
+      .fn()
+      .mockResolvedValue({ ...helm, on: false, one })
+      .mockResolvedValueOnce({ ...helm, on: false, one: { ...one, phase: 'reading', used: 0 } });
+    const desk = openDesk(
+      project,
+      app({
+        projects: { known, read: ask },
+        helm: { known: status },
+        board: { known: async () => board([], { tasks: [task(1)] }) },
+      }),
+    );
+    desk.listen(() => {});
+    await settle();
+    expect(desk.now().facts.profile?.found).toBeNull();
+    await vi.advanceTimersByTimeAsync(LOOK);
+    expect(desk.now().facts.profile?.found).toEqual(read.profile);
+    expect(page(desk, { on: 'tasks', tab: 'open' })).toContain('The title of 1');
+    expect(page(desk, { on: 'overview' })).toContain('Enable ongoing maintenance');
+    await vi.advanceTimersByTimeAsync(LOOK);
+    expect(known).toHaveBeenCalledTimes(2);
+    expect(ask).not.toHaveBeenCalled();
+  });
+
   it('opens Tasks when the first reading succeeds between looks at the overview', async () => {
     const known = vi.fn<Bridge['projects']['known']>();
     known.mockResolvedValue(read);

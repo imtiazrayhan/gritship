@@ -92,13 +92,8 @@ describe('the ways out of the app to other computers', () => {
       'node:https': ['main/engine/outer.ts', 'main/engine/resources.ts', 'main/engine/seo.ts'],
       // The second one asks for the records of the domain that the owner sends mail from.
       'node:dns': ['main/engine/domain.ts', 'main/engine/outer.ts'],
-      // The last two ask only whether a text is a number of a computer.
-      'node:net': [
-        'main/engine/check.ts',
-        'main/engine/outer.ts',
-        'main/engine/project.ts',
-        'main/engine/speed.ts',
-      ],
+      // Speed only checks whether a host is a numeric address.
+      'node:net': ['main/engine/check.ts', 'main/engine/outer.ts', 'main/engine/speed.ts'],
       // Gmail.
       imapflow: ['main/engine/mail.ts'],
       'nodemailer/lib/mail-composer': ['main/engine/mail.ts'],
@@ -117,11 +112,13 @@ describe('the ways out of the app to other computers', () => {
     });
   });
 
-  it('are not opened by the two files that only look at a number', () => {
-    for (const file of ['main/engine/project.ts', 'main/engine/speed.ts']) {
-      const code = fs.readFileSync(path.join(src, file), 'utf8');
-      expect([...new Set(code.match(/\bnet\.\w+/g))], file).toEqual(['net.isIP']);
+  it('keeps project URL parsing offline and limits the speed reader to net.isIP', () => {
+    for (const file of ['main/engine/project.ts', 'shared/target.ts']) {
+      expect(waysOf(file), file).toEqual(new Set());
+      expect(fs.readFileSync(path.join(src, file), 'utf8'), file).not.toMatch(/\bnet\.\w+/);
     }
+    const speed = fs.readFileSync(path.join(src, 'main/engine/speed.ts'), 'utf8');
+    expect([...new Set(speed.match(/\bnet\.\w+/g))]).toEqual(['net.isIP']);
   });
 
   // A page that tried got out to this Mac in two ways past the filter of requests: with

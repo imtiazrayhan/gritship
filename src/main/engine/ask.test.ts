@@ -148,6 +148,40 @@ describe('ask', () => {
     async () => ({ value, usage });
   const yes = { value: { ok: true }, usage: null };
 
+  it('reserves each attempt, including fallbacks, before launch and keeps the balance across restarts', async () => {
+    const { prepareOne, withAllowance, oneOf } = await import('./one');
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'one-'));
+    try {
+      prepareOne(folder, 'A user can pay');
+      const first = oneOf(folder)!;
+      const seen: number[] = [];
+      const engines = {
+        agy: async () => {
+          seen.push(oneOf(folder)!.used);
+          throw new Later('unavailable');
+        },
+        claude: async () => {
+          seen.push(oneOf(folder)!.used);
+          return yes;
+        },
+      };
+      for (let i = 0; i < first.limit / 2; i++)
+        await withAllowance(folder, () => ask(job, io(engines)));
+      expect(seen).toEqual([1, 2, 3, 4, 5, 6]);
+      const copy = path.join(folder, 'copy');
+      fs.mkdirSync(copy);
+      fs.copyFileSync(path.join(folder, 'one.json'), path.join(copy, 'one.json'));
+      await expect(withAllowance(copy, () => ask(job, io(engines)))).rejects.toThrow(/allowance/);
+      expect(seen).toHaveLength(first.limit);
+      expect(oneOf(copy)).toMatchObject({ used: 6 });
+      fs.writeFileSync(path.join(copy, 'one.json'), '{');
+      await expect(withAllowance(copy, () => ask(job, io(engines)))).rejects.toThrow();
+      expect(seen).toHaveLength(6);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   it('passes on what the tool of a job does while it works, with the name of the tool', async () => {
     const heard: unknown[] = [];
     const engines: TestEngines = {

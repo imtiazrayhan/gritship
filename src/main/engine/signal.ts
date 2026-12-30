@@ -765,16 +765,18 @@ export function dailyRoom(drafts: readonly Draft[], now: Date): number {
   return Math.max(0, PER_DAY - drafts.filter((draft) => Date.parse(draft.added) >= start).length);
 }
 
-function roomOf(drafts: readonly Draft[], now: Date, sending = false): number {
+function roomOf(drafts: readonly Draft[], now: Date, sending = false, sample = false): number {
   const left = dailyRoom(drafts, now);
   // Only a scheduled batch with a selected sender can bypass the review queue.
   if (sending) return left;
+  if (sample && drafts.length === 0) return Math.min(3, left);
   const waiting = drafts.filter((draft) => !draft.closed).length;
   return Math.max(0, Math.min(left, WAITING - waiting));
 }
 
 export interface Io {
   sending?: boolean;
+  sample?: boolean;
   publisher?: Get;
   /** The folder that holds the projects. */
   root: string;
@@ -875,7 +877,7 @@ async function work(
         product,
         profile,
         sitesOf(before.drafts),
-        roomOf(before.drafts, start, io.sending),
+        roomOf(before.drafts, start, io.sending, io.sample),
         start,
         resource,
         io.sending,
@@ -915,7 +917,7 @@ async function work(
     }
   }
 
-  const batch = choose(wanted, before.drafts, roomOf(before.drafts, start, io.sending));
+  const batch = choose(wanted, before.drafts, roomOf(before.drafts, start, io.sending, io.sample));
   const checked: Person[] = [];
   for (let i = 0; i < batch.length && !halted(); i += CHECKS_AT_ONCE) {
     const group = batch.slice(i, i + CHECKS_AT_ONCE);
@@ -947,15 +949,17 @@ async function work(
   const blocked = exclusions(io.root);
   if (!blocked) return no(end, 'failed', 'The do-not-contact list cannot be read.');
   const allowed = checked.filter((person) => !blocked.includes(person.email));
-  const added = choose(allowed, record.drafts, roomOf(record.drafts, end, io.sending)).map(
-    (person): Draft => ({
-      id: next++,
-      ...person,
-      ...(io.sending && halted() && { evidence: { status: 'unavailable' } }),
-      added: at,
-      by: answer.by,
-    }),
-  );
+  const added = choose(
+    allowed,
+    record.drafts,
+    roomOf(record.drafts, end, io.sending, io.sample),
+  ).map((person): Draft => ({
+    id: next++,
+    ...person,
+    ...(io.sending && halted() && { evidence: { status: 'unavailable' } }),
+    added: at,
+    by: answer.by,
+  }));
   const ran: Sought = {
     ok: true,
     at,
@@ -1024,7 +1028,7 @@ async function once(project: Project, folder: string, io: Io): Promise<Sought> {
     if (!io.sending && record.drafts.filter((draft) => !draft.closed).length >= WAITING) {
       return no(io.now(), 'full', String(WAITING));
     }
-    if (roomOf(record.drafts, io.now(), io.sending) === 0)
+    if (roomOf(record.drafts, io.now(), io.sending, io.sample) === 0)
       return no(io.now(), 'day', String(PER_DAY));
   } catch (error) {
     return no(io.now(), 'failed', short(reason(error)));

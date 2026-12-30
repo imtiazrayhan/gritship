@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Task } from '../../shared/board';
 import type { Draft } from '../../shared/signal';
 import { at, screen, task, website } from './agentsFixture';
@@ -51,6 +51,65 @@ function project(tasks: Task[], drafts: Draft[] = []) {
   });
 }
 describe('Harbor', () => {
+  it('uses the latest release event for the last visit, with revision separate from availability', () => {
+    const pushed = { ok: true, at: at('07:15'), base: 'main', commit: 'a'.repeat(40) } as const;
+    const props = project([
+      task(9, {
+        forged: {
+          ...made,
+          pushed,
+          released: {
+            ...pushed,
+            at: time,
+            test: 'held',
+            url: 'https://example.org/',
+            deployment: { at: time, revision: null },
+          },
+        },
+      }),
+    ]);
+    const view = () =>
+      renderToStaticMarkup(
+        <View {...props} projects={[props.desk.project]} place={{ on: 'overview' }} />,
+      );
+    const getItem = vi.fn(() => String(Date.parse(at('08:00'))));
+    vi.stubGlobal('window', { localStorage: { getItem } });
+    try {
+      expect(view()).toContain('1 update since your last visit');
+      expect(view()).toContain('Default branch · Site available · revision unknown');
+      getItem.mockReturnValue(String(Date.parse(at('10:00'))));
+      expect(view()).not.toContain('since your last visit');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('leads with the failed check and its cause and keeps the team map optional', () => {
+    const broken = task(21, {
+      forged: {
+        ...made,
+        checks: {
+          ran: true,
+          at: time,
+          left: [],
+          steps: [{ name: 'test', secs: 1, ok: false, out: 'Expected 200, received 503' }],
+        },
+      },
+    });
+    const props = project([broken]);
+    props.state.facts.helm!.capacity = { used: 2, limit: 1 };
+    props.ai.models = null;
+    const html = renderToStaticMarkup(
+      <View {...props} projects={[props.desk.project]} place={{ on: 'overview' }} />,
+    );
+    expect(html).toContain('Inspect checks');
+    expect(html).toContain('Expected 200, received 503');
+    expect(html).toContain('2 unfinished');
+    expect(html).toContain('Reconnect an AI tool');
+    expect(html.indexOf('Inspect checks')).toBeLessThan(html.indexOf('Team map'));
+    expect(html).not.toContain('What needs my review?');
+  });
+
   it('uses project work, the shared review queue and real destinations', () => {
     const props = project([task(7, { forged: made }), task(8)], [draft]);
     props.state.facts.forge = { task: 8, step: 'code' };
@@ -74,6 +133,8 @@ describe('Harbor', () => {
       expect(html).toContain(`href="#/p/thing/${path}"`);
     expect(html).toContain('1 agent working');
     expect(html).toContain('What needs my review?');
+    expect(html).toContain('1 item');
+    expect(html).toContain('Outreach');
     expect(html).toContain('What’s in progress?');
     expect(html).toContain('Working on #8');
     expect(html).toContain('1 check passed');

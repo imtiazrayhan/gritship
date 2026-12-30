@@ -1,6 +1,7 @@
 import type { Action } from '../../shared/acting';
 import type { EngineName, Week } from '../../shared/ai';
 import { halted, Stopped } from './exec';
+import { AllowanceEnded, reserveAttempt } from './one';
 import { engineFor, stronger } from './models';
 import { redacted } from './redact';
 import { guided, lend, type Lent, type Skill } from './skill';
@@ -376,6 +377,8 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
           tried.push(`${model}: ${why}`);
           continue;
         }
+        if (halted()) throw new Stopped();
+        reserveAttempt();
         const start = Date.now();
         began = true;
         const acts = io.onAction && ((action: Action) => io.onAction?.(engine, action));
@@ -400,6 +403,7 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
         io.log(`${model} answered${guide} in ${took}`);
         return { value, by: engine };
       } catch (error) {
+        if (error instanceof AllowanceEnded) throw error;
         // A job that its tool began and did not end well took of the plan like one that did.
         // An answer that cannot be used was counted when it came.
         if (began && !took) io.onUsage?.(engine, (error instanceof Later && error.usage) || null);

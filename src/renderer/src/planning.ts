@@ -283,6 +283,7 @@ export function paragraphs(text: string): string[] {
 /** What stands under the title of the list: how many tasks are open, and how many the board takes. */
 export function load(open: number, takes: number): string {
   const many = open === 0 ? 'No open task' : open === 1 ? 'One open task' : `${open} open tasks`;
+  if (open > takes) return many + '.';
   return `${many}. The board takes ${takes}.`;
 }
 

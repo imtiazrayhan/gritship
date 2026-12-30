@@ -426,8 +426,10 @@
 .task-table .line .two .sub {
   display: none;
 }
-.task-table .line:is(:hover, :focus-visible) .two .sub {
+.task-table .line:is(:hover, :focus) .two .sub {
   display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .task-table .line {
   padding-block: 9px;
@@ -569,7 +571,8 @@
     grid-template-columns: var(--narrow) 12px;
   }
 
-  .task-table .wide {
+  .task-table .wide,
+  .task-table .line .wide {
     display: none;
   }
 }

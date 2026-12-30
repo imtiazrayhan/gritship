@@ -47,6 +47,13 @@ const answer = (id: number, when: string): Entry => ({
 const board = { ...screen().state.facts.board!, tasks: [task(9), task(12), task(14)] };
 
 describe('the screen of Helm', () => {
+  it('shows the drain and permits an explicit choice of one, two or three changes', () => {
+    const html = drawn({ helm: { ...helm, capacity: { used: 9, limit: 1 } } });
+    expect(html).toContain('9 unfinished changes');
+    expect(html).toContain('Discovery and new assignments are paused');
+    expect(html).toContain('Unfinished change limit');
+    expect(html).toContain('<option value="3">3</option>');
+  });
   it('keeps the reasons for a feature decision with links to its discussion and tasks', () => {
     const feature = {
       title: 'Team invitations',

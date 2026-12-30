@@ -103,7 +103,7 @@ function project(mode: Mode = 'assisted') {
     fs.writeFileSync(path.join(folder, key + '.json'), JSON.stringify(value));
   put('project', { repo: 'https://github.com/owner/demo', site: null });
   put('services', { github: true });
-  put('release', { on: true, url: 'https://example.com/' });
+  put('release', { on: true, approved: 'merge', url: 'https://example.com/' });
   put('board', { tasks: [task], last: null });
   const set = (mode: Mode) => configure('demo', { mode, requirePull: true }, root);
   set(mode);
@@ -3731,6 +3731,13 @@ describe('Sentinel', () => {
     }
   });
 
+  it('leaves a legacy URL-only grant for a human even with autonomous reviews enabled', async () => {
+    const { auto, remote, put } = project('autonomous');
+    put('release', { on: true, url: 'https://example.com/' });
+    await auto();
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
   it('automatically merges only eligible releases during an authorized round', async () => {
     const { run, auto, remote, io } = project('autonomous');
     const row = (await run()).pulls[0]!;
@@ -3759,13 +3766,18 @@ describe('Sentinel', () => {
     const t = structuredClone(task);
     if (!t.forged?.ok) throw new Error();
     if (kind === 'script')
-      put('release', { on: true, url: 'https://example.com/', script: 'smoke' });
+      put('release', { on: true, approved: 'merge', url: 'https://example.com/', script: 'smoke' });
     if (kind === 'off') put('release', { on: false, url: 'https://example.com/' });
     if (kind === 'owner') t.auto = false;
     if (kind === 'held') t.forged.held = [{ stops: 'release', said: 'Sensitive.' }];
     if (kind === 'checks') delete t.forged.checks;
     if (kind === 'browser')
-      put('release', { on: true, url: 'https://example.com/', workflow: 'invalid' });
+      put('release', {
+        on: true,
+        approved: 'merge',
+        url: 'https://example.com/',
+        workflow: 'invalid',
+      });
     if (kind === 'manual') t.forged.opened = { ok: true, number: 12, at };
     if (kind === 'old grant') t.forged.opened = { ok: true, number: 12, at, routed: base };
     if (kind === 'sensitive') io.remote.diff.mockResolvedValue({ owner: true, patch: 'billing' });
@@ -3797,6 +3809,35 @@ describe('Sentinel', () => {
     await auto();
     expect(remote.merge).toHaveBeenCalledTimes(1);
   });
+  it('reports a queued review only while Sentinel can act on its current snapshot', async () => {
+    const { root, folder, put, run } = project('autonomous');
+    const role = { fits: true, why: 'Has a repo.' };
+    put('profile', {
+      about: 'A small tool.',
+      audience: 'Teams',
+      stack: ['TS'],
+      agents: { board: role, coder: role, growth: role, outreach: role },
+      read: at,
+      by: 'claude',
+      corrected: false,
+    });
+    put('helm', { on: true, forge: true });
+    await run();
+    const state = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+    delete state.pulls[0].review;
+    put('sentinel', state);
+    const queue = () => helm('demo', root).sentinel?.work;
+    expect(queue()).toEqual([{ id: 1, added: at, at, number: 12, head, action: 'review' }]);
+    put('sentinel', { ...state, at: '2000-01-01T00:00:00.000Z' });
+    expect(queue()).toBeUndefined();
+    put('sentinel', state);
+    put('helm', { on: false, forge: true });
+    expect(queue()).toBeUndefined();
+    put('helm', { on: true, forge: true });
+    put('services', { github: false });
+    expect(queue()).toBeUndefined();
+  });
+
   it('reports automatic PR work to Helm only for the enabled worker and current grant', async () => {
     const { io, root, put, run, ask } = project('autonomous');
     const role = { fits: true, why: 'This project has a repository.' };

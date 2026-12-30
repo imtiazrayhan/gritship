@@ -788,6 +788,8 @@ export function unturned(why: Unturned): string {
       return 'This is not the address of a page on the web. Type one such as www.your-product.com.';
     case 'down':
       return 'The page gave no answer, or it answered with an error or asked for a sign-in. The switch stays as it was: GritShip tests a release on a page that answers.';
+    case 'changed':
+      return 'The project settings changed during verification. Check the current settings before trying again.';
     case 'workflow':
       return 'Use a local path, then click, fill or expect. End with an expectation.';
     case 'script':

@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Add a project</h1>
-      <p class="lede">Add a GitHub repository or website to start a scan on your AI plan. In a repository, agents can <a href="#ask">change files and open pull requests</a> in the first round. Choose your <a href="#automation">automation settings</a> before you start.</p>
+      <p class="lede">Paste a GitHub repository and choose a user action to investigate. You can also choose <a href="#automation">ongoing maintenance</a> or scan a public website. Each uses your AI plan.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#links">Links that work</a>
@@ -136,32 +136,36 @@
         <p class="label">Good to know</p>
         <p>Only Claude Code can read a website. agy cannot read the web when it runs by itself. A website also has no code to change, so Forge is never suggested for it and does not start.</p>
       </div>
-      <p>For a repository, “Live website URL” is optional. Supplying a valid address starts <a href="/docs/services#speed">page speed checks</a>. On Standard autopilot, if the public page answers successfully, GritShip enables <a href="/docs/tasks#release">Auto-deploy to main</a> before the first round. Leave this field blank to stop at pull requests. If verification fails, the project is still added and auto-deploy stays off. You can try again on the Forge screen.</p>
+      <p>For a repository, “Live website URL” is optional. A valid address starts <a href="/docs/services#speed">page speed checks</a>. Verifying the page never grants permission to release.</p>
+      <h2 id="one-bug">Find one bug</h2>
+      <p>Choose a concrete action, such as “A buyer can complete checkout”. GritShip checks Git, your GitHub CLI sign-in, the package manager and the test command. The run gets up to six AI tool starts, including reading the project, retries and fallback tools. A restart keeps the balance.</p>
+      <p>Radar looks for one defect. If it finds none, read the scan summary in Harbor. For a local fix, review the diff, the regression test on the original and changed code, the project checks and the second review. An incomplete result stays local. Choose “Open PR” to push a reviewed fix and request a pull request. GritShip follows the PR. You decide whether to merge.</p>
+      <p>For recurring work choose “Ongoing maintenance” during setup or enable it from the result in Harbor. Helm normally works on one unfinished change at a time. You can set that limit to two or three. Work over the limit stays on the board, and PR checks continue.</p>
 
       <h2 id="automation">Project automation</h2>
-      <p>Choose a mode in Add a project. You can change it later in Settings → Project automation. Website-only projects can find work and draft messages. Editing files and releasing changes require a repository.</p>
+      <p>For ongoing work choose a mode during setup or later in Settings → Project automation. Website-only projects can find work and draft messages. Editing files and releasing changes require a repository.</p>
       <dl class="says">
         <div>
           <dt>Standard autopilot</dt>
-          <dd>The default. Agents can work on eligible tasks. During setup a verified live URL enables automatic releases. Without one, work stops at pull requests. You send outreach yourself.</dd>
+          <dd>Agents can work on eligible tasks, push branches and open PRs. You review and merge. Outreach starts off for new maintenance projects.</dd>
         </div>
         <div>
           <dt>Choose by area</dt>
-          <dd>Start with all areas unchecked. Select the work you want agents to handle, such as bug fixes or documentation. Other tasks wait for “Approve and run”. Choose “Release updates to main”, “Social media posts”, and “Send outreach emails” separately.</dd>
+          <dd>Select areas such as bug fixes and documentation. Other tasks wait for approval. Choose release, social posting and outreach permissions separately.</dd>
         </div>
         <div>
           <dt>Fully autonomous</dt>
-          <dd>All areas and releases are enabled. Helm can retry failed scans and checks while other work continues. Changes still need to pass the release checks, and tasks from incoming email or issues still need your approval.</dd>
+          <dd>All work areas and automatic retries are enabled. Choose who releases changes separately. Tasks from incoming email or issues still need your approval.</dd>
         </div>
       </dl>
-      <p><strong>Explicit release permission</strong> allows eligible changes to reach the default branch even without a live URL. Without a URL there is no live check or automatic rollback. To review every merge, use Choose by area and leave “Release updates to main” unchecked.</p>
+      <p><strong>Who releases changes to main?</strong> Keep the human merge decision, allow Sentinel to merge eligible PRs, or allow direct pushes. Requiring PRs sets the route. A separate permission controls automatic merges. Direct pushes without a live URL have no live check or automatic rollback. If an older Standard setting has no record of explicit permission, confirm your choice before releases resume.</p>
       <p><strong>Automatic outreach</strong> needs a connected sender you select for this project. Signal can then send <a href="/docs/signal#limits">up to five new emails a day</a> from scheduled runs, including the first round. Existing drafts and manual runs still wait for review. Social posts stay in Drafts for you to copy.</p>
 
       <h2 id="starts">What starts by itself</h2>
-      <p>After you choose “Add project” in the form, GritShip goes on without another press. It does so too when you leave the screen or close the window.</p>
+      <p>For ongoing maintenance and website scans, work continues when you leave the screen or close the window.</p>
       <ol class="steps">
         <li><p>It <a href="/docs/read-a-project">reads the project</a>. When that fails, nothing else starts, and <a href="/docs/read-a-project#fails">the overview says why</a>.</p></li>
-        <li><p>After the first successful reading, Helm starts Radar, Beacon and Signal. Harbor shows <a href="/docs/read-a-project#first-run">their progress</a>.</p></li>
+        <li><p>After the first successful reading, Helm starts the enabled agents. Harbor shows <a href="/docs/read-a-project#first-run">their progress</a>. New repository maintenance projects leave Signal off unless you select a sender during setup.</p></li>
         <li><p>With a repository, Helm can immediately give <a href="#ask">code tasks to Forge and content tasks to Beacon</a>.</p></li>
       </ol>
       <p>After that the agents go on working by themselves for as long as GritShip runs. This uses your AI plan every day. When <a href="/docs/tasks#weekly-limit">85% of its weekly limit</a> is used, they start nothing more by themselves on that plan until the limit starts again. When a run that Helm started fails, Helm starts it again after 30 minutes. It makes <a href="/docs/tasks#failed">3 tries in all</a>.</p>
@@ -175,7 +179,7 @@
             <tr><th scope="row"><a href="/docs/tasks#helm">Helm</a></th><td>Looks at the project every 5 minutes, starts the other agents, and answers what you write under a task.</td><td>“Run on autopilot” on the screen of Helm. This stops all the agents.</td></tr>
             <tr><th scope="row"><a href="/docs/tasks">Radar</a></th><td>Looks for useful work <a href="/docs/tasks#runs">every 1 to 24 hours</a> based on ready tasks. It slows down when scans find none and pauses when the board is full.</td><td>“Find work automatically” on the screen of Radar.</td></tr>
             <tr><th scope="row"><a href="/docs/tasks#beacon">Beacon</a></th><td>Adds search improvements as tasks and proposes new pages about once a week. In a repository it can also take one eligible content task per round on a branch of its own.</td><td>“Run every week” on the screen of Beacon stops all of it. “Take content tasks from Helm” there stops the work on content tasks alone.</td></tr>
-            <tr><th scope="row"><a href="/docs/signal">Signal</a></th><td>Searches the web about every six hours for up to 20 new contacts a day. Without an automatic sender, searches pause when 20 drafts await review.</td><td>“Run every 6 hours” on the screen of Signal.</td></tr>
+            <tr><th scope="row"><a href="/docs/signal">Signal</a></th><td>When enabled, searches the web about every six hours for up to 20 new contacts a day. Without an automatic sender, searches pause when 20 drafts await review.</td><td>“Run every 6 hours” on the screen of Signal.</td></tr>
             <tr><th scope="row"><a href="/docs/tasks#forge">Forge</a></th><td>Takes one eligible code task per round on a branch of its own in projects with a repository.</td><td>“Take tasks from Helm” on the screen of Forge.</td></tr>
           </tbody>
         </table>
@@ -204,7 +208,7 @@
 
       <h2 id="projects">Your projects</h2>
       <p>To switch projects, click the project initial at the top of the sidebar. A check mark shows which project is open. Choose another name to open Harbor. For a new project, the overview shows <a href="/docs/read-a-project#first-run">the first run</a>.</p>
-      <p>Choose “All projects” in the same menu to see totals for this Mac. Each row shows how many items wait for you (tasks, Signal drafts and any older question about Forge), how many tasks are open and which agents are working. Click a row to open that project. The project’s settings show its folder.</p>
+      <p>“All projects” shows open tasks and decisions for you. Drafts have a separate count. Uncertain delivery stays in your review queue. You can still open saved projects and inspect their history when AI tools are disconnected.</p>
       <p>Choose “Add project” to open the form below the list. The form opens automatically for your first project.</p>
       <p>One project is added at a time. To remove one, open its “Settings” and press “Remove project”, and then “Yes, remove project”. GritShip deletes <a href="/docs/files-on-your-mac#remove">its folder</a> with the clone, the tasks and the logs. Your repo on GitHub and your own working folder stay as they are. While Forge or Beacon pushes or releases a change of the project, GritShip does not remove it and says so. When you add the project again, it is a new one, and all of this begins again.</p>
 

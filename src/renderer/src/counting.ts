@@ -1,6 +1,6 @@
 // What the page counts and picks out of what the app said. Nothing here is a sentence, and nothing
 // asks the app, so all of it can be tested without a window. The days are those of this Mac.
-import { confirmed } from '../../shared/deployment';
+import { confirmed, releaseProblem } from '../../shared/deployment';
 import type { Ended, Entry, Ranged, Searched } from '../../shared/activity';
 import type { Agents } from '../../shared/agents';
 import type { Checks, Forged, Released, Task } from '../../shared/board';
@@ -30,10 +30,6 @@ export interface Standing {
 export const failing = (checks: Checks | null | undefined): boolean =>
   checks?.ran === true && checks.steps.some((step) => !step.ok && !step.alone);
 
-/** True when the live page or the script of the owner failed after a release. */
-const broke = (out: Extract<Released, { ok: true }>): boolean =>
-  out.test === 'broke' || failing(out.trial?.end);
-
 /** The badge of a task, or null when nothing is out of the usual with it. */
 export function standing(
   task: Task,
@@ -54,6 +50,7 @@ export function standing(
     return { kind: 'change', text: 'Waiting for shared checks', tone: 'amber' };
   if (next) {
     const text = {
+      review: 'Sentinel review queued',
       fix: 'PR repair queued',
       update: 'Branch update queued',
       recheck: 'PR recheck queued',
@@ -88,15 +85,8 @@ export function standing(
     return { kind: 'change', text: 'Pull request closed', tone: 'blue' };
   }
   if (!did.released?.ok) return { kind: 'change', text: 'Change to review', tone: 'blue' };
-  const out = did.released;
-  if (
-    !broke(out) &&
-    ((out.test === 'held' &&
-      ((out.deployment?.revision && !confirmed(out)) || (out.expectsTrial && !out.trial?.end))) ||
-      (out.test === null && out.expectsTrial && out.seen))
-  )
-    return { kind: 'release', text: 'Check deployment', tone: 'amber' };
-  return broke(did.released) ? { kind: 'release', text: 'Release failed', tone: 'amber' } : null;
+  const problem = releaseProblem(did.released);
+  return problem ? { kind: 'release', text: problem, tone: 'amber' } : null;
 }
 
 /** The open tasks that wait for the user, the most important first. */
@@ -125,7 +115,11 @@ export function waitingDecisions(facts: Parameters<typeof waitsForYou>[0]) {
   return waits
     .filter(({ task, stands }) => stands.kind !== 'change' || !folded.has(task.id))
     .map(({ task, stands }) => ({ task, stands, count: repairs.get(task.id) ?? 0 }))
-    .sort((a, b) => b.count - a.count);
+    .sort(
+      (a, b) =>
+        Number(b.stands.kind === 'release') - Number(a.stands.kind === 'release') ||
+        b.count - a.count,
+    );
 }
 
 /** The outreach drafts from Signal that still wait for the user to review and send or dismiss. */
@@ -138,7 +132,11 @@ export function totalWaiting(
   facts: Pick<Facts, 'board' | 'helm' | 'forge' | 'signal'> & Partial<Pick<Facts, 'beacon'>>,
   decisions = waitingDecisions(facts).length,
 ): number {
-  return decisions + waitingDrafts(facts).length + (facts.helm?.asks === true ? 1 : 0);
+  return (
+    decisions +
+    waitingDrafts(facts).filter((d) => d.tried).length +
+    (facts.helm?.asks === true ? 1 : 0)
+  );
 }
 
 /** A task with the change that Forge or Beacon made for it. */
@@ -336,9 +334,13 @@ function shipped(released: Released | undefined, on: boolean): Stands {
   if (!released) return on ? YET : { text: 'Off', state: 'open' };
   if (!released.ok) return { text: 'Not released', state: 'bad' };
   if (released.test === 'unmonitored' && !released.undo) return { text: 'On main', state: 'open' };
-  if (!broke(released) && released.deployment && !confirmed(released))
+  const problem = releaseProblem(released);
+  if (problem === 'Live check did not run' || problem === 'Site unavailable')
+    return { text: problem, state: 'bad' };
+  if (problem !== 'Release failed' && released.deployment && !confirmed(released))
     return { text: released.deployment.revision ? 'Different build' : 'Unconfirmed', state: 'bad' };
-  if (!broke(released)) return { text: 'Released', state: 'done' };
+  if (problem === 'Check deployment') return { text: problem, state: 'bad' };
+  if (!problem) return { text: 'Released', state: 'done' };
   return { text: released.undo?.ok ? 'Undone' : 'Failed', state: 'bad' };
 }
 

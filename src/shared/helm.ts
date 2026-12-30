@@ -210,6 +210,8 @@ export type Strain = 'heat' | 'battery' | 'memory';
 
 /** What is known of Helm for one project. */
 export interface Helm {
+  one?: import('./one').OneRun;
+  capacity?: { used: number; limit: 1 | 2 | 3 };
   performance?: Performance;
   autonomy?: import('./autonomy').Autonomy;
   retries?: number[];

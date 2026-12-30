@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { Entry } from '../../shared/activity';
 import { automatic, type Autonomy } from '../../shared/autonomy';
+import { ONE_LIMIT } from '../../shared/one';
+import { target } from '../../shared/target';
 import { Automation } from './Automation';
 import type { AiState } from '../../shared/ai';
 import type { Bridge } from '../../shared/bridge';
@@ -219,6 +221,11 @@ function Add({
   cancel?: () => void;
 }) {
   const [link, setLink] = useState('');
+  const [goal, setGoal] = useState('');
+  const [ongoing, setOngoing] = useState(false);
+  const kind = target(link).kind;
+  const once = kind === 'repo' && !ongoing;
+  const website = kind === 'site';
   const [liveUrl, setLiveUrl] = useState('');
   const [choice, change] = useState<Autonomy>();
   const releases = choice && automatic(choice, 'releases');
@@ -252,6 +259,7 @@ function Add({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (once && !goal.trim()) return;
     setBusy(true);
     setTrouble(null);
     const trimmedLive = liveUrl.trim();
@@ -259,16 +267,20 @@ function Add({
     const why = await enter(
       link,
       async (given) => {
-        const added = choice
-          ? await window.gritship.projects.add(given, trimmedLive || undefined, choice)
-          : await window.gritship.projects.add(given, trimmedLive || undefined);
+        const added = website
+          ? await window.gritship.projects.add(given)
+          : await window.gritship.projects.add(
+              given,
+              trimmedLive || undefined,
+              once ? { mode: 'once', goal: goal.trim() } : (choice ?? 'maintenance'),
+            );
         if (added.ok && added.liveIssue) {
           const { name } = added.project;
           warning =
             added.liveIssue === 'down'
               ? choice
                 ? `The project "${name}" was added. Its live page did not answer. ${releases ? 'GritShip will check it again before deploying.' : 'You control releases.'}`
-                : `The project "${name}" was added and its live URL was saved. Auto-deploy is off because the page did not pass verification. Try again on the Forge screen when the page is available.`
+                : `The project "${name}" was added and its live URL was saved. The page did not pass verification. Auto-deploy is off. Update the URL in Settings when the page is available.`
               : `The project "${name}" was added, but its live website URL was not saved. ${unturned('link')} You can type it in the Settings of the project.`;
         }
         return added;
@@ -282,6 +294,8 @@ function Add({
     if (!why) {
       setLink('');
       setLiveUrl('');
+      setGoal('');
+      setOngoing(false);
       change(undefined);
     }
     setTrouble(why ?? (warning ? { text: warning, command: null } : null));
@@ -293,31 +307,71 @@ function Add({
       <div className="body project-setup">
         <div id="project-starts">
           {first && <p className="about">{LEAD}</p>}
-          <p>
-            <strong>{STARTS.plan}</strong>
-          </p>
-          <ul className="bullets">
-            <li>{STARTS.checks}</li>
-            <li>{STARTS.changes}</li>
-            <li>
-              {!choice
-                ? STARTS.deploy
-                : releases
-                  ? 'Eligible changes go to the main branch after checks and AI review. Without a live URL there is no live check or automatic rollback.'
-                  : 'GritShip leaves pull requests for you to merge.'}
-            </li>
-            <li>
-              {sends
-                ? 'Signal can send new outreach automatically from ' + sends.address + '.'
-                : STARTS.mail}
-            </li>
-            {choice && (
-              <li>
-                Website-only projects can find work and write drafts. Editing and releasing require
-                a repository.
-              </li>
-            )}
-          </ul>
+          {kind === 'none' && (
+            <p>
+              <strong>Find one bug</strong> in a GitHub repository. Choose a user action and inspect
+              one local fix before anything is pushed. Ongoing maintenance is optional.
+            </p>
+          )}
+          {once ? (
+            <>
+              <p>
+                <strong>Find one bug</strong>
+              </p>
+              <p>
+                GritShip checks Git, GitHub CLI access and test support, then investigates one user
+                action. Up to {ONE_LIMIT} AI tool starts, including retries. It stops after one
+                local fix or a scan with no clear defect.
+              </p>
+              <p>
+                You decide whether to push the branch and open a PR. Merging, direct releases and
+                outreach are off.
+              </p>
+            </>
+          ) : website ? (
+            <>
+              <p>
+                <strong>Website scan</strong>
+              </p>
+              <p>
+                Claude Code can inspect public pages and draft outreach. Website-only projects
+                cannot change code or release it.
+              </p>
+            </>
+          ) : (
+            <>
+              <p>
+                <strong>
+                  {kind === 'none' && 'If you choose ongoing maintenance · '}
+                  {STARTS.plan}
+                </strong>
+              </p>
+              <ul className="bullets">
+                <li>{STARTS.checks}</li>
+                <li>{STARTS.changes}</li>
+                <li>
+                  {!choice
+                    ? STARTS.deploy
+                    : releases
+                      ? choice.delivery === 'merge'
+                        ? 'Only Sentinel can merge eligible pull requests after checks and review. Direct pushes to main are off.'
+                        : 'Eligible changes can reach main without a pull request. Without a live URL there is no live check or automatic rollback.'
+                      : 'GritShip leaves pull requests for you to merge.'}
+                </li>
+                <li>
+                  {sends
+                    ? 'Signal can send new outreach automatically from ' + sends.address + '.'
+                    : STARTS.mail}
+                </li>
+                {choice && (
+                  <li>
+                    Website-only projects can find work and write drafts. Editing and releasing
+                    require a repository.
+                  </li>
+                )}
+              </ul>
+            </>
+          )}
         </div>
         <div className="project-fields" ref={fields}>
           <form className="add-project" onSubmit={(event) => void submit(event)}>
@@ -344,35 +398,71 @@ function Add({
                 </button>
               </div>
             </div>
-            <div className="words">
-              <label htmlFor="add-live-url">Live website URL (optional)</label>
-              <input
-                id="add-live-url"
-                aria-describedby="deploy-hint"
-                type="text"
-                value={liveUrl}
-                onChange={(event) => setLiveUrl(event.target.value)}
-                placeholder="https://your-product.com"
-                {...PLAIN}
-                disabled={busy}
-              />
-              <p id="deploy-hint" className="hint">
-                {!choice
-                  ? 'For repos, a verified URL enables auto-deploy. Leave blank to stop at pull requests.'
-                  : releases
-                    ? 'Add a URL for live checks and rollback. Leave blank to release to main without them.'
-                    : 'GritShip uses this URL for page speed checks. You control releases.'}
-              </p>
-            </div>
-            <Automation choice={choice} change={change} locked={busy} />
+            {kind === 'repo' && (
+              <div className="words">
+                <label htmlFor="project-mode">What should GritShip do?</label>
+                <select
+                  id="project-mode"
+                  value={ongoing ? 'ongoing' : 'once'}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setOngoing(e.target.value === 'ongoing');
+                    change(undefined);
+                  }}
+                >
+                  <option value="once">Find one bug</option>
+                  <option value="ongoing">Ongoing maintenance</option>
+                </select>
+              </div>
+            )}
+            {once && (
+              <div className="words">
+                <label htmlFor="goal">Which user action should work?</label>
+                <input
+                  id="goal"
+                  type="text"
+                  required
+                  maxLength={300}
+                  placeholder="A buyer can complete checkout"
+                  value={goal}
+                  onChange={(e) => setGoal(e.target.value)}
+                  disabled={busy}
+                />
+              </div>
+            )}
+            {!website && (
+              <div className="words">
+                <label htmlFor="add-live-url">Live website URL (optional)</label>
+                <input
+                  id="add-live-url"
+                  aria-describedby="deploy-hint"
+                  type="text"
+                  value={liveUrl}
+                  onChange={(event) => setLiveUrl(event.target.value)}
+                  placeholder="https://your-product.com"
+                  {...PLAIN}
+                  disabled={busy}
+                />
+                <p id="deploy-hint" className="hint">
+                  {once || !choice
+                    ? 'Used for monitoring. Adding a URL never turns on automatic releases.'
+                    : releases
+                      ? 'Add a URL for live checks. Without one, agents can release to main without a live check or rollback.'
+                      : 'GritShip uses this URL for page speed checks. You control releases.'}
+                </p>
+              </div>
+            )}
+            {kind === 'repo' && !once && (
+              <Automation choice={choice} change={change} locked={busy} />
+            )}
             <div className="row">
               <button
                 type="submit"
                 className="button primary"
                 aria-describedby="project-starts"
-                disabled={busy || !link.trim()}
+                disabled={busy || !link.trim() || (once && !goal.trim())}
               >
-                {busy ? 'Adding…' : 'Add project'}
+                {busy ? 'Adding…' : once ? 'Find one bug' : 'Add project'}
               </button>
               {cancel && (
                 <button
@@ -382,6 +472,8 @@ function Add({
                   onClick={() => {
                     setLink('');
                     setLiveUrl('');
+                    setGoal('');
+                    setOngoing(false);
                     change(undefined);
                     setTrouble(null);
                     cancel();
@@ -441,7 +533,7 @@ export function ProjectsScreen({ ai, projects, said, load }: Projects) {
   return (
     <>
       <Head title="All projects">
-        {listed && (
+        {listed && ai.models !== null && (
           <button
             ref={button}
             type="button"
@@ -461,7 +553,11 @@ export function ProjectsScreen({ ai, projects, said, load }: Projects) {
       </Head>
       <Said line={said ? { text: said, problem: true } : null} />
       {projects && projects.length > 0 && <Listed projects={projects} ai={ai} seen={seen} />}
-      {projects === null && !said ? (
+      {ai.models === null ? (
+        <p className="note">
+          Saved projects are available. <a href="#/tools">Connect an AI tool</a> to start new work.
+        </p>
+      ) : projects === null && !said ? (
         <p className="note" role="status">
           Loading projects…
         </p>
