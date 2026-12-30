@@ -302,6 +302,7 @@ export function PullsView({
       ? pulls
       : pulls.filter((item) => status(item) === showing || queue(item) === showing);
   const summary = recovery(pulls);
+  const billing = pulls.filter((pr) => pr.ciUnavailable === 'billing').length;
   const locked = !!working || !enabled;
   return (
     <>
@@ -463,6 +464,13 @@ export function PullsView({
       {report.error && (
         <p role="alert" className="note problem">
           {report.error}
+        </p>
+      )}
+      {billing > 0 && !historyOpen && (
+        <p className="note problem">
+          GitHub billing prevented checks from starting on {billing} pull{' '}
+          {billing === 1 ? 'request' : 'requests'}. Check the repository owner’s payment status and
+          Actions spending limit in GitHub.
         </p>
       )}
       {(report.at || enabled || history.length > 0) && (

@@ -2411,6 +2411,51 @@ describe('Sentinel', () => {
     return { ...p, tasks, pulls };
   }
 
+  it('finishes a clean managed PR before spending the review budget on conflicts', async () => {
+    const { auto, remote, pulls } = queue(4);
+    for (const row of pulls.slice(0, 3)) row.merge = 'conflicts';
+    await auto();
+    expect(remote.diff).toHaveBeenNthCalledWith(1, expect.objectContaining({ number: 4 }));
+    expect(remote.merge).toHaveBeenCalledExactlyOnceWith(pulls[3], 'merge');
+  });
+
+  it.each([false, true])(
+    'requires a fresh review to finish a stale green PR in a busy pass (owner needed %s)',
+    async (owner) => {
+      const { io, remote, tasks, pulls, put } = queue(2);
+      pulls[1]!.merge = 'conflicts';
+      const first = tasks[0]!;
+      if (!first.forged.ok) throw new Error();
+      const checks = first.forged.checks!;
+      if (!checks.ran) throw new Error();
+      first.forged.checks = { ...checks, against: { head: pulls[0]!.head, base: merged } };
+      put('board', { tasks });
+      const recheck = vi
+        .fn<typeof checkPull>()
+        .mockResolvedValue({ ...checks, at: '2026-12-01T01:00:00.000Z' });
+      io.review.mockImplementation(async () =>
+        owner && recheck.mock.calls.length ? { ...good, owner: true, decision: true } : good,
+      );
+      remote.merge.mockImplementation(async () => {
+        pulls.shift();
+        pulls[0]!.base = merged;
+        return merged;
+      });
+      await refresh('demo', { ...io, automatic: () => true, again: vi.fn(), recheck });
+      expect(recheck).toHaveBeenCalledOnce();
+      const reviewed = io.review.mock.calls.filter(([, p]) => p.number === 1).at(-1);
+      expect(reviewed?.[3]?.forged).toMatchObject({
+        checks: { against: { head: first.forged.pushed.commit, base } },
+      });
+      if (owner) expect(remote.merge).not.toHaveBeenCalled();
+      else
+        expect(remote.merge).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ number: 1, base }),
+          'merge',
+        );
+    },
+  );
+
   it('requests another pass only for work it can advance, including a new base after three merges', async () => {
     const { io, remote, pulls } = queue(4);
     const again = vi.fn();

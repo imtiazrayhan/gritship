@@ -1598,10 +1598,11 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
           return greenOnNewBase;
         if (!now.manual.length && !now.blockers.length) return 0;
         if (now.rechecked || now.canUpdate || now.automaticFix) return 1;
-        if (pr.merge === 'conflicts' || pr.ci === 'failed') return 3;
+        // Keep the small review budget available for work that can land this pass.
+        if (pr.merge === 'conflicts' || (pr.ci === 'failed' && !clean)) return 5;
         if (!clean || failed.length) return 6;
-        if (now.managed === 'routed') return 3;
-        return initiativeOf(all, task.id) ? 4 : 5;
+        if (now.managed === 'routed') return 2;
+        return initiativeOf(all, task.id) ? 3 : 4;
       };
       // Rotate unchanged heads behind unreviewed work when the base keeps moving.
       const order = new Map(
@@ -1663,16 +1664,11 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         }
         if ((!now.task && now.next !== 'verify') || !active(now.task?.worker ?? 'forge')) continue;
         if (now.next === 'recheck') {
-          const change = linked(item.pr, all)?.forged;
-          const dependent =
-            sharedChecks(item).length ||
-            (change?.ok && change.checks?.ran && change.checks.steps.some((s) => !s.ok && s.alone));
           const verified = await retry(item);
-          // Finish a newly unblocked PR on this exact base while the evidence
-          // is still current. A failed preview always ends this turn.
+          // Finish a freshly checked PR before another merge invalidates the preview.
+          // Re-read the head, base and permissions, then require an independent review.
           if (
             !verified ||
-            !dependent ||
             !now.managed ||
             !reviews ||
             !io.again ||

@@ -173,6 +173,15 @@ it('offers finishing low-risk repairs as a separate opt-in only with repair and 
   expect(expanded).not.toContain('80 changed lines');
 });
 
+it('groups GitHub billing holds without counting CI failures that actually ran', () => {
+  const held = { ...pr, ci: 'failed' as const, ciUnavailable: 'billing' as const };
+  const failed = { ...pr, ci: 'failed' as const, number: 18 };
+  const html = draw({ pulls: [held, { ...held, number: 19 }, failed] });
+  expect(html).toContain('GitHub billing prevented checks from starting on 2 pull requests.');
+  expect(html.match(/Actions spending limit/g)).toHaveLength(1);
+  expect(draw({ pulls: [failed] })).not.toContain('Actions spending limit');
+});
+
 it('separates Sentinel work, owner decisions and waits with the active PR visible', () => {
   const pulls = (['review', 'fix', 'merge', 'recheck', 'update', 'owner', 'wait'] as const).map(
     (next, number) => ({ ...pr, number: number + 1, next }),
