@@ -32,7 +32,7 @@ export const failing = (checks: Checks | null | undefined): boolean =>
 
 /** True when the live page or the script of the owner failed after a release. */
 const broke = (out: Extract<Released, { ok: true }>): boolean =>
-  out.test === 'broke' || failing(out.trial?.end);
+  out.test === 'broke' || (out.test === null && out.seen?.up === false) || failing(out.trial?.end);
 
 /** The badge of a task, or null when nothing is out of the usual with it. */
 export function standing(

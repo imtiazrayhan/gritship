@@ -200,6 +200,24 @@ describe('standing', () => {
 });
 
 describe('waitsForYou', () => {
+  it('warns the owner only when the live page failed the check after restart', () => {
+    const down = live({ test: null, seen: { at: at(21), up: false } });
+    const up = live({ test: null, seen: { at: at(21), up: true } });
+    const one = task(1, { forged: made({ released: down }) });
+    const known = facts([
+      one,
+      task(2, { forged: made({ released: up }) }),
+      task(3, { forged: made({ released: live({ test: null }) }) }),
+    ]);
+
+    expect(waitsForYou(known)).toEqual([one]);
+    expect(standing(one, known)).toEqual({
+      kind: 'release',
+      text: 'Release failed',
+      tone: 'amber',
+    });
+  });
+
   it('has the open tasks that wait for the user, the most important first', () => {
     const tasks = [
       task(1, { forged: made() }),
