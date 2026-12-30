@@ -251,7 +251,7 @@ export function TaskScreen({
         ))}
         {affected && (
           <div>
-            <dt>Affected tasks</dt>
+            <dt>{base?.passed ? 'Tasks to recheck' : 'Affected tasks'}</dt>
             <dd>
               {affected.map((other) => (
                 <p key={other.id}>

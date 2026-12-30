@@ -20,7 +20,7 @@ import { noteReady, noteWeek } from './connect';
 import { keep as tell } from './direct';
 import { currentScope, Stopped, stopScope, withScope } from './exec';
 import { jobs } from './jobs';
-import { forged, known as boardOf, run } from './board';
+import { checkedBase, forged, known as boardOf, run } from './board';
 import { work } from './forge';
 import {
   agree,
@@ -1142,6 +1142,139 @@ describe('discovery for repositories on autopilot', () => {
     expect(checkBase).toHaveBeenCalledOnce();
     expect(forge.got).toEqual([]);
     expect(boardOf('thing', root).tasks[2]).toEqual(stuck);
+  });
+
+  it('retires a local repair after the default branch passes and keeps the draft and dependent failures', async () => {
+    const root = projects();
+    enable(root, { starts: [start], radar: false, beacon: false });
+    const draft = change({
+      at: ago(2),
+      checks: { ran: true, at: ago(1), left: [], steps: [base(true).step] },
+      held: [{ stops: 'release', said: 'Inspect the font files.' }],
+    });
+    const notes = [
+      { by: 'helm' as const, at: ago(5), text: 'Which font?', asks: true as const },
+      { at: ago(4), text: 'Use the local font.' },
+      { by: 'helm' as const, at: ago(3), text: 'Ready for Forge.' },
+    ];
+    putBoard(root, [broken(1), broken(2), { ...stuck, notes, forged: draft }]);
+    const checkBase = vi.fn(async () => base(true));
+    const io = { root, now, models: both, checkBase, forge: smith(root).start };
+    await round('thing', io, false);
+    await round('thing', io, false);
+    expect(checkBase).toHaveBeenCalledOnce();
+    const saved = boardOf('thing', root).tasks;
+    expect(saved[2]).toMatchObject({
+      closed: { as: 'done' },
+      forged: draft,
+      repairs: { base: { commit, passed: true } },
+    });
+    expect(saved[0]?.forged).toEqual(broken(1).forged);
+    expect(saved[1]?.forged).toEqual(broken(2).forged);
+  });
+
+  it.each(['other script', 'empty check', 'incomplete draft', 'new owner direction'])(
+    'keeps a local repair when a pass does not settle its work (%s)',
+    (kind) => {
+      const root = projects();
+      const draft = change({
+        at: ago(2),
+        checks: {
+          ran: true,
+          at: ago(1),
+          left: [],
+          steps: [base(kind !== 'incomplete draft').step],
+        },
+      });
+      const notes =
+        kind === 'new owner direction' ? [{ at: ago(1), text: 'Please keep this draft.' }] : [];
+      putBoard(root, [broken(1), broken(2), { ...stuck, notes, forged: draft }]);
+      const result = base(true);
+      const step = {
+        ...result.step,
+        ...(kind === 'empty check' && { empty: true as const }),
+        ...(kind === 'other script' && { name: 'lint' }),
+      };
+      const repair = boardOf('thing', root).tasks[2]!;
+      checkedBase('thing', repair, ago(0), { ...result, step }, root);
+      const kept = boardOf('thing', root).tasks[2];
+      expect(kept?.closed).toBeUndefined();
+      if (kind === 'other script' || kind === 'empty check')
+        expect(kept?.repairs?.base?.passed).not.toBe(true);
+    },
+  );
+
+  it('reconfirms a pass saved by an older version before retiring its checked local draft', async () => {
+    const root = projects();
+    enable(root, { radar: false, beacon: false });
+    const earlier = { at: ago(8), commit, passed: true };
+    const draft = change({
+      at: ago(10),
+      checks: { ran: true, at: ago(9), left: [], steps: [base(true).step] },
+    });
+    const repair = { ...stuck, repairs: { ...stuck.repairs!, base: earlier }, forged: draft };
+    putBoard(root, [broken(1), broken(2), repair]);
+    const checkBase = vi.fn(async () => base(true));
+    await round('thing', { root, now, models: both, checkBase, forge: smith(root).start }, false);
+    expect(checkBase).toHaveBeenCalledOnce();
+    expect(boardOf('thing', root).tasks[2]).toMatchObject({
+      closed: { as: 'done' },
+      forged: draft,
+    });
+  });
+
+  it('renews a passing base check for outstanding previews when the target advances', async () => {
+    const root = projects();
+    enable(root, { radar: false, beacon: false });
+    const earlier = { at: ago(1), commit: 'b'.repeat(40), passed: true };
+    const draft = change({ pushed: sent, opened: { ok: true, at: ago(2), number: 3 } });
+    const task = { ...stuck, repairs: { ...stuck.repairs!, base: earlier }, forged: draft };
+    putBoard(root, [broken(1), broken(2), task]);
+    put(root, 'sentinel', {
+      repo: 'https://github.com/owner/thing',
+      at: ago(0),
+      error: null,
+      history: [],
+      pulls: [
+        {
+          context: 'a'.repeat(64),
+          held: false,
+          attempts: 0,
+          pr: {
+            number: 1,
+            head: 'c'.repeat(40),
+            base: commit,
+            branch: 'gritship/task-1',
+            target: 'main',
+            main: true,
+            title: 'A change',
+            author: 'dev',
+            files: 1,
+            additions: 1,
+            deletions: 0,
+            draft: false,
+            fork: false,
+            approval: 'none',
+            ci: 'passed',
+            merge: 'clean',
+            method: 'merge',
+          },
+        },
+      ],
+    });
+    const checkBase = vi
+      .fn<Io['checkBase']>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(base(true));
+    const io = { root, now, models: both, checkBase, forge: smith(root).start };
+    await round('thing', io, false);
+    expect(boardOf('thing', root).tasks[2]?.repairs?.base).toEqual(earlier);
+    await round('thing', io, false);
+    expect(checkBase).toHaveBeenCalledTimes(2);
+    const kept = boardOf('thing', root).tasks[2];
+    expect(kept?.repairs?.base).toEqual({ commit, passed: true, at: ago(0) });
+    expect(kept?.closed).toBeUndefined();
+    expect(kept?.forged).toEqual(draft);
   });
 
   it('preserves a repair PR and ignores checks overtaken by an owner edit', async () => {

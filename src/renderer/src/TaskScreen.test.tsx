@@ -171,6 +171,10 @@ describe('one task', () => {
     expect(drawn({ repairs: { script: 'build', out: null } }, { others })).not.toContain(
       'Affected tasks',
     );
+    const passed = { at, commit: 'a'.repeat(40), passed: true };
+    expect(drawn({ repairs: { script: 'test', out: null, base: passed } }, { others })).toContain(
+      '<dt>Tasks to recheck</dt>',
+    );
   });
 
   it('offers ordered initiatives only for eligible tasks and shows the blocking step', () => {

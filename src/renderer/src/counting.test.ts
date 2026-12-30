@@ -10,6 +10,7 @@ import {
   standing,
   steps,
   totalWaiting,
+  waitingDecisions,
   waitingDrafts,
   waitsForYou,
   week,
@@ -211,6 +212,27 @@ describe('waitsForYou', () => {
 
     expect(waitsForYou(known).map(({ id }) => id)).toEqual([2, 1]);
     expect(waitsForYou({ ...known, board: null })).toEqual([]);
+  });
+
+  it('stops grouping stale failures under a repair once the default branch passes', () => {
+    const pr = (number: number, checks: Checks) =>
+      made({ checks, opened: { ok: true, at: at(20), number } });
+    const tasks = [
+      task(1, { forged: pr(12, aside) }),
+      task(2, { forged: pr(13, aside) }),
+      task(3, {
+        repairs: {
+          script: 'test',
+          out: null,
+          base: { at: at(21), commit: 'a'.repeat(40), passed: true },
+        },
+        forged: pr(14, passed),
+      }),
+    ];
+    const decisions = waitingDecisions(facts(tasks));
+    expect(decisions).toHaveLength(3);
+    expect(decisions.every((d) => d.count === 0)).toBe(true);
+    expect(decisions.find((d) => d.task.id === 3)?.stands.text).toContain('Default branch passed');
   });
 
   it('counts one shared repair decision while keeping each PR accessible in Tasks', () => {

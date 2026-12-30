@@ -24,6 +24,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Changed
 
+- With **All verified GritShip repairs**, Sentinel can resolve incomplete local reviews and verify narrowly scoped Vitest worker limits or added Turbo build prerequisites. Fresh checks and independent review must confirm the repair preserves coverage. The PR queue shows when verification is pending.
 - Forge and Beacon get one more pass on unfinished review findings in the same draft. They record any findings still open on the task. Offline checks set `GRITSHIP_ISOLATED_CHECK=1` to distinguish them from ordinary CI.
 - Sentinel distinguishes ordinary reads such as `process.env.FORCE_COLOR` from changes to `.env` files and flags sensitive variable names for review.
 - Autonomous Sentinel prioritizes shared repairs even when they have conflicts or still fail their assigned check. Helm counts failures found during merge previews and sends eligible PRs back for individual checks when the default branch recovers.
@@ -32,6 +33,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Fixed
 
+- A fix that lands separately can retire a shared repair task while preserving its checked local draft. Sentinel leaves published repair PRs for review, excludes obsolete repairs from the backlog pause and rechecks affected PRs against the current default branch.
 - Sentinel can finish a verified repair after the target branch advances when the proposed merge preserves the exact patch. It prioritizes green repairs and uses fresh checks and independent review from the same pass without repeating them. The final reviewer now receives evidence when the same test failed on the original code and passed on the proposed merge.
 - Sentinel recognizes temporary package manifests in verified test fixtures and checks GitHub again when a pushed repair still shows the previous commit.
 

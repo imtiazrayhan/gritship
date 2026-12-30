@@ -17,6 +17,7 @@ import { approvedBlobs } from './resources';
 import { leaksIn } from './secrets';
 import { oid, type Remote } from './sentinelGit';
 import { policy, useLocalChecks } from './sentinelPolicy';
+import { preservesChecks, settingsRepair } from './sentinelSettings';
 import { confirmedCorrection, type RecordOfPull } from './sentinelState';
 
 // Read only immutable objects and app-owned refs. Missing objects never trigger a fetch.
@@ -465,6 +466,26 @@ export async function publishedAssets(...args: Parameters<typeof publishedRepair
   if (proof) return verifyAssets(args[0], args[1], proof.original, proof.task);
 }
 
+/** Only a complete diff, pinned assets, a new verdict or a proven settings
+ * change can resolve these holds. They remain in force for ordinary merges. */
+export function verifiableHolds(task: Task, base?: string) {
+  const made = task.forged;
+  if (!made?.ok || !made.held?.length || !eligible(task)) return false;
+  if (base && settingsRepair(task, base)) return true;
+  const binary = made.files.some((f) => f.added === null);
+  return made.held.every(
+    (h) =>
+      h.stops === 'release' &&
+      (h.said === 'It is too long for the second reader, who was given a part of it.' ||
+        h.said ===
+          'The reader could not verify every current acceptance criterion. Review the evidence before release.' ||
+        (binary &&
+          /^It changes .+, which (?:is|are) no text\. The second reader was not shown (?:it|them)\.$/.test(
+            h.said,
+          ))),
+  );
+}
+
 /** Prove the entire change. A separately opened branch gets no ongoing
  * authority, even if Sentinel itself added tests to the previous commit. */
 export async function verifyRepair(
@@ -503,24 +524,8 @@ export async function verifyRepair(
   const original = review.tree;
   const steps = made.checks.steps.map((s) => s.name);
   const binary = made.files.some((f) => f.added === null);
-  // Only holds caused by incomplete evidence can be satisfied by a full
-  // diff, pinned binaries and a new verdict on every acceptance criterion.
-  if (
-    made.held?.some(
-      (h) =>
-        h.stops !== 'release' ||
-        !(
-          h.said === 'It is too long for the second reader, who was given a part of it.' ||
-          h.said ===
-            'The reader could not verify every current acceptance criterion. Review the evidence before release.' ||
-          (binary &&
-            /^It changes .+, which (?:is|are) no text\. The second reader was not shown (?:it|them)\.$/.test(
-              h.said,
-            ))
-        ),
-    )
-  )
-    return;
+  const settings = linked && settingsRepair(linked, pr.base);
+  if (made.held?.length && !verifiableHolds(task, linked && pr.base)) return;
   const originalBase = linked
     ? await inspect(folder, repo, (read) => read('rev-parse', '--verify', baseOf(task.id)))
     : (receipt?.base ?? pr.earlier?.base ?? pr.base);
@@ -581,6 +586,17 @@ export async function verifyRepair(
     const count = (index: number) =>
       current.reduce((n, row) => n + (Number(row.split('\t')[index]) || 0), 0);
     if (count(0) !== pr.additions || count(1) !== pr.deletions) return;
+    if (settings) {
+      const contents = async (ref: string) => {
+        const blob = ref + ':' + settings;
+        if (Number(await read('cat-file', '-s', blob)) > 60_000) return '';
+        return read('cat-file', 'blob', blob);
+      };
+      const before = await contents(originalBase);
+      const after = await contents(tree);
+      if (!before || !after || !preservesChecks(settings, before, after)) return;
+      approved.blobs.set(settings, await read('rev-parse', tree + ':' + settings));
+    }
     // Keep the original publication intact. Check and review the actual merge
     // tree only if every before and after blob, file mode and path still matches.
     const proposed = moved
@@ -605,7 +621,8 @@ export async function verifyRepair(
       moved,
       regression,
       ...approved,
-      coverage: made.files.some((f) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(f.path)),
+      settings,
+      coverage: !!settings || made.files.some((f) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(f.path)),
       steps,
     };
   });

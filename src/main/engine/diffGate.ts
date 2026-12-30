@@ -387,6 +387,9 @@ export interface Change {
   read: number;
 }
 
+export const settingsHold = (names: string) =>
+  'It changes the settings of a check, in ' + names + '.';
+
 /**
  * What of a change the owner looks at first, and how far the change goes without that look.
  * `push`: nothing leaves this Mac by itself. `release`: the change gets its pull request, and is
@@ -554,7 +557,7 @@ export function weigh(change: Change): Held[] {
     (names) => `It switches off a check for a part of ${names}.`,
   );
   settings.push(...all.filter((file) => CHECKS.test(nameOf(file))));
-  hold(release, settings, (names) => `It changes the settings of a check, in ${names}.`);
+  hold(release, settings, settingsHold);
   hold(
     release,
     packages,

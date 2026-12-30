@@ -18,7 +18,7 @@ import { load as activity } from './log';
 import { find } from './profile';
 import { missingRegression, passing, regressionHold, regressionId } from './regression';
 import { stateOf } from './release';
-import { routineRepair } from './sentinelRecovery';
+import { routineRepair, verifiableHolds } from './sentinelRecovery';
 import type { RecordOfPull } from './sentinelState';
 import { autonomyOf } from './autonomy';
 import { fallback, policy as policyOf, useLocalChecks } from './sentinelPolicy';
@@ -311,7 +311,7 @@ export function inBacklog(folder: string, item: RecordOfPull, tasks: readonly Ta
   const { pr } = item;
   if (item.held || pr.draft || !pr.main) return false;
   const task = linked(pr, tasks);
-  return !!task && !!manages(folder, task, item);
+  return !!task && !task.repairs?.base?.passed && !!manages(folder, task, item);
 }
 
 /** Blockers prevent even an owner click in the app. Manual reasons require that click. */
@@ -328,6 +328,7 @@ export function entry(
   const made = task && publication(task);
   const local = task?.forged?.ok && task.forged.repair ? task.forged : undefined;
   const pending = local?.repair;
+  const resolved = task?.repairs?.base?.passed && !pending && task.repairs.base.commit;
   const cause =
     !pending &&
     task?.repairs?.base?.commit === pr.base &&
@@ -414,6 +415,14 @@ export function entry(
   let owner = false;
   let sharedWait = false;
   if (held) blockers.push('On hold until you resume this PR.');
+  if (resolved)
+    manual.push(
+      resolved === pr.base
+        ? 'The check already passes on the default branch. Review whether this PR is still needed.'
+        : 'The check passed on ' +
+            resolved.slice(0, 8) +
+            '. The default branch has moved. Review whether this PR is still needed.',
+    );
   if (cause) blockers.push('Waiting for the same failure to be fixed on task #' + cause.id + '.');
   if (pr.draft) blockers.push('Waiting for the author to mark this PR ready.');
   if (!pr.main) blockers.push('Review this target branch on GitHub.');
@@ -682,6 +691,7 @@ export function entry(
   // can still be available when the automatic attempt has already been spent.
   function next(): Entry['next'] {
     if (held || pr.draft || policy.mode === 'off') return 'wait';
+    if (resolved) return 'owner';
     if (review?.decision) return 'owner';
     if (cause)
       return owner || manual.length || review?.findings.length || pr.approval === 'changes'
@@ -739,6 +749,9 @@ export function entry(
     return 'wait';
   }
   const pendingAction = next();
+  // Every hold is listed in blockers. Any independent blocker still wins.
+  const evidenceOnly =
+    task && !pending && made?.held?.length === blockers.length && verifiableHolds(task, pr.base);
   // Older builds stopped even after proving the patch was unchanged. Give
   // that revision one chance to pass the complete check under the new rules.
   const retryVerification =
@@ -758,8 +771,9 @@ export function entry(
         passing(made.checks)?.regressions?.includes(made.regression.file));
   const verify =
     policy.finishVerified &&
+    !resolved &&
     (pendingAction === 'owner' || pendingAction === 'merge') &&
-    !blockers.length &&
+    (!blockers.length || evidenceOnly) &&
     !problem &&
     (!saved.unverifiedRepair || retryVerification) &&
     !saved.proposal &&

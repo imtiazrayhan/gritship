@@ -27,6 +27,7 @@ type Controls = { name: string; send: (cmd: Command) => void; locked: boolean };
 const status = (pr: Entry) => {
   if (pr.held) return 'On hold';
   if (pr.draft) return 'Draft';
+  if (pr.next === 'verify') return 'Queued';
   if (pr.canFix || pr.review?.findings.length) return 'Needs fixes';
   if (!pr.review && !pr.problem) return 'Queued';
   if (pr.needsChecks && pr.canRecheck) return 'Blocked';
@@ -247,12 +248,15 @@ function recovery(pulls: Entry[]) {
   const ready = affected.filter(
     (pr) => !pr.canUpdate && !pr.canRecheck && status(pr) === 'Ready',
   ).length;
-  const update = affected.filter((pr) => !pr.canRecheck && pr.canUpdate).length;
-  const check = affected.filter((pr) => pr.canRecheck).length;
-  const waiting = affected.length - ready - update - check;
+  const pending = affected.filter((pr) => pr.next !== 'verify');
+  const verify = affected.length - pending.length;
+  const update = pending.filter((pr) => !pr.canRecheck && pr.canUpdate).length;
+  const check = pending.filter((pr) => pr.canRecheck).length;
+  const waiting = pending.length - ready - update - check;
   return [
     affected.length === 1 ? '1 affected PR' : affected.length + ' affected PRs',
     ready + ' ready to merge',
+    verify && verify + ' to verify',
     update && update + ' to update',
     check && check + ' to recheck',
     waiting && waiting + ' still blocked',

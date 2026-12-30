@@ -4,6 +4,7 @@
 // None of it is run. The owner closes tasks, writes under them and adds tasks of their own,
 // and Helm puts on the board what it decided about those.
 import { initiativeOf, maxSteps, prerequisite } from '../../shared/initiative';
+import { passedScripts } from '../../shared/repairs';
 import { projectType } from '../../shared/product';
 import { workAreas, automatic, labels, type Autonomy } from '../../shared/autonomy';
 import { autonomyOf } from './autonomy';
@@ -2433,7 +2434,31 @@ export function mending(
   }
 }
 
-/** Evidence about the base can retire an obsolete repair. It never clears a change or its holds. */
+/** Only a checked, unpublished draft with no outstanding owner work can
+ * retire after an independent pass. Keep the change and all holds intact. */
+export function checkedDraft(tasks: readonly Task[], task: Task, at: string) {
+  const made = task.forged;
+  return !!(
+    task.repairs &&
+    made?.ok &&
+    task.auto &&
+    !task.approval &&
+    !task.outside &&
+    !made.pushed &&
+    !made.opened &&
+    !made.repair &&
+    !made.released &&
+    !made.cleared &&
+    passedScripts(made.checks, [task.repairs.script]) &&
+    made.checks.at <= at &&
+    !made.held?.some((h) => h.stops === 'push') &&
+    !task.notes?.findLast((n) => n.by === 'helm')?.asks &&
+    !task.notes?.some((n) => !n.by && n.at >= made.at) &&
+    !initiativeOf(tasks, task.id) &&
+    made.at <= at
+  );
+}
+
 export function checkedBase(
   name: string,
   seen: Task,
@@ -2450,13 +2475,21 @@ export function checkedBase(
         JSON.stringify(task) !== JSON.stringify(seen)
       )
         return not('gone');
+      if (
+        result &&
+        (!commitName(result.commit) ||
+          result.step.name !== task.repairs.script ||
+          result.step.empty)
+      )
+        return not('gone');
       const passed = result?.step.ok === true;
       const base = { at, commit: result?.commit ?? null, passed };
       const out = result && !passed ? printed(result.step.out, PRINTED) || null : task.repairs.out;
+      const retire = passed && (!task.forged?.ok || checkedDraft(tasks, task, at));
       return {
         ...task,
         repairs: { ...task.repairs, out, base },
-        ...(passed && !task.forged?.ok && { closed: { as: 'done' as const, at } }),
+        ...(retire && { closed: { as: 'done' as const, at } }),
       };
     }),
   );

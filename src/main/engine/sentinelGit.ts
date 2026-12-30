@@ -10,6 +10,7 @@ import { line } from './profile';
 import { target } from './project';
 import { find, START } from './pull';
 import { redact } from './redact';
+import { keepsAssertions } from './sentinelSettings';
 
 const LONG = 10_000_000;
 const invalid = () =>
@@ -289,6 +290,27 @@ function testManifests(patch: string) {
   return rows.join('\n');
 }
 
+// Reindenting a literal on a reserved example domain does not introduce a
+// credential. Mask both copies, and leave any added or altered value for review.
+function movedExamples(patch: string) {
+  const example = /^[+-][ \t]*(['"])https?:\/\/[a-z]+:[a-z]+@[\w.-]+\.example\/\1,?$/;
+  const lines = patch.split('\n');
+  const removed = new Map<string, number>();
+  for (const [i, line] of lines.entries()) {
+    if (!example.test(line)) continue;
+    const literal = line.slice(1).trim();
+    if (line.startsWith('-')) removed.set(literal, i);
+    else {
+      const index = removed.get(literal);
+      if (index === undefined) continue;
+      lines[index] = redact(lines[index]!);
+      lines[i] = redact(line);
+      removed.delete(literal);
+    }
+  }
+  return lines.join('\n');
+}
+
 /** Use immutable commits even if the branch changes between the list and the review.
  * A missing file, a binary, or a patch truncated by GitHub is never a clean review. */
 function comparison(
@@ -311,6 +333,9 @@ function comparison(
     minus = 0;
   const parts: string[] = [];
   const changes: string[] = [];
+  const settings =
+    verified &&
+    [...verified.keys()].some((path) => path === 'turbo.json' || /^vitest\.config\./.test(path));
   let disabled = false;
   const remaining = new Map(pins);
   for (const file of result.files as unknown[]) {
@@ -347,6 +372,7 @@ function comparison(
       throw partial();
     plus += file.additions;
     minus += file.deletions;
+    let patch = file.patch;
     if (verified) {
       // Scan paths and changed lines, while still showing the reader the entire diff.
       changes.push(JSON.stringify([file.previous_filename, file.filename]));
@@ -356,7 +382,17 @@ function comparison(
           .split('\n')
           .filter((line) => /^[+-]/.test(line))
           .join('\n');
+        if (
+          oid(file.sha) &&
+          verified.get(file.filename) === file.sha &&
+          /^vitest\.config\./.test(file.filename)
+        )
+          edits = edits.replace(
+            /process\.env(?=\.GRITSHIP_ISOLATED_CHECK|\[['"]GRITSHIP_ISOLATED_CHECK['"]\])/g,
+            'process',
+          );
         if (testFile) {
+          patch = movedExamples(patch);
           edits = edits.replace(
             /^([+-][ \t]*const \w+ = path\.dirname\((?:load|require)\.resolve\(['"][\w@.-]+(?:\/[\w.-]+)*\/)package\.json(['"]\)\);)$/gm,
             '$1metadata$2',
@@ -367,6 +403,7 @@ function comparison(
             edits.split('\n').filter((line) => line.startsWith(sign) && line.includes('.' + kind))
               .length;
           if (
+            (settings && !keepsAssertions(edits)) ||
             ['skipIf', 'runIf'].some((kind) => guards('+', kind) > guards('-', kind)) ||
             /^\+.*\.(?:skipIf|runIf)\s*\(\s*(?:true|false|[01])\s*\)/m.test(edits) ||
             /^\+.*(?:\.(?:skip|only|todo|fails)\b|\b(?:xit|xtest|xdescribe|fit|fdescribe)\s*\(|istanbul ignore|c8 ignore|v8 ignore)/m.test(
@@ -383,9 +420,7 @@ function comparison(
         );
       }
     }
-    parts.push(
-      JSON.stringify([file.status, file.previous_filename, file.filename]) + '\n' + file.patch,
-    );
+    parts.push(JSON.stringify([file.status, file.previous_filename, file.filename]) + '\n' + patch);
   }
   if (remaining.size || plus !== pr.additions || minus !== pr.deletions) throw partial();
   const patch = parts.join('\n\n');

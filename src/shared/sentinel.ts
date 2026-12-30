@@ -56,7 +56,13 @@ export function repairGroups(
   const repairs = new Map<number, number>(),
     folded = new Set<number>();
   for (const task of waiting) {
-    if (!task.repairs || task.repairs.replacedBy || causes.has(task.repairs.script)) continue;
+    if (
+      !task.repairs ||
+      task.repairs.replacedBy ||
+      task.repairs.base?.passed ||
+      causes.has(task.repairs.script)
+    )
+      continue;
     const group = affected.get(task.repairs.script);
     if (!group || group.length < 2) continue;
     repairs.set(task.id, group.length);

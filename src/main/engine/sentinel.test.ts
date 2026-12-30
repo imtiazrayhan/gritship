@@ -353,6 +353,26 @@ describe('verified repair merges', () => {
     finishRepairs: true,
     finishVerified: true,
   };
+  it('gives the settings reviewer the original failure with credentials masked', () => {
+    const { folder } = project('autonomous');
+    const secret = 'ghp_' + 'Z'.repeat(35);
+    const repairs = { script: 'test', out: 'Timeout in math.test.ts ' + secret };
+    const job = request(
+      folder,
+      pr,
+      'patch',
+      { ...task, repairs },
+      ['reader'],
+      undefined,
+      undefined,
+      undefined,
+      { settings: 'vitest.config.ts', steps: ['test'], coverage: true, assets: 0 },
+    );
+    expect(job.prompt).toContain('Timeout in math.test.ts');
+    expect(job.prompt).not.toContain(secret);
+    expect(job.prompt).toContain('GRITSHIP_ISOLATED_CHECK');
+    expect(job.prompt).toContain('coveragePreserved');
+  });
   const reviewed: Verdict = {
     ...good,
     coveragePreserved: true,
@@ -360,6 +380,107 @@ describe('verified repair merges', () => {
       { criterion: task.done, status: 'supported', evidence: 'Verified on the proposed revision.' },
     ],
   };
+  it.each([
+    'routed',
+    'activity',
+    'limited',
+    'unrelated hold',
+    'changed selection',
+    'owner choice',
+    'no coverage',
+    'failed checks',
+    'withdrew permission',
+    'new head',
+    'new base',
+    'no assignment',
+  ])('independently verifies a test settings repair (%s)', async (kind) => {
+    const file = 'vitest.config.ts';
+    const { root, put, made, row, io, remote, run } = archived({
+      file,
+      before: 'export default { test: { maxWorkers: 8 } };\n',
+      after:
+        kind === 'changed selection'
+          ? 'export default { test: { maxWorkers: 4, include: ["small.test.ts"] } };\n'
+          : 'export default { test: { maxWorkers: 4 } };\n',
+    });
+    const legacy = kind === 'activity' || kind === 'no assignment';
+    const held = [
+      { stops: 'release', said: 'It changes the settings of a check, in ' + file + '.' },
+    ];
+    if (kind === 'unrelated hold') held.push({ stops: 'release', said: 'Sensitive change.' });
+    put('board', {
+      tasks: [
+        {
+          ...task,
+          repairs: {
+            script: 'test',
+            out: 'Test timed out in runner.test.ts',
+            base: { at, commit: row.base, passed: false },
+          },
+          forged: {
+            ...made,
+            held,
+            files: [{ path: file, added: 1, removed: 1 }],
+            opened: legacy ? made.opened : { ...made.opened, routed: row.head },
+          },
+        },
+      ],
+    });
+    if (legacy)
+      put('activity', {
+        entries: [
+          { did: 'ended', who: 'forge', at, task: task.id, end: 'pushed', pull: row.number },
+        ],
+      });
+    if (kind === 'no assignment') put('helm', { on: true, starts: [] });
+    configure('demo', { ...options, finishVerified: kind !== 'limited' }, root);
+    io.review.mockResolvedValueOnce({
+      ...good,
+      owner: true,
+      ...(kind === 'owner choice' && { decision: true as const }),
+      criteria: [{ criterion: task.done, status: 'uncertain', evidence: 'Missing current run.' }],
+    });
+    await run();
+    io.review.mockImplementation(async (...args) => {
+      expect(args[7]).toMatchObject({ coverage: true, steps: ['test'], settings: file });
+      if (kind === 'withdrew permission')
+        configure('demo', { ...options, finishVerified: false }, root);
+      if (kind === 'new head') remote.view.mockResolvedValue({ ...row, head });
+      if (kind === 'new base') remote.view.mockResolvedValue({ ...row, base });
+      return { ...reviewed, coveragePreserved: kind !== 'no coverage' };
+    });
+    if (!made.checks?.ran) throw new Error();
+    const check = vi
+      .fn<typeof checkRepair>()
+      .mockResolvedValue(kind === 'failed checks' ? null : made.checks);
+    const tick = () =>
+      refresh('demo', { ...io, automatic: () => true, workerStarted, checkRepair: check });
+    const result = await tick();
+    if (kind === 'routed' || kind === 'activity') {
+      expect(result.error).toBeNull();
+      expect(check).toHaveBeenCalledOnce();
+      expect(remote.merge).toHaveBeenCalledExactlyOnceWith(row, 'merge');
+      expect(board('demo', root).tasks[0]?.closed?.as).toBe('done');
+    } else {
+      if (
+        [
+          'limited',
+          'unrelated hold',
+          'owner choice',
+          'changed selection',
+          'no assignment',
+        ].includes(kind)
+      )
+        expect(check).not.toHaveBeenCalled();
+      if (kind === 'no coverage' || kind === 'failed checks') {
+        await tick();
+        expect(check).toHaveBeenCalledOnce();
+      }
+      expect(remote.merge).not.toHaveBeenCalled();
+      expect(board('demo', root).tasks[0]?.forged).toMatchObject({ held });
+    }
+  });
+
   it.each([
     'billing',
     'absent',
@@ -756,6 +877,8 @@ describe('verified repair merges', () => {
   );
   it.each([
     'verified',
+    'partial local review',
+    'unresolved hold',
     'old policy',
     'decision',
     'owner',
@@ -790,6 +913,17 @@ describe('verified repair merges', () => {
     const change = {
       ...made,
       files: [{ path: file, added: 96, removed: 1 }],
+      ...((kind === 'partial local review' || kind === 'unresolved hold') && {
+        held: [
+          {
+            stops: 'release' as const,
+            said: 'It is too long for the second reader, who was given a part of it.',
+          },
+          ...(kind === 'unresolved hold'
+            ? [{ stops: 'release' as const, said: 'Owner approval required.' }]
+            : []),
+        ],
+      }),
       opened: { ...made.opened, existing: row.head },
       checks: { ...made.checks, against: { head: row.head, base: row.base } },
     };
@@ -857,13 +991,14 @@ describe('verified repair merges', () => {
       });
     const result = await tick();
     if (kind === 'failed') expect(result.history[0]?.what).toContain('failed test');
-    if (kind === 'verified') {
+    if (kind === 'verified' || kind === 'partial local review') {
       expect(result.error).toBeNull();
       expect(check).toHaveBeenCalledOnce();
       expect(io.review).toHaveBeenCalledOnce();
       expect(remote.merge).toHaveBeenCalledExactlyOnceWith(row, 'merge');
       expect(get().pulls).toHaveLength(0);
     } else {
+      if (kind === 'unresolved hold') expect(check).not.toHaveBeenCalled();
       if (kind === 'owner' || kind === 'checks') {
         await tick();
         expect(check).toHaveBeenCalledOnce();
@@ -2579,6 +2714,58 @@ describe('Sentinel', () => {
         opened: { ok: true, number: 13, at, end: { as: 'merged', at: later } },
       },
     };
+
+    it('identifies an earlier passing revision without claiming the latest branch passed', async () => {
+      const { put, auto, remote } = project('autonomous');
+      const prior = 'd'.repeat(40);
+      put('board', {
+        tasks: [
+          {
+            ...task,
+            repairs: {
+              script: 'test',
+              out: 'old',
+              base: { at: later, commit: prior, passed: true },
+            },
+          },
+        ],
+      });
+      const result = await auto();
+      expect(result.pulls[0]?.next).toBe('owner');
+      expect(result.pulls[0]?.manual.join(' ')).toContain(prior.slice(0, 8));
+      expect(result.pulls[0]?.manual.join(' ')).not.toContain('already passes');
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+
+    it('sends an obsolete repair PR to the owner without merging it, and rechecks its dependent', async () => {
+      const { put, io, remote, root } = project('autonomous');
+      const other = { ...pr, number: 13, branch: 'gritship/task-2', head: merged };
+      const repair = {
+        ...task,
+        id: 2,
+        repairs: { script: 'test', out: 'old', base: { at: later, commit: base, passed: true } },
+        forged: {
+          ...made,
+          branch: other.branch,
+          pushed: { ok: true, at, commit: merged, base: 'main' },
+          opened: { ok: true, at, number: 13, routed: merged },
+        },
+      };
+      put('board', { tasks: [waiting, repair] });
+      remote.list.mockResolvedValue([other, pr]);
+      remote.view.mockImplementation(async (n?: number) => (n === 13 ? other : pr));
+      const recheck = vi.fn<typeof checkPull>().mockResolvedValue(passed);
+      const run = () => refresh('demo', { ...io, automatic: () => true, recheck });
+      const first = await run();
+      expect(first.pulls.find((x) => x.number === 13)).toMatchObject({
+        next: 'owner',
+        manual: [expect.stringContaining('already passes')],
+      });
+      expect(recheck).toHaveBeenCalledOnce();
+      await run();
+      expect(remote.merge).toHaveBeenCalledExactlyOnceWith(pr, 'merge');
+      expect(board('demo', root).tasks[1]?.closed).toBeUndefined();
+    });
 
     it('requires a verified repair, a scheduled round and an enabled worker before retrying', async () => {
       const { put, io, remote, root } = project('autonomous');

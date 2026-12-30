@@ -61,6 +61,7 @@ import { EACH, kept, load as logOf } from './log';
 import {
   able,
   checkedBase,
+  checkedDraft,
   CHOICES,
   choicesOf,
   data,
@@ -1922,7 +1923,6 @@ function baseMoved(snapshot: Snapshot | undefined, task: Task) {
   const base = task.repairs?.base;
   return !!(
     base?.commit &&
-    !base.passed &&
     snapshot?.at &&
     snapshot.at > base.at &&
     snapshot.pulls.some(({ pr }) => pr.main && pr.base !== base.commit)
@@ -1955,7 +1955,7 @@ async function revisit(project: Project, folder: string, io: Io, movedTo?: strin
         task.auto &&
         kindOf(task) === 'code' &&
         !repairedAt(task) &&
-        !base?.passed &&
+        (!base?.passed || changed || checkedDraft(tasks, task, io.now().toISOString())) &&
         affected.has(task.repairs.script) &&
         !waitingForHelm.includes(task) &&
         (!task.notes?.findLast((n) => n.by === 'helm')?.asks ||
@@ -1999,6 +1999,7 @@ async function revisit(project: Project, folder: string, io: Io, movedTo?: strin
   if (!allowed()) return;
   const result = await io.checkBase(name, repair.repairs.script, allowed).catch(() => null);
   if (!allowed()) return;
+  if (!result && repair.repairs.base?.passed) return;
   if (movedTo && result && result.commit !== movedTo) return;
   const saved = checkedBase(name, repair, io.now().toISOString(), result, io.root);
   if (movedTo) return saved.ok && !!result;

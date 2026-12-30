@@ -105,6 +105,19 @@ function draw(change: Partial<Sentinel> = {}, row: Partial<Entry> = {}) {
   );
 }
 
+it('queues a repair for independent verification without offering a manual merge through its hold', () => {
+  const html = draw(
+    { mode: 'autonomous', finishVerified: true },
+    { next: 'verify', rechecked: true, blockers: ['Check settings changed.'] },
+  );
+  expect(html).toContain('Sentinel can continue · 1');
+  expect(html).toContain('>Queued<');
+  expect(html).toContain('1 to verify');
+  expect(html).not.toContain('still blocked');
+  expect(html).toContain('Check settings changed.');
+  expect(html).not.toContain('Squash and merge');
+});
+
 it('shows the exact commit, target, review and matching one-click merge action', () => {
   const html = draw();
   for (const words of [

@@ -45,6 +45,7 @@ import {
   matchingRepair,
   publishedAssets,
   recover,
+  verifiableHolds,
   verifyAssets,
   verifyRepair,
   verifyRoutine,
@@ -52,6 +53,7 @@ import {
 import { autonomyOf } from './autonomy';
 import { fallback, policy, savePolicy, useLocalChecks } from './sentinelPolicy';
 import { review } from './sentinelReview';
+import { settingsRepair } from './sentinelSettings';
 import {
   confirmedCorrection,
   load,
@@ -656,12 +658,24 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       const current = tasks();
       const own = linked(pr, current);
       if (!!own !== !!routed) return;
-      if (item.recovered) {
+      const opened = own && publication(own)?.opened;
+      // Activity can establish who pushed an older PR. Require the original
+      // assignment, private refs and reviewed tree again before trusting it.
+      if (
+        item.recovered ||
+        (own && opened?.ok && !opened.routed && !opened.existing && verifiableHolds(own, pr.base))
+      ) {
         const proof =
           own &&
           io.workerStarted?.(folder, own) &&
           (await recover(folder, repo, item, own, state.history));
-        if (!proof || proof === 'obsolete' || proof.tree !== item.recovered.tree) return;
+        if (
+          !proof ||
+          proof === 'obsolete' ||
+          (item.recovered && proof.tree !== item.recovered.tree)
+        )
+          return;
+        return verifyRepair(folder, repo, pr, { ...item, recovered: proof }, current, own);
       }
       return verifyRepair(folder, repo, pr, item, current, own);
     };
@@ -677,7 +691,11 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     busy.set(folder, 'Verifying the complete repair for #' + pr.number);
     const proof = await prove();
     if (!proof)
-      return stop('Could not match the complete PR to the reviewed repair. Owner review needed.');
+      return stop(
+        routed && settingsRepair(routed, pr.base)
+          ? 'Could not prove that this repair only changes worker limits or adds build prerequisites. Review the PR and check settings.'
+          : 'Could not match the complete PR to the reviewed repair. Owner review needed.',
+      );
     const { task, tree, steps, coverage, blobs, pins } = proof;
     const worker = (task.forged?.ok && task.forged.worker) || 'forge';
     const allowed = () =>
@@ -720,7 +738,8 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       );
     }
     busy.set(folder, 'Reviewing the verified repair for #' + pr.number);
-    const reviewed = preview?.patch === diff.patch && !pins?.size ? preview.review : undefined;
+    const reviewed =
+      !proof.settings && preview?.patch === diff.patch && !pins?.size ? preview.review : undefined;
     const context = reviewed ? '' : await excerpts(folder, pr, task, diff.patch);
     if (!allowed()) return;
     const verdict =
@@ -737,6 +756,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
           steps: checks.steps.map((s) => s.name),
           assets: pins?.size ?? 0,
           coverage,
+          ...(proof.settings && { settings: proof.settings }),
           ...(proof.regression &&
             passing(checks)?.regressions?.includes(proof.regression) && {
               regression: proof.regression,
@@ -1494,7 +1514,6 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         (t) =>
           t.repairs?.base?.commit &&
           !t.closed &&
-          !t.repairs.base.passed &&
           !t.repairs.replacedBy &&
           t.repairs.base.commit !== target,
       ) &&
@@ -1541,6 +1560,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         const shared = failed.length && failed.every((s) => s.alone) && apart(failed);
         const recovery = missingRegression(task);
         if (
+          !(settings.finishVerified && verifiableHolds(task, pr.base)) &&
           task.forged.held?.some(
             (h) => !(recovery && regressionHold(h)) && (h.stops !== 'release' || h.said !== shared),
           )

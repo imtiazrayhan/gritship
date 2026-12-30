@@ -81,6 +81,8 @@ export function standing(
           tone: 'amber',
         };
   }
+  if (task.repairs?.base?.passed && did.opened?.ok && !did.opened.end)
+    return { kind: 'change', text: 'Default branch passed · Review PR', tone: 'blue' };
   if (failing(did.checks)) return { kind: 'check', text: 'Check failed', tone: 'amber' };
   if (did.opened?.ok && did.opened.end?.as === 'closed') {
     return { kind: 'change', text: 'Pull request closed', tone: 'blue' };

@@ -463,6 +463,62 @@ describe('the GitHub requests of Sentinel', () => {
       expect(result.patch).not.toContain(key);
     }
   });
+  it('recognizes isolated worker settings only for the exact configuration blob Sentinel verified', async () => {
+    const filename = 'vitest.config.ts';
+    const patch =
+      "-old\n+const dedicated = process.env.CI && process.env['GRITSHIP_ISOLATED_CHECK'] !== '1';";
+    const changed = { ...diff, files: [{ ...diff.files[0], filename, patch, sha: head }] };
+    response(graph({ pullRequest: row }), changed, changed, changed);
+    const pr = await api.view(5);
+    expect((await api.diff(pr)).owner).toBe(true);
+    expect((await api.diff(pr, undefined, new Map([[filename, base]]))).owner).toBe(true);
+    expect((await api.diff(pr, undefined, new Map([[filename, head]]))).owner).toBe(false);
+  });
+
+  it('keeps lost assertions and removed cases with the owner during a settings repair', async () => {
+    const patches = [
+      '-   expect(actual).toBe(3)\n+ expect(actual).toBe(3)',
+      '-   expect(actual).toBe(3)\n+ expect(actual).toBeTruthy()',
+      '-it("works", () => {\n+helper(() => {',
+    ];
+    response(
+      graph({ pullRequest: row }),
+      ...patches.map((patch) => ({
+        ...diff,
+        files: [{ ...diff.files[0], filename: 'links.test.ts', patch }],
+      })),
+    );
+    const pr = await api.view(5);
+    const verified = new Map([['vitest.config.ts', head]]);
+    for (const [index, patch] of patches.entries()) {
+      expect((await api.diff(pr, undefined, verified)).owner, patch).toBe(index !== 0);
+    }
+  });
+
+  it('keeps an unchanged example URL masked when a verified test is split into cases', async () => {
+    const literal = "'https://user:word@site.example/',";
+    const moves = [
+      { filename: 'links.test.ts', patch: '-    ' + literal + '\n+  ' + literal },
+      {
+        filename: 'links.test.ts',
+        patch: '-    ' + literal + '\n+  ' + literal.replace('word', 'other'),
+      },
+      { filename: 'links.ts', patch: '-    ' + literal + '\n+  ' + literal },
+      { filename: 'links.test.ts', patch: '-    ' + literal + '\n+  ' + literal },
+    ];
+    response(
+      graph({ pullRequest: row }),
+      ...moves.map((m) => ({ ...diff, files: [{ ...diff.files[0], ...m }] })),
+    );
+    const pr = await api.view(5);
+    for (const [i, move] of moves.entries()) {
+      const result = await api.diff(pr, undefined, i === 3 ? undefined : new Map());
+      expect(result.patch).not.toContain('word');
+      expect(result.patch).not.toContain('other');
+      expect(result.owner, move.filename).toBe(i !== 0);
+    }
+  });
+
   it('limits verified repair exceptions to reads, context and pinned license bytes', async () => {
     const file = { ...diff.files[0]!, filename: 'install.test.ts' };
     const license = {
