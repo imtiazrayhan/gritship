@@ -65,13 +65,10 @@ function Understood({
   const typeChanged = choice !== (found.typeOverride ?? 'auto');
   const publishing =
     project.repo && (choice === 'auto' ? found.classification?.type : choice) === 'publishing';
-  const topicChanged = publishing && (research ? topic.trim() : '') !== (found.research ?? '');
-  const changed =
-    typeChanged ||
-    topicChanged ||
-    briefChanged ||
-    about.trim() !== found.about ||
-    audience.trim() !== found.audience;
+  const topicChanged =
+    publishing && (research !== !!found.research || (research && topic.trim() !== found.research));
+  const needsSave = typeChanged || topicChanged || briefChanged;
+  const changed = needsSave || about.trim() !== found.about || audience.trim() !== found.audience;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -222,12 +219,19 @@ function Understood({
         <button
           type="button"
           className="button"
-          disabled={busy !== undefined || stop !== null}
+          disabled={busy !== undefined || stop !== null || needsSave}
           onClick={read}
         >
           {busy === 'read' ? 'Reading…' : 'Read again'}
         </button>
       </div>
+      <Said
+        line={
+          needsSave && !busy
+            ? { text: 'Choose “Save changes” before reading again.', problem: false }
+            : null
+        }
+      />
       <p className="hint">{AGAIN}</p>
       <More title="What a reading does">
         <p className="about">{promise(project, true)}</p>
