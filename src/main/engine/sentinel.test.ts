@@ -3268,6 +3268,42 @@ describe('Sentinel', () => {
       },
     );
 
+    it('does not repeat the same inconclusive regression preview in full mode', async () => {
+      const { tick, put, remote, recheck } = setup();
+      const file = 'test/gritship-regression-1.test.ts';
+      put('autonomy', { mode: 'full' });
+      put('board', {
+        tasks: [
+          {
+            ...existing,
+            kind: 'code',
+            defect: true,
+            forged: {
+              ...existing.forged,
+              files: [{ path: file, added: 2, removed: 0 }],
+              held: [
+                {
+                  stops: 'release',
+                  said: 'The new test did not demonstrate an isolated assertion failure on the original code.',
+                },
+              ],
+            },
+          },
+        ],
+      });
+      vi.useFakeTimers();
+      try {
+        await tick();
+        vi.advanceTimersByTime(24 * 60 * 60_000);
+        await tick();
+        await tick();
+        expect(recheck).toHaveBeenCalledOnce();
+        expect(remote.merge).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('recovers a missing regression proof even when a previous preview passed on this base', async () => {
       const { tick, put, remote, recheck } = setup();
       const file = 'test/gritship-regression-1.test.ts';

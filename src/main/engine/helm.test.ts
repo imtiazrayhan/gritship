@@ -54,6 +54,7 @@ import { EACH, note } from './log';
 import { follow } from './power';
 import { read } from './profile';
 import { list } from './project';
+import { NEEDS_FAILURE, NEEDS_PASS } from './regression';
 import { edit as editDraft, known as signalOf, run as runSignal } from './signal';
 
 const made: string[] = [];
@@ -1406,6 +1407,37 @@ describe('discovery for repositories on autopilot', () => {
     });
     expect(known('thing', root, noon).retries).toEqual([]);
   });
+
+  it.each([NEEDS_PASS, NEEDS_FAILURE])(
+    'asks once instead of repeatedly rewriting a held regression: %s',
+    async (said) => {
+      const root = projects();
+      enable(root, { starts: [start], radar: false, beacon: false });
+      put(root, 'autonomy', { mode: 'full' });
+      const held = change({
+        checks: {
+          ran: true,
+          at: ago(1),
+          left: [],
+          steps: [{ name: 'build', ok: true, secs: 1, out: null }],
+        },
+        files: [{ path: 'scripts/gritship-regression-3.test.mjs', added: 9, removed: 0 }],
+        held: [{ stops: 'release', said }],
+      });
+      putBoard(root, [ready(3, { defect: true, forged: held })]);
+      const mend = smith(root, held);
+      const io = { root, now, models: both, mend: mend.start, ask: tools({ post: 'A tip.' }).ask };
+      await round('thing', io, false);
+      await round('thing', { ...io, now: () => new Date(ago(-6)) }, false);
+      expect(mend.got).toEqual([3]);
+      expect(boardOf('thing', root).tasks[0]?.notes?.at(-1)).toMatchObject({
+        by: 'helm',
+        asks: true,
+        text: expect.stringContaining(said),
+      });
+      expect(known('thing', root, noon).retries).toEqual([]);
+    },
+  );
 
   it('keeps a retry available when no model could run or the failure changed', async () => {
     const checks = (out: string) => ({

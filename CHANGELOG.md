@@ -8,6 +8,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 - Helm separates checked direct pushes and merged PRs from confirmed deployments and behavior checks. Agent performance also shows linked product readings, pending drafts and recorded outreach results.
 - The pull request queue groups checks that GitHub billing prevented from starting. Sentinel reviews clean managed PRs ahead of unrelated conflicts and can finish a fresh recheck and independent review in one pass.
+- Forge and Sentinel recognize simple Node test commands with multiple file patterns and existing standalone `scripts/*.test.mjs` suites. Helm asks for guidance after two attempts stop for the same missing regression evidence.
 
 - Forge and Beacon can investigate draft repairs with up to two isolated diagnostic runs. Git reports the remaining conflict markers and whitespace errors for one more pass before the worker discards a draft.
 - When multiple checks report the same workspace failure on one base commit, Helm assigns the underlying repair once. Overview groups the affected tasks. Each check still runs independently on the new base.

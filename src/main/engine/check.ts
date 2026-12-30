@@ -254,7 +254,13 @@ const HOW: Record<Other, How> = {
 
 /** Which checks a repo has, or why GritShip runs none. */
 export type Plan =
-  | { ok: true; by: Manager; scripts: string[]; vitest?: 'default' | 'verbose' }
+  | {
+      ok: true;
+      by: Manager;
+      scripts: string[];
+      vitest?: 'default' | 'verbose';
+      nodeTests?: string[];
+    }
   | { ok: false; why: 'none' | 'manager' | 'failed'; detail: string | null };
 
 const LOCKS: readonly (readonly [string, (text: string) => Other])[] = [
@@ -303,7 +309,12 @@ export function plan(repo: string, wanted: readonly string[] = KNOWN, inspectTes
     // A package.json that cannot be read names no check.
   }
   const named = isRecord(scripts) ? scripts : {};
+  const nodeTests =
+    inspectTest && wanted.includes('test') && isRecord(scripts) && !Object.hasOwn(named, 'test')
+      ? standaloneTests(repo)
+      : undefined;
   const found = wanted.filter((name) => {
+    if (name === 'test' && nodeTests) return true;
     const script = named[name];
     return typeof script === 'string' && script.trim() !== '';
   });
@@ -332,7 +343,7 @@ export function plan(repo: string, wanted: readonly string[] = KNOWN, inspectTes
         'The file bunfig.toml of the repo names a security scanner. bun starts it while it installs the packages, and GritShip lets the install start no other program',
     };
   }
-  const result: Plan = { ok: true, by, scripts: found };
+  const result: Plan = { ok: true, by, scripts: found, ...(nodeTests && { nodeTests }) };
   // Only a direct Vitest run can take a file filter. Leave wrappers, pipelines and
   // scripts with an argument separator or a different reporter alone.
   const test = named['test'];
@@ -1068,10 +1079,28 @@ export interface Asked {
   built?: (repo: string) => Promise<void>;
 }
 
-// Node's default reporter names individual tests, not their files. Only use the
-// built-in runner for files covered by a known package script in the pristine copy.
+// A scripts directory can contain unrelated tools. Require an established Node suite
+// and capture its complete file list before the installer or any check can change it.
+function standaloneTests(repo: string) {
+  const dir = path.join(repo, 'scripts');
+  if (!fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return;
+  const files = fs
+    .readdirSync(dir)
+    .filter((name) => name.endsWith('.test.mjs'))
+    .sort();
+  if (!files.some((name) => !regressionId(name))) return;
+  for (const name of files) {
+    if (!/^[\w.-]+$/.test(name) || !plain(dir, name)) return;
+    const text = fs.readFileSync(path.join(dir, name), 'utf8');
+    if (!/^import[ \t]+(?:[^\n;]+\s+from\s+)?['"]node:test['"]/m.test(text)) return;
+  }
+  return files.map((name) => 'scripts/' + name);
+}
+
+// Node's default reporter names individual tests, not their files. Check exact
+// membership in a simple glob list without interpreting shell commands.
 function nodeSuite(repo: string, file: string) {
-  if (!regressionId(file) || path.basename(path.dirname(file)) !== 'test') return false;
+  if (!regressionId(file) || !file.endsWith('.test.mjs')) return false;
   try {
     const target = path.join(repo, file);
     const folder = path.dirname(path.dirname(target));
@@ -1081,10 +1110,13 @@ function nodeSuite(repo: string, file: string) {
       fs.readFileSync(path.join(folder, 'package.json'), 'utf8'),
     );
     const test = isRecord(manifest) && isRecord(manifest.scripts) && manifest.scripts.test;
+    if (typeof test !== 'string') return false;
+    const [node, flag, ...patterns] = test.trim().split(/[ \t]+/);
     return (
-      typeof test === 'string' &&
-      file.endsWith('.test.mjs') &&
-      test.trim() === 'node --test test/*.test.mjs'
+      node === 'node' &&
+      flag === '--test' &&
+      patterns.every((p) => /^(?:[\w-]+\/)+\*\.test\.mjs$/.test(p)) &&
+      patterns.includes(path.basename(path.dirname(file)) + '/*.test.mjs')
     );
   } catch {
     return false;
@@ -1150,11 +1182,13 @@ export async function check(
     const repo = path.join(base, 'box', 'repo');
     await fill(repo + path.sep);
     const extra = requestedTests(asked.verify ?? '');
-    const inspectTest = !live && (asked.report || extra.length > 0);
+    const inspectTest =
+      !live &&
+      (asked.report || extra.length > 0 || !!asked.regressions || asked.only?.includes('test'));
     const todo = plan(repo, live ? [live.script] : asked.only, inspectTest);
     if (!todo.ok) return no(todo.why, todo.detail);
     const suites = [...new Set(asked.overlay ? [asked.overlay] : asked.regressions)].filter(
-      (file) => nodeSuite(repo, file),
+      (file) => (regressionId(file) && todo.nodeTests?.includes(file)) || nodeSuite(repo, file),
     );
     if (asked.focused && !extra.length) return no('failed', 'No supported focused tests.');
     // The gate passes on https alone. A script would fail there and say nothing about the site.
@@ -1180,6 +1214,7 @@ export async function check(
       args: string[],
       minutes: number,
       door?: Partial<Pick<Gate, 'port' | 'pass'>>,
+      program: readonly string[] = start,
     ): Promise<ExecResult> => {
       // The owner stopped the project before this step. A stop ends the program that runs, and
       // it can find the checks where none does. The step ends like one that was stopped.
@@ -1187,7 +1222,7 @@ export async function check(
       return at.shut({
         phase,
         base: base ?? '',
-        cmd: [...start, ...args],
+        cmd: [...program, ...args],
         tools: found,
         installer: own,
         cache,
@@ -1198,6 +1233,15 @@ export async function check(
         ...(phase === 'install' ? {} : { first: PRINTED / 2, last: READ }),
       });
     };
+
+    const nodeTests = (files: string[], minutes: number) =>
+      step(
+        'check',
+        ['--test', '--test-reporter=tap', ...files.map((file) => './' + file)],
+        minutes,
+        undefined,
+        [found.node],
+      );
 
     const run = async (): Promise<Checks> => {
       // The gate is open for the install and for no check.
@@ -1273,7 +1317,10 @@ export async function check(
           asked.report && todo.vitest === 'default' && name === 'test'
             ? [...(todo.by === 'npm' ? ['--'] : []), '--reporter=verbose']
             : [];
-        const did = await step('check', ['run', name, ...flags], 15);
+        const standalone = name === 'test' && todo.nodeTests;
+        const did = standalone
+          ? await nodeTests(standalone, 15)
+          : await step('check', ['run', name, ...flags], 15);
         if (did.code === 130) return stopped();
         const ok = did.code === 0;
         if (!ok && (await crowded(did.out, did.err))) return no('space');
@@ -1294,16 +1341,7 @@ export async function check(
           const deadline = Date.now() + 3 * 60_000;
           for (const file of suites) {
             if (Date.now() >= deadline || halted()) break;
-            const single = await at.shut({
-              phase: 'check',
-              base: base!,
-              tools: found,
-              cache,
-              installer: own,
-              minutes: 1,
-              cmd: [found.node, '--test', '--test-reporter=tap', './' + file],
-              last: READ,
-            });
+            const single = await nodeTests([file], 1);
             if (single.code === 130 || halted()) return stopped();
             const evidence = nodeEvidence(single);
             if (ok && evidence === 'passed') regressions.push(file);
@@ -1319,7 +1357,9 @@ export async function check(
           secs,
           out: ok ? null : said(did, repo, 15),
           ...(alone ? { alone: true as const } : {}),
-          ...((await isEmpty(did, repo)) ? { empty: true as const } : {}),
+          ...((standalone && ok ? nodeEvidence(did) !== 'passed' : await isEmpty(did, repo))
+            ? { empty: true as const }
+            : {}),
         });
         if (!ok && !alone) {
           return {

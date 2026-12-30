@@ -1647,6 +1647,10 @@ export function repeatedFailure(before: Forged, after: Forged): string | null {
   // An unavailable tool or an interrupted run did not get a second try.
   const stop = after.fixes?.stop;
   if (stop === 'later' || stop === 'failed' || stop === 'time') return null;
+  // A green build can still leave the same regression evidence missing on every retry.
+  const hold = after.held?.find(regressionHold);
+  if (hold && before.held?.some((h) => regressionHold(h) && h.said === hold.said))
+    return 'The same regression check blocked both attempts. ' + hold.said;
   const first = failedOf(before.checks),
     last = failedOf(after.checks);
   if (!first || !last || failure(first) !== failure(last)) return null;

@@ -933,6 +933,102 @@ describe('check', () => {
         expect(did.ran && did.steps[0]?.assertion).toBe(out === result(0, 1) ? file : undefined);
       }
     });
+    const script = 'scripts/gritship-regression-7.test.mjs';
+    const existing = 'scripts/search.test.mjs';
+    const nodeTest = "import test from 'node:test';";
+    const scripts = (test?: string, original = true) =>
+      repoOf({
+        'package-lock.json': lock,
+        'package.json': pack({ build: 'astro build', ...(test && { test }) }),
+        ...(original && { [existing]: nodeTest }),
+        [script]: nodeTest,
+      });
+
+    it('checks an exact regression under a direct Node command with several test globs', async () => {
+      const { io, steps } = runner({ ['./' + script]: { out: result(1, 0) } });
+      const did = await check(
+        scripts('node --test scripts/*.test.mjs scripts/guides/*.test.mjs'),
+        io,
+        undefined,
+        { regressions: [script] },
+      );
+      expect(steps.map((s) => s.cmd.at(-1))).toEqual(['ci', 'test', './' + script, 'build']);
+      expect(did.ran && did.steps[0]?.regressions).toEqual([script]);
+    });
+
+    it('runs the existing Node suite, overlay and individual proof without an npm test script', async () => {
+      const config = { 'package-lock.json': lock, 'package.json': pack({ build: 'astro build' }) };
+      const root = runner({ ['./' + existing]: { out: result(1, 0) } });
+      const base = await check(repoOf({ ...config, [existing]: nodeTest }), root.io, undefined, {
+        only: ['test'],
+      });
+      expect(base).toMatchObject({ ran: true, steps: [{ name: 'test', ok: true }] });
+      expect(root.steps[1]?.cmd).toEqual([
+        found.node,
+        '--test',
+        '--test-reporter=tap',
+        './' + existing,
+      ]);
+      for (const fail of [false, true]) {
+        const output = fail ? { code: 1, out: result(0, 1) } : { out: result(1, 0) };
+        const { io, steps } = runner({ ['./' + existing]: output, ['./' + script]: output });
+        const did = await check(
+          scripts(),
+          io,
+          undefined,
+          fail ? { overlay: script, only: ['test'] } : { regressions: [script] },
+        );
+        expect(steps[1]?.cmd).toEqual([
+          found.node,
+          '--test',
+          '--test-reporter=tap',
+          './' + script,
+          './' + existing,
+        ]);
+        expect(steps[2]?.cmd).toEqual([found.node, '--test', '--test-reporter=tap', './' + script]);
+        expect(did).toMatchObject({
+          ran: true,
+          steps: fail
+            ? [{ name: 'test', ok: false, assertion: script }]
+            : [
+                { name: 'test', ok: true, regressions: [script] },
+                { name: 'build', ok: true },
+              ],
+        });
+      }
+    });
+
+    it('never infers a suite from the new test alone or substitutes a different test command', async () => {
+      for (const test of [
+        undefined,
+        'node --test tests/*.test.mjs',
+        'node --test scripts/*.test.mjs && other',
+      ]) {
+        const { io, steps } = runner();
+        await check(scripts(test, !!test), io, undefined, { regressions: [script] });
+        expect(steps.some((s) => s.cmd.includes('--test'))).toBe(false);
+      }
+    });
+
+    it('does not infer a suite through a symlink or accept skipped Node tests as a baseline', async () => {
+      const { io, steps } = runner({ ['./' + existing]: { out: result(0, 0, 1) } });
+      await check(
+        async (to) => {
+          await scripts()(to);
+          fs.renameSync(path.join(to, 'scripts'), path.join(to, 'elsewhere'));
+          fs.symlinkSync('elsewhere', path.join(to, 'scripts'));
+        },
+        io,
+        undefined,
+        { regressions: [script] },
+      );
+      expect(steps.some((s) => s.cmd.includes('--test'))).toBe(false);
+      expect(await check(scripts(), io, undefined, { only: ['test'] })).toMatchObject({
+        ran: true,
+        steps: [{ name: 'test', empty: true }],
+      });
+    });
+
     it('never interprets a custom command or follows a link to identify a test runner', async () => {
       const { io, steps } = runner();
       await check(project('node --test test/*.test.mjs && other'), io, undefined, {
@@ -3010,6 +3106,34 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     const out = did.ran ? did.steps[0]?.out : null;
     expect(out).toContain(`ran ${path.join(to, 'bin', 'node')}`);
     expect(out).toContain('beside: EPERM');
+  }, 120_000);
+
+  it('uses the sandboxed Node runner to distinguish an assertion from a pass without an npm test script', async () => {
+    const io = { temp: temp('gritship-temp-'), caches: temp('gritship-cache-') };
+    const file = 'scripts/gritship-regression-7.test.mjs';
+    const suite = {
+      'package.json': pack({}),
+      'package-lock.json': lock,
+      'scripts/existing.test.mjs': "import test from 'node:test'; test('existing', () => {});",
+    };
+    for (const fixed of [false, true]) {
+      const result = await check(
+        repoOf({
+          ...suite,
+          [file]:
+            "import test from 'node:test'; import assert from 'node:assert/strict'; test('regression', () => assert.ok(" +
+            fixed +
+            '));',
+        }),
+        io,
+        undefined,
+        fixed ? { regressions: [file] } : { only: ['test'], overlay: file },
+      );
+      expect(result).toMatchObject({
+        ran: true,
+        steps: [fixed ? { ok: true, regressions: [file] } : { ok: false, assertion: file }],
+      });
+    }
   }, 120_000);
 
   it('runs the checks of a small project with the real npm, shut in', async () => {
