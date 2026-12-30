@@ -296,6 +296,8 @@ export interface Performance {
   passedFirst: number;
   firstChecks: number;
   repeated: number;
+  /** Checked changes on the default branch, regardless of live revision reporting. */
+  delivery?: { direct: number; merged: number; demonstrated: number };
   landed: number;
   deployed: number;
   demonstrated: number;

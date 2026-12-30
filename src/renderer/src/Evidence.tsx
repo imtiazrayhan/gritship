@@ -2,7 +2,7 @@ import type { CriterionReview, Task } from '../../shared/board';
 import { verified } from '../../shared/initiative';
 import { daysAfter, verificationPlan, objective } from '../../shared/purpose';
 import type { Strategy } from '../../shared/strategy';
-import { demonstrated } from '../../shared/verification';
+import { deliveryOf, demonstrated } from '../../shared/verification';
 
 export function Criteria({ rows }: { rows?: CriterionReview[] }) {
   if (!rows?.length) return null;
@@ -50,7 +50,9 @@ export function Evidence({ task, strategy }: { task: Task; strategy?: Strategy }
                 ? 'Merged · deployment unconfirmed'
                 : f.released?.ok && f.released.undo?.ok
                   ? 'Release rolled back'
-                  : 'Delivery unverified'}
+                  : deliveryOf(task) === 'direct'
+                    ? 'Pushed to the default branch · deployment unconfirmed'
+                    : 'Delivery unverified'}
           </p>
           <p>{proof ?? 'No passing workflow, defect reproduction or live script recorded.'}</p>
         </>

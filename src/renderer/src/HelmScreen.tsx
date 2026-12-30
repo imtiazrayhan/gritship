@@ -87,9 +87,10 @@ export function HelmScreen({ desk, state, ai }: Screen) {
             />
           )}
           <AgentPerformance
+            name={project.name}
             performance={told.helm.performance}
             strategy={told.helm.strategy}
-            drafts={facts.signal?.drafts ?? []}
+            signal={facts.signal}
           />
           <FeatureHistory desk={desk} state={state} />
           <Columns

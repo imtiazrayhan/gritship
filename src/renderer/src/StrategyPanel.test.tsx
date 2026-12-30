@@ -210,5 +210,8 @@ it('counts declining errors and increasing activation as favorable observations 
     <HelmScreen {...screen({ helm: { ...helm, strategy: { ...strategy, observations } } })} />,
   );
   expect(html).toContain('Metrics moving toward improvement</dt><dd>2 of 2 · 100%');
+  expect(html).toContain('2 improved · 0 declined · 0 unchanged · 1 pending');
+  expect(html).toContain('href="#/p/thing/tasks/1"');
+  expect(html).toContain('10 → 5');
   expect(html).not.toContain('Recent experiments won');
 });

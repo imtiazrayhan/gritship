@@ -21,6 +21,23 @@ export function criteriaOf(task: Pick<Task, 'done'>, initiative?: Initiative): s
   ];
 }
 
+// A push receipt tells us what reached the branch even when the site cannot
+// identify its revision. It must never advance work that requires verified().
+export function deliveryOf(task: Task) {
+  const made = task.forged;
+  if (!made?.ok || !made.pushed?.ok || task.closed?.as === 'unwanted') return;
+  const release = made.released;
+  if (!release?.ok) return verified(task) === 'merged' ? 'merged' : undefined;
+  if (
+    release.commit === made.pushed.commit &&
+    release.base === made.pushed.base &&
+    !release.undo &&
+    release.test !== 'broke' &&
+    passed(made.checks)
+  )
+    return 'direct';
+}
+
 // A review or an answering URL cannot demonstrate that the requested behavior
 // ran. Keep the exact kind of evidence available for display on the task.
 export function demonstrated(task: Task) {

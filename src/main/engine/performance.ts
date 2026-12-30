@@ -2,7 +2,7 @@ import type { Checks, Task, Worker } from '../../shared/board';
 import type { Performance } from '../../shared/helm';
 import type { UsageBucket } from '../../shared/usage';
 import { passed, verified } from '../../shared/initiative';
-import { demonstrated } from '../../shared/verification';
+import { deliveryOf, demonstrated } from '../../shared/verification';
 import { CODEX, modelsFor } from './models';
 
 // Ignore interrupted runs, empty suites and existing failures on the base.
@@ -117,7 +117,9 @@ export function performance(
   week?: UsageBucket,
 ): Performance {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6).getTime();
+  const delivery = { direct: 0, merged: 0, demonstrated: 0 };
   const summary: Performance = {
+    delivery,
     accepted: 0,
     decided: 0,
     attempts: 0,
@@ -163,11 +165,17 @@ export function performance(
     const release = f?.ok && f.released?.ok ? f.released : undefined;
     if (release || task.rolledBack?.length) summary.releases++;
     if (release?.undo?.ok || task.rolledBack?.length) summary.rollbacks++;
+    const route = deliveryOf(task);
+    const proof = demonstrated(task);
+    if (route) {
+      delivery[route]++;
+      if (proof) delivery.demonstrated++;
+    }
     const end = verified(task);
     if (!end || !f?.ok) continue;
     summary.landed++;
     if (end === 'deployed') summary.deployed++;
-    if (demonstrated(task)) summary.demonstrated++;
+    if (proof) summary.demonstrated++;
     summary.comments += task.notes?.filter((note) => !note.by).length ?? 0;
     const at =
       release?.trial?.end?.at ??

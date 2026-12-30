@@ -1,22 +1,28 @@
 import { lower } from '../../shared/purpose';
 import type { Performance } from '../../shared/helm';
-import type { Draft } from '../../shared/signal';
+import { performanceOf } from '../../shared/outreach';
+import type { Signal } from '../../shared/signal';
 import type { Strategy } from '../../shared/strategy';
 import { Panel } from './Parts';
+import { to } from './route';
 import './strategy.css';
 
 const rate = (n: number, total: number) =>
   total ? n + ' of ' + total + ' · ' + Math.round((100 * n) / total) + '%' : '—';
 
 export function AgentPerformance({
+  name,
   performance: p,
   strategy,
-  drafts,
+  signal,
 }: {
+  name: string;
   performance?: Performance;
   strategy?: Strategy;
-  drafts: readonly Draft[];
+  signal: Signal | null;
 }) {
+  const drafts = signal?.readable ? signal.drafts : [];
+  const outreach = performanceOf(drafts, signal?.outreach);
   const decided = drafts.filter((d) => d.closed);
   const sent = decided.filter((d) => d.closed?.as === 'sent');
   const links = sent.filter(
@@ -24,29 +30,41 @@ export function AgentPerformance({
       b?.before.result === 'absent' &&
       ['present', 'absent'].includes((b.month ?? b.week)?.result ?? ''),
   );
-  const observed = strategy?.observations?.filter((r) => r.after !== undefined) ?? [];
+  const readings = strategy?.observations ?? [];
+  const observed = readings.filter((r) => r.after !== undefined);
   const gains = observed.filter(({ metric, after, baseline }) =>
     lower(metric) ? after! < baseline : after! > baseline,
   );
+  const unchanged = observed.filter((r) => r.baseline === r.after).length;
   const experiments =
     strategy?.lessons.filter(
       (r) => r.result === 'winner' || r.result === 'loser' || r.result === 'inconclusive',
     ) ?? [];
-  if (!p && !decided.length && !observed.length && !experiments.length) return null;
+  if (!p && !drafts.length && !readings.length && !experiments.length) return null;
+  const delivery = p?.delivery;
+  const total = delivery ? delivery.direct + delivery.merged : (p?.landed ?? 0);
   const metrics = [
     ...(p
       ? [
           ['Proposals closed as done', rate(p.accepted, p.decided)],
           ['First checks passed', rate(p.passedFirst, p.firstChecks)],
           ['Verified completions', rate(p.landed, p.attempts)],
-          ['Confirmed deployments', rate(p.deployed, p.landed)],
-          ['Behavior checks passed', rate(p.demonstrated, p.landed)],
+          ['Confirmed deployments', rate(p.deployed, total)],
+          ['Behavior checks passed', rate(delivery?.demonstrated ?? p.demonstrated, total)],
           ['Repeated failures', rate(p.repeated, p.attempts)],
           ['Rollbacks', rate(p.rollbacks, p.releases)],
           ['Owner comments per completion', p.landed ? (p.comments / p.landed).toFixed(1) : '—'],
         ]
       : []),
-    ...(decided.length ? [['Signal drafts sent', rate(sent.length, decided.length)]] : []),
+    ...(outreach.sent && !signal?.outreach?.unreadable
+      ? ([
+          ['Replies', rate(outreach.replies, outreach.sent)],
+          ['Positive replies', outreach.positive],
+          ['Backlinks', outreach.backlinks],
+          ['Partnerships', outreach.partnerships],
+          ['Bounces', outreach.bounces],
+        ] as const)
+      : []),
     ...(links.length
       ? [
           [
@@ -74,10 +92,59 @@ export function AgentPerformance({
   return (
     <Panel title="Agent performance">
       <div className="body strategy">
-        {p && (
+        {p && delivery ? (
           <p>
-            <strong>{p.landed} verified</strong> of {p.attempts} attempted tasks · {p.deployed}{' '}
-            deployments confirmed
+            <strong>{total} reached the default branch</strong> of {p.attempts} attempted tasks
+            <br />
+            {delivery.merged} merged {delivery.merged === 1 ? 'PR' : 'PRs'} · {delivery.direct}{' '}
+            direct {delivery.direct === 1 ? 'push' : 'pushes'}
+            <br />
+            {p.deployed} deployments confirmed · {delivery.demonstrated} with behavior evidence
+          </p>
+        ) : (
+          p && (
+            <p>
+              <strong>{p.landed} verified</strong> of {p.attempts} attempted tasks · {p.deployed}{' '}
+              deployments confirmed
+            </p>
+          )
+        )}
+        {!!drafts.length && (
+          <p>
+            <strong>Outreach</strong> · {outreach.sent} of {drafts.length} drafts marked sent ·{' '}
+            {drafts.length - decided.length} pending · {decided.length - outreach.sent} dismissed
+            {signal?.outreach?.unreadable
+              ? ' · Outreach results unavailable'
+              : outreach.sent > 0 && ' · ' + outreach.replies + ' replies recorded'}
+          </p>
+        )}
+        {readings.length ? (
+          <details className="shut">
+            <summary>
+              Product follow-ups · {gains.length} improved ·{' '}
+              {observed.length - gains.length - unchanged} declined · {unchanged} unchanged ·{' '}
+              {readings.length - observed.length} pending
+            </summary>
+            <ul>
+              {readings.map(({ task, metric, title, baseline, after }) => {
+                const unit = ['errors', 'net', 'mrr'].includes(metric) ? '' : '%';
+                return (
+                  <li key={task + metric}>
+                    <a href={to(name, { on: 'task', id: task })}>
+                      #{task} · {title}
+                    </a>{' '}
+                    · {baseline}
+                    {unit} → {after === undefined ? 'pending' : after + unit}
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="hint">Other changes may have affected these readings.</p>
+          </details>
+        ) : (
+          <p className="hint">
+            No product follow-ups recorded. Check the connected sources in{' '}
+            <a href={to(name, { on: 'settings', tab: 'metrics' })}>Settings → Metrics</a>.
           </p>
         )}
         <details className="shut">
@@ -93,7 +160,8 @@ export function AgentPerformance({
           <p className="hint">
             Counts use the current board. Closed proposals include automatic closures. First checks
             cover recorded initial drafts only. A verified completion requires passing checks and a
-            merge or confirmed deployment. Behavior checks require a browser workflow, reproduced
+            merge or confirmed deployment. A site answering without the matching commit leaves
+            deployment unconfirmed. Behavior checks require a browser workflow, reproduced
             regression or live script. Owner comments count only on verified tasks.
           </p>
           <p className="hint">

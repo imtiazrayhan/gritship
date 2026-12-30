@@ -139,6 +139,7 @@ it('separates checked delivery from live proof, owner input, project-wide usage 
     accepted: 1,
     attempts: 5,
     landed: 2,
+    delivery: { direct: 2, merged: 1, demonstrated: 1 },
     deployed: 1,
     demonstrated: 1,
     repeated: 1,
@@ -170,6 +171,32 @@ it('separates checked delivery from live proof, owner input, project-wide usage 
       }),
     ),
   ).toContain('Regression');
+});
+
+it('credits checked pushes and local behavior evidence even when the website cannot identify its revision', () => {
+  const available = { ...release, deployment: { at, revision: null } };
+  const rows = [
+    task(1, {
+      forged: {
+        ...change,
+        released: available,
+        checks: { ...checks, workflow: { fingerprint: 'b', status: 'passed' } },
+      },
+    }),
+    task(2, { forged: { ...change, released: { ...available, commit: 'c'.repeat(40) } } }),
+    task(3, { forged: { ...change, released: { ...available, base: 'other' } } }),
+    task(4, { forged: { ...change, released: { ...available, test: 'broke' } } }),
+    task(5, { forged: change }),
+    task(6, { closed: { as: 'unwanted', at }, forged: { ...change, released: available } }),
+    task(7, { forged: { ...change, released: { ...release, url: '', test: 'unmonitored' } } }),
+  ];
+  expect(performance(rows, new Map(), now)).toMatchObject({
+    delivery: { direct: 2, merged: 0, demonstrated: 1 },
+    landed: 1,
+    deployed: 0,
+    demonstrated: 0,
+    weekly: { landed: 1 },
+  });
 });
 it('omits base failures, skipped tests, incomplete runs and unavailable workflows from first-pass rates', () => {
   for (const value of [

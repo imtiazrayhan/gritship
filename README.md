@@ -240,7 +240,11 @@ Radar starts with an area from the 30-day plan, then rotates through Product, En
 
 ### Check the results
 
-Open **Helm → Agent performance** after the first task or decision. The panel separates proposals closed as done, first checks, verified completions, confirmed deployments, behavior checks, repeated failures, rollbacks and owner comments. Automatic closures count as done. First-check history starts with new drafts. A task with passing checks that reached the main branch counts as a verified completion. Deployment confirmation needs the expected revision on the live site. A passing browser workflow, reproduced regression test or live script supplies separate evidence about behavior.
+Open **Helm → Agent performance** after the first task or decision. See how many checked changes reached the default branch by merged PR or direct push. A site that answers without identifying the deployed revision leaves the deployment unconfirmed. A passing browser workflow, reproduced regression test or live script supplies separate evidence about behavior.
+
+**Results and owner involvement** tracks first checks, verified completions, repeated failures, rollbacks and owner comments. A verified completion needs passing checks and a merge, an unmonitored push without a live URL, or a confirmed deployment with any required live script passing. Automatic closures count as done. First-check history starts with new drafts.
+
+**Outreach** counts sent, pending and dismissed drafts together. Review recorded replies, positive replies, bounces, backlinks and partnerships in the results. **Product follow-ups** links each observation to its task and shows the baseline and later reading. Pending readings stay out of the improvement rate. Configure product measurements in **Settings → Metrics**.
 
 **AI usage and model selection** compares reported tokens for all project jobs, including cached input, with verified completions over the same seven local calendar days. Missing usage can make the estimate low. The model table counts a clean result when the original draft passed and landed without a correction or rollback. Open work awaiting delivery can remain unscored.
 

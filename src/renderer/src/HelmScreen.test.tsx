@@ -256,7 +256,62 @@ it('distinguishes local delivery, measured usage and unknown first checks', () =
   expect(html).toContain('2,250 reported tokens per verified completion');
   expect(html).toContain('Forge · codex');
   expect(html).toContain('5 of 7 · 71%');
+  const delivery = { merged: 2, direct: 2, demonstrated: 3 };
+  const current = drawn({ helm: { ...helm, performance: { ...performance, delivery } } });
+  expect(current).toContain('4 reached the default branch');
+  expect(current).toContain('2 merged PRs · 2 direct pushes');
+  expect(current).toContain('Behavior checks passed</dt><dd>3 of 4 · 75%');
+  expect(current).toContain('No product follow-ups recorded');
+  expect(current).toContain('href="#/p/thing/settings?tab=metrics"');
   expect(
     drawn({ helm: { ...helm, performance: { ...performance, weekly: { landed: 0 } } } }),
   ).toContain('estimate needs both');
+});
+
+it('counts all Signal drafts and recorded outcomes and flags unavailable outreach data', () => {
+  const draft = {
+    kind: 'partner' as const,
+    site: 'example.org',
+    name: '',
+    email: 'info@example.org',
+    page: 'https://example.org',
+    why: '',
+    subject: '',
+    body: '',
+    added: at('10:00'),
+    by: 'claude' as const,
+  };
+  const closed = { at: at('12:00'), as: 'sent' as const };
+  const signal = {
+    running: false,
+    last: null,
+    room: 2,
+    limits: { day: 4, waiting: 3 },
+    readable: true,
+    drafts: [
+      { ...draft, id: 1, closed },
+      { ...draft, id: 2, closed },
+      { ...draft, id: 3 },
+      { ...draft, id: 4, closed: { ...closed, as: 'dismissed' as const } },
+    ],
+    outreach: {
+      days: 7,
+      blocked: [],
+      contacts: {
+        1: { replied: true as const, outcome: 'successful' as const },
+        2: { bounced: true as const },
+      },
+    },
+  };
+  const html = drawn({ signal });
+  expect(html).toContain('2 of 4 drafts marked sent · 1 pending · 1 dismissed');
+  expect(html).toContain('Replies</dt><dd>1 of 2 · 50%');
+  expect(html).toContain('Positive replies</dt><dd>1');
+  expect(html).toContain('Partnerships</dt><dd>1');
+  expect(html).toContain('Bounces</dt><dd>1');
+  const unknown = drawn({
+    signal: { ...signal, outreach: { ...signal.outreach, unreadable: true } },
+  });
+  expect(unknown).toContain('Outreach results unavailable');
+  expect(unknown).not.toContain('Positive replies');
 });

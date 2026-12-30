@@ -6,6 +6,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Added
 
+- Helm separates checked direct pushes and merged PRs from confirmed deployments and behavior checks. Agent performance also shows linked product readings, pending drafts and recorded outreach results.
+
 - Forge and Beacon can investigate draft repairs with up to two isolated diagnostic runs. Git reports the remaining conflict markers and whitespace errors for one more pass before the worker discards a draft.
 - When multiple checks report the same workspace failure on one base commit, Helm assigns the underlying repair once. Overview groups the affected tasks. Each check still runs independently on the new base.
 - **Finish low-risk repairs** lets Autonomous Sentinel merge a verified test or plain documentation repair in one file, up to 80 changed lines. Changes to a failing test setup require a fresh review confirming the original coverage. The switch starts off and requires PR routing and repairs for review.

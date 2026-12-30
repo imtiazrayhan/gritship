@@ -738,6 +738,23 @@ it('shows Radar’s actual repository assessment, separately from merge and depl
   expect(html).not.toContain('Deployment confirmed');
 });
 
+it('shows the default branch receipt separately from an available site with no revision', () => {
+  const html = drawn({
+    forged: {
+      ...forged,
+      pushed,
+      released: {
+        ...pushed,
+        url: 'https://example.org',
+        test: 'held',
+        deployment: { at, revision: null },
+      },
+    },
+  });
+  expect(html).toContain('Pushed to the default branch · deployment unconfirmed');
+  expect(html).not.toContain('Deployment confirmed');
+});
+
 it('shows a pending window and then a non-causal observation for the linked task', async () => {
   const { Evidence } = await import('./Evidence');
   const state = {
