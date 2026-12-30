@@ -49,14 +49,19 @@ function scriptName(value: unknown): string | null {
 
 /** The switch of a project folder. Off when its file is not there or cannot be trusted. */
 export function stateOf(folder: string): Release {
+  return readRelease(folder).release;
+}
+
+/** Keep the Standard switch separate from the permission in effect while editing checks. */
+function readRelease(folder: string): { release: Release; savedOn: boolean } {
   let saved: unknown;
   try {
     saved = JSON.parse(fs.readFileSync(fileOf(folder), 'utf8'));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT' && autonomyOf(folder)) saved = OFF;
-    else return OFF;
+    else return { release: OFF, savedOn: false };
   }
-  if (!isRecord(saved)) return OFF;
+  if (!isRecord(saved)) return { release: OFF, savedOn: false };
   // The address is asked for by this Mac, so one from the file is checked like one that was typed.
   const to = target(saved['url']);
   const url = to.kind === 'site' ? to.url : null;
@@ -70,16 +75,18 @@ export function stateOf(folder: string): Release {
             : 'Invalid workflow',
       }
     : {};
+  const savedOn = saved['on'] === true && url !== null;
   const choice = autonomyOf(folder);
   // Only an explicit project choice authorizes a push without a site to monitor.
-  return {
+  const release = {
     on: choice
       ? automatic(choice, 'releases') && (!!url || (saved.url === null && !script))
-      : saved['on'] === true && url !== null,
+      : savedOn,
     url,
     ...workflow,
     ...(script ? { script } : {}),
   };
+  return { release, savedOn };
 }
 
 /**
@@ -307,7 +314,7 @@ export function choose(
   const project = find(name, root);
   if (!project) return { ok: false, why: 'unknown', release: OFF };
   const folder = path.join(root, project.name);
-  const now = stateOf(folder);
+  const { release: now, savedOn } = readRelease(folder);
   if (!project.repo) return { ok: false, why: 'repo', release: now };
   const none = typeof script === 'string' && script.trim() === '';
   const named = scriptName(script);
@@ -321,7 +328,7 @@ export function choose(
     if (workflow.trim()) release.workflow = workflow.trim();
     else delete release.workflow;
   }
-  save(folder, release);
+  save(folder, { ...release, on: savedOn });
   return { ok: true, release };
 }
 
