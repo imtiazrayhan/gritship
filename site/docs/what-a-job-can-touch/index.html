@@ -218,8 +218,34 @@
 
       <h3 id="resources">Approved resources for Forge</h3>
       <p>Forge can ask GritShip for up to three named resources when it edits code or corrects a change. For example, the built-in JetBrains Mono bundle supplies six font files, a local stylesheet and the license so the build can run offline. Outside tasks cannot request resources.</p>
-      <p>You can approve specific images, fonts, JSON data and npm packages in <code>resources.json</code> beside the project’s <code>board.json</code>. See “Approved resources for Forge” in the <a href="https://github.com/imtiazrayhan/gritship">project README</a> for the format. A file in the repository cannot grant approval. Forge gets IDs and filenames and chooses a folder inside its checkout.</p>
-      <p>GritShip downloads assets from exact public HTTPS addresses. It rejects redirects, private network addresses, oversized responses and files or license notices that fail verification. For standalone npm projects with a version 3 lockfile, it checks exact versions, license metadata and integrity in a temporary sandbox with install scripts disabled. New dependencies and binary changes still need your release review.</p>
+      <p>To approve resources for one project, create <code>~/.gritship/projects/&lt;project&gt;/resources.json</code> beside <code>board.json</code>. A file in the repository cannot grant approval. Forge gets IDs and filenames and chooses a folder inside its checkout.</p>
+      <p>Keep only the entries you need. Replace the example URLs and hashes with values from a trusted source. For npm, copy the exact release’s <code>dist.integrity</code> value, including the <code>sha512-</code> prefix.</p>
+      <pre tabindex="0"><code>{
+  "assets": [
+    {
+      "file": "logo.png",
+      "url": "https://cdn.example.com/logo.png",
+      "sha256": "&lt;64 lowercase hex digits&gt;",
+      "license": "MIT",
+      "noticeUrl": "https://cdn.example.com/LICENSE.txt",
+      "noticeSha256": "&lt;64 lowercase hex digits&gt;"
+    }
+  ],
+  "packages": [
+    {
+      "name": "picocolors",
+      "version": "1.1.1",
+      "license": "ISC",
+      "integrity": "&lt;exact dist.integrity value&gt;",
+      "dev": true
+    }
+  ]
+}</code></pre>
+      <ul>
+        <li><strong>Assets.</strong> Use a lowercase filename ending in <code>.woff2</code>, <code>.png</code>, <code>.jpg</code>, <code>.webp</code> or <code>.data.json</code>. Supply direct public HTTPS URLs without credentials, redirects or query strings. GritShip checks the format and SHA-256 of the file (up to 4 MB) and its license notice (up to 128 KB). It recognizes OFL-1.1, MIT, Apache-2.0, CC0-1.0 and CC-BY-4.0 notices.</li>
+        <li><strong>Packages.</strong> Use a standalone npm project with a version 3 <code>package-lock.json</code>. Each new dependency needs its own request and approval. GritShip checks exact versions, license metadata and integrity in a temporary sandbox with install scripts disabled. Supported licenses are MIT, ISC, Apache-2.0, BSD-2-Clause, BSD-3-Clause, OFL-1.1 and 0BSD.</li>
+      </ul>
+      <p>New dependencies and binary changes still need your release review.</p>
 
       <h2 id="guide">The guide of a job</h2>
       <p>GritShip includes ten guides. Helm, Radar, Forge, the second reader, Sentinel and Signal each have one. Beacon has separate guides for reviewing pages, finding topics and writing content. Agents you set up share a guide and follow your assignment. The first reading of a project and chat replies get no guide.</p>
