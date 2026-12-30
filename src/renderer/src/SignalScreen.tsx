@@ -35,7 +35,7 @@ export function SignalScreen({ desk, state, ai }: Screen) {
       sub={
         helm?.autonomy?.sender
           ? scheduled(helm.autonomy.sender.address) + ' Manual runs only draft emails.'
-          : 'Finds potential contacts and drafts outreach emails for review.'
+          : 'Checks audience fit before drafting link requests, contextual swaps, tool listings and partnerships.'
       }
       numbers={signal ? numbers(signal, dayOf(new Date()), now?.scheduledSender) : []}
       below={

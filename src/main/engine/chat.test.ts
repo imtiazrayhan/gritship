@@ -1843,6 +1843,14 @@ describe('what an agent is asked in a chat', () => {
     expect(prompt).not.toContain('<skill');
   });
 
+  it('explains the fit check and manual review of link swaps to Signal in chat', () => {
+    const prompt = brief('signal', project, profile(), [], [you('What would you pitch?')]);
+    expect(prompt).toContain('Before drafting');
+    expect(prompt).toContain('internal pages');
+    expect(prompt).toContain('tool listings');
+    expect(prompt).toContain('Link swaps always wait for owner review');
+  });
+
   it('keeps the words of the owner in a block that they cannot end', () => {
     const asked = brief(
       'radar',

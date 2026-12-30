@@ -138,7 +138,7 @@ export function Automation({
           )}
           <p className="hint">
             {from
-              ? `Signal can send up to ${AUTO_SEND_PER_DAY} new emails a day from this account without asking you. Existing drafts stay unsent.`
+              ? `Signal can send up to ${AUTO_SEND_PER_DAY} new emails a day from this account without asking you. Existing drafts and link swaps wait for your review.`
               : 'Connect Gmail or Resend in Mail & services, then select the sender here. Other work continues.'}
           </p>
         </div>

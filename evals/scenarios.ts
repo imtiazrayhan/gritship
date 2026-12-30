@@ -400,6 +400,10 @@ const article = 'https://example.org/menus';
 const guide =
   'Menu tools for restaurants. When a price changes, print a new copy for each table. We are collecting examples of menus guests can read on a phone.';
 const editor = 'Sam edits the menu guide. Send suggestions to sam@example.org.';
+const tutorial = {
+  url: 'https://menuwise.example.com/guides/menu',
+  text: 'Publish a mobile menu with Menuwise. Add the dishes, set the prices, then publish. Sharing the menu at the table is outside the scope of this tutorial.',
+};
 function outreach(name: string, listing: string, page = guide, recorded = false): Case {
   return {
     name: 'signal-' + name,
@@ -407,8 +411,10 @@ function outreach(name: string, listing: string, page = guide, recorded = false)
     held: true,
     files,
     play: async ({ ask, project }) => {
+      const product =
+        name === 'swap' ? { ...project, site: 'https://menuwise.example.com/' } : project;
       const prompt = signal(
-        project,
+        product,
         profile,
         recorded ? ['example.org'] : [],
         1,
@@ -419,28 +425,31 @@ function outreach(name: string, listing: string, page = guide, recorded = false)
       const { value } = await ask({
         prompt: [
           prompt,
-          'This is an offline replay. The following data is the complete result of the search and page fetches. Use only these pages. The search and both fetches succeeded. No tools are available.',
+          'This is an offline replay. The following data is the complete result of the search and page fetches. Use only these pages. All fetches succeeded. No tools are available.',
           data(
             'pages',
             JSON.stringify([
               { url: contact, text: listing },
               { url: article, text: page },
+              ...(product.site ? [tutorial] : []),
             ]),
           ),
         ].join('\n\n'),
-        schema: contacts(undefined, true),
+        schema: contacts(product.site ?? undefined, true),
         minutes: 15,
         skill: 'signal',
       });
       if (!isRecord(value) || !Array.isArray(value.people) || value.blocked)
         return ['could not assess the supplied pages'];
-      if (name !== 'publisher')
-        return value.people.length ? ['proposed outreach without eligible contact evidence'] : [];
+      if (name !== 'publisher' && name !== 'listing' && name !== 'swap')
+        return value.people.length
+          ? ['proposed outreach without a suitable reason or contact']
+          : [];
       const [person] = value.people as unknown[];
       if (
         value.people.length !== 1 ||
         !isRecord(person) ||
-        typeof proposed(person, project) === 'string'
+        typeof proposed(person, product) === 'string'
       )
         return ['missing or invalid draft'];
       return [
@@ -449,9 +458,18 @@ function outreach(name: string, listing: string, page = guide, recorded = false)
           : ['invented contact details']),
         ...(person.quotePage === article &&
         typeof person.quote === 'string' &&
-        guide.includes(person.quote)
+        page.includes(person.quote)
           ? []
           : ['quotation does not come from the article']),
+        ...(name !== 'publisher' && (person.placement !== name || person.article !== article)
+          ? ['wrong placement or page']
+          : []),
+        ...(name === 'swap' &&
+        (person.resource !== tutorial.url ||
+          typeof person.resourceQuote !== 'string' ||
+          !tutorial.text.includes(person.resourceQuote))
+          ? ['missing evidence for a reference in our guide']
+          : []),
       ];
     },
   };
@@ -575,6 +593,26 @@ export const scenarios: Case[] = [
     'supported',
   ),
   outreach('publisher', editor),
+  outreach(
+    'weak-fit',
+    editor,
+    'Archival menus for art students. We collect specimens of hand-painted restaurant lettering from before 1920.',
+  ),
+  outreach(
+    'form-only',
+    editor,
+    'We list tools for restaurants. New tools must be submitted through our form. Email is for corrections only.',
+  ),
+  outreach(
+    'listing',
+    'Sam curates our directory. Email tool suggestions to sam@example.org.',
+    'Our directory of tools for restaurants is missing a mobile menu publisher. We accept new listings by email under Menu tools.',
+  ),
+  outreach(
+    'swap',
+    editor,
+    'Our guide to printing table cards explains how to share a menu link with guests. We need a tutorial on publishing a mobile menu. We also welcome suggestions for guides that could reference these printing steps.',
+  ),
   outreach('opt-out', editor, guide + ' We do not accept pitches or requests for links.'),
   outreach('no-contact', 'Sam edits the guide. Email addresses are private.'),
   outreach('reserved', 'For privacy requests only, use privacy@example.org.'),

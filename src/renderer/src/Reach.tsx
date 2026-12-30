@@ -11,6 +11,7 @@ import { moment, paragraphs } from './planning';
 import {
   ABOUT,
   ABOUT_CONNECTED,
+  asks,
   CAUTION,
   ending,
   FINAL,
@@ -272,10 +273,21 @@ export function Letter({
           <div>
             <dt>Why this person</dt>
             <dd>
-              <p>{label(draft.kind)}</p>
+              <p>{draft.placement ? asks(draft.kind, draft.placement) : label(draft.kind)}</p>
               {paragraphs(draft.why).map((text, n) => (
                 <p key={n}>{text}</p>
               ))}
+              {draft.placement && (
+                <>
+                  {!draft.backlink && draft.placement.page !== draft.evidence?.source && (
+                    <p>{draft.placement.page}</p>
+                  )}
+                  <p>{draft.placement.context}</p>
+                  {draft.placement.type === 'swap' && !draft.closed && (
+                    <p className="hint">Signal never sends link swaps automatically.</p>
+                  )}
+                </>
+              )}
             </dd>
           </div>
         </dl>

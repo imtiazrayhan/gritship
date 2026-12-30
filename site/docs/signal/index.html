@@ -95,7 +95,7 @@
       <h2 id="run">What a run does</h2>
       <ol class="steps">
         <li><p>Claude Code gets one job with two tools: one searches the web, and one fetches a page. It has no other tool. So the AI opens no file on your Mac and changes none.</p></li>
-        <li><p>The AI tries different searches and writes one draft per suitable contact. A search can return fewer leads than the limit, including none.</p></li>
+        <li><p>Before drafting, the AI checks whether the page serves the right audience, what the suggestion would add and whether email is appropriate. It skips uncertain matches. A search can return no drafts.</p></li>
         <li><p>GritShip checks the answer of the AI and adds the drafts to the list.</p></li>
       </ol>
       <ul>
@@ -109,10 +109,12 @@
       <p>This is one of the two jobs of GritShip that can reach the whole web. The other one is <a href="/docs/tasks#new-pages">the look for new pages</a> in a run of Beacon. The limits of both are on the page <a href="/docs/what-a-job-can-touch#web">What a job can touch</a>.</p>
 
       <h2 id="looks-for">Whom Signal looks for</h2>
-      <p>The AI is told to look for two kinds of people:</p>
+      <p>Signal looks for editors and partners who could use a specific contribution.</p>
       <ul>
-        <li><strong>A person whose site could link to the product.</strong> The site lists, compares or reviews products of this kind, or has a page on a subject that the product adds to.</li>
-        <li><strong>A person whose own product fits together with yours.</strong> People who use one of them would gain when the two work together.</li>
+        <li><strong>A link.</strong> A guide, example, comparison or tool on your site answers a question the editor’s page leaves open. The main product address can still make sense when readers want to evaluate the whole tool.</li>
+        <li><strong>A tool listing.</strong> A curated directory or list accepts suggestions by email and has a category that fits your product. Signal is told to skip existing listings, paid-only placements and sites that require a form.</li>
+        <li><strong>A contextual link swap.</strong> Both pages offer something the other’s readers need. For example, your guide explains how to filter bots and an editor’s tutorial explains how to install the analytics tool. Signal can ask whether each article could reference the other at the relevant step. It makes no commitment and changes neither site. <strong>Swaps always wait for your review.</strong></li>
+        <li><strong>A partner.</strong> The two products work together on a specific task that matters to both audiences.</li>
       </ul>
       <p>Signal looks for nobody as a customer. The AI is told not to look for people who could buy or use the product.</p>
       <p>The AI is also told how to choose:</p>
@@ -127,6 +129,8 @@
       <h2 id="checks">What GritShip checks</h2>
       <p>GritShip checks each person whom the AI names, and the draft for them. It leaves a person out in each of these cases:</p>
       <ul>
+        <li>The AI leaves any fit check unanswered, reports a poor fit or gives no reason to write.</li>
+        <li>A swap or listing lacks a suitable public page on the recipient’s site or an explanation of where the reference would fit.</li>
         <li>The AI gives no email address, or no address of a public web page.</li>
         <li>The address is not at the site of the page that the AI names for it. A page of <code>example.org</code> has to give an address that ends in <code>@example.org</code>. So a private mailbox is left out, also one that a person shows on their own site.</li>
         <li>Nobody reads the address, or it is kept for another matter, such as <code>noreply</code>, <code>abuse</code> or <code>billing</code>.</li>
@@ -140,12 +144,13 @@
         <li>The draft does not quote at least three words in a row of what the AI says that it read on a page of the person. An email that could go to anybody is worth nobody’s time.</li>
       </ul>
 
+      <p>For a new internal page found through search, Signal checks that a short supporting passage appears in the public HTML on your site. It also skips a swap if your page already links to the editor’s article. A redirect, incomplete page or content loaded only by JavaScript can prevent a match. If Signal cannot confirm the supporting passage, it skips the pitch.</p>
       <h3>What GritShip cannot check</h3>
-      <p>Before a scheduled send, GritShip checks the contact address and quoted passage on public pages from the cited site. For resource pitches it also checks that the proposed article lacks the link. If a check fails or is uncertain, the draft waits for review. These checks cannot tell you whether the mailbox receives mail. Check the contact page before sending a draft yourself.</p>
+      <p>The AI judges relevance. Before a scheduled send, GritShip checks the contact address and quoted passage on public pages from the cited site. For internal pages and tool listings it also checks that the proposed page lacks the link. Uncertain publisher evidence leaves the draft for review. These checks cannot tell you whether the mailbox receives mail. Check the contact page before sending a draft yourself.</p>
       <p>Check the facts in the message yourself. Editing a draft clears any earlier verification. Signal recognizes links that start with a scheme such as <code>https://</code>, with <code>www.</code> or with <code>github.com/</code>. Some mail programs also make a link of a bare name, such as <code>example.org</code>. Read the whole draft before you send it.</p>
 
       <h2 id="draft">What a draft holds</h2>
-      <p>A draft is a row with the name of the person, or with the name of the site when the page gave no name. It also says what the email asks for: “A link” or “A partner”. A draft that the last run added has the label “New”. Press the row, and the draft opens with these parts:</p>
+      <p>Each draft shows a person or site and what the email asks for. The labels are “A link”, “Tool listing”, “Link swap” and “A partner”. A draft from the last run also has the label “New”. Select a row to read the draft.</p>
       <dl class="says">
         <div>
           <dt>To</dt>
@@ -157,7 +162,7 @@
         </div>
         <div>
           <dt>Why this person</dt>
-          <dd>“Could link to the product” or “Fits together with the product”. Below that, one or two sentences of the AI: why this person, and what it read of theirs. A line “Words that the email quotes:” follows, so that you can look for them on the page. A draft of an older version of GritShip has no such line.</dd>
+          <dd>The reason to contact this person, the benefit to readers and the words the email quotes. For a listing, check the category and how the editor accepts suggestions. For a swap, check where the other page would fit on your site.</dd>
         </div>
         <div>
           <dt>Subject</dt>
@@ -169,14 +174,13 @@
         </div>
       </dl>
       <p>With “Find opportunities for Beacon” on, <a href="/docs/services#pulse">Pulse</a> can give Signal one public HTTPS page from the matching live hostname. Both the page and one search term must have gained at least three clicks and 20% each, with at least 100 impressions for the term in each week. Signal considers the current opportunity and comparisons ending within 14 days of the latest search data. It receives only the URL. The search term, totals and Google key stay out of the request.</p>
-      <p>Signal asks the AI to read the resource and suggest it only where it fills a gap in a publisher’s article. Check the page and the proposed fit before sending. At most one draft per run can use that resource. A pending draft blocks another for that URL, and a sent or dismissed draft blocks it for 28 days from creation. Signal counts these drafts by their original purpose even if you edit the message. Sent counts reflect mail sent or marked sent. They cannot tell you whether a publisher added the link.</p>
+      <p>Signal can also find internal pages without Pulse. Each draft uses one selected URL. A run can suggest several different pages, at most once per resource. A pending draft blocks another for that URL, and a sent or dismissed draft blocks it for 28 days from creation. Signal counts these drafts by their original purpose even if you edit the message. Sent counts reflect mail sent or marked sent. They cannot tell you whether a publisher added the link.</p>
       <h3 id="backlinks">Did the article link back?</h3>
-      <p>For a resource pitch with a valid article URL, Signal reads that public HTTPS page on the contact’s site from your Mac before saving the draft. If it finds the resource link already there, it skips the pitch. The contact page can be different from the article. Older drafts without an article have no checks.</p>
+      <p>For an internal page or tool listing, Signal reads the proposed article or collection on the contact’s site from your Mac before saving the draft. If it finds the link already there, it skips the pitch. The contact page can be different from the article. Only drafts with an internal resource and a tracked article get later checks.</p>
       <p>On Signal runs at least 7 and 28 days after you send or mark the draft sent, Signal revisits up to three due articles. If both checks are overdue, it records only the later one. The draft shows the actual dates. Dismissing a draft or removing the resource line before sending stops follow-up. Edits made outside GritShip are invisible to it. Turning off scheduled Signal runs leaves manual runs available.</p>
       <p>Signal looks for a direct link to the exact resource URL, ignoring fragments. It reads up to 2 MiB of static HTML without following redirects or running scripts. A blocked request, redirect, incomplete response or unreadable page is inconclusive. A link inserted by JavaScript may be missed. A new link means it was absent at drafting and present at the latest check. That does not establish what caused it or whether it brought visitors.</p>
       <p>Signal gives other resources priority when two sent pitches for the same URL in the past 90 days had no link at drafting or at the 28-day check, and no follow-up in that group found a link. A missing baseline or an inconclusive final check does not count against the resource.</p>
-      <p>For a repo, set “Live website URL” in Settings → Project to the public page you want people to visit. Signal uses that URL in new drafts even when auto-deploy is off. Without a usable public URL, Signal falls back to the GitHub repo. If the repo is private, recipients may be unable to open it. Use “Edit” to change a link in a waiting draft.</p>
-      <p>Website-only projects can link to any page on their site. For either kind of project, a resource pitch uses the exact public link from Pulse.</p>
+      <p>For a repo, set “Live website URL” in Settings → Project. Signal can use that address or a more relevant public HTTPS page on the same site, even when auto-deploy is off. Website projects use the same selection process. Without a usable live site, Signal falls back to the GitHub repo and skips link swaps. If the repo is private, recipients may be unable to open it. Use “Edit” to change a link in a waiting draft.</p>
 
       <h2 id="act">What you can do with a draft</h2>
       <p>All of this works while Signal runs, and a run keeps what you did meanwhile.</p>
@@ -215,7 +219,7 @@
         <li><strong>Room for review.</strong> Without an automatic sender, Helm pauses scheduled searches when 20 drafts are waiting. Manual searches stop at 40 waiting drafts. Send or dismiss some to make room. Scheduled searches with an authorized sender can continue past both thresholds.</li>
         <li><strong>Nobody twice.</strong> Signal proposes nobody who is on the record, and nobody else of the same site. That holds for drafts that wait, and for drafts that you sent or dismissed.</li>
       </ul>
-      <p>With a sender you authorize, only the first five verified pitches from scheduled searches each day qualify for automatic sending. This limit applies across runs for the whole project. An uncertain delivery still counts. Additional leads, older drafts and drafts from manual searches wait for your review.</p>
+      <p>With a sender you authorize, only the first five eligible verified pitches from scheduled searches each day qualify for automatic sending. This limit applies across runs for the whole project. An uncertain delivery still counts. Link swaps wait for review and use none of those five sends. Additional leads, older drafts and drafts from manual searches also wait for your review.</p>
       <p>The record is <code>signal.json</code> in <a href="/docs/files-on-your-mac#signal">the folder of the project</a>. Do not delete this file to start again. Without it, Signal forgets whom it proposed, and could propose the same people again.</p>
 
       <h2 id="replies">Replies and follow-ups</h2>

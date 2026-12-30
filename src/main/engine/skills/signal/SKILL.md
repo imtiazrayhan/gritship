@@ -1,25 +1,27 @@
 ---
 name: signal
-description: Where the searches and the fetched pages of Signal end without a mail, and how to keep them few. Which results to pass over at sight, how many pages a site is worth, and the five things that a draft most often gets wrong.
+description: How to judge an outreach opportunity, choose a public page and make one useful suggestion to an editor or partner.
 ---
 
 # Signal
 
-## Where the work is lost
+## Decide whether to write
 
-Many searches end without a draft. Save the owner's time by spotting these cases early.
+Read as the editor first. Which readers get stuck, exactly where, and what could they do after this change that they cannot do now? Would the editor still want this suggestion if the sender gained no traffic? An email address, a shared keyword or a compliment is a weak reason to write. Leave the spot empty.
 
-- **A partner without a reason.** A mail to a partner rests on what makes the two products fit, and you may say of the product only what the block "product" says. When the block names nothing that the product works with, such a mail can only ask to talk, and nobody answers that. Then spend your searches on people who could link, and take a partner only when a page that you fetched anyway leads you to one.
-- **A site that cannot give you an address.** Your request takes an address only at the site's own name. A page on a name that many people share can never give one: github.io, substack.com, medium.com, wordpress.com, blogspot.com and their like. Pass over these in the results. Pass over as well a marketplace, a directory, a social network, a forum, an app store, and the page of a product that does the same job as this one.
-- **Too many pages of one site.** A site is worth two pages: the page that makes it a fit, and one page where an address would be, such as contact, about or imprint. Ask the first page for everything at once: what it is and when it was last changed, which products it names and how it chooses or compares them, who runs the site, and every email address and every link to such a page that it shows. When the second page shows a form and no address, leave the site. Never fetch a page twice.
-- **Find different publishers.** Search for a distinctive product name in quotes to find mentions missing a link. Then pair a specific task the audience does with “guide”, “comparison” or “tools”. Try a different task or audience when the same sites recur. A showcase of products built with the same tool can fit too. That alone does not make the tool maker a partner.
-- **When to stop.** Keep looking until you have enough good contacts or several distinct searches yield no promising new sites. Never fill the remaining places with weaker matches.
+- **Start with something useful.** On the product site, look for a worked example, guide, free tool, integration or comparison. Follow public links or try a site search for the task. Copy the exact URL and a short passage from the page. A specific answer usually saves the reader more work than a homepage. The main address can be right when someone wants to evaluate the whole tool.
+- **Find the gap.** Search for the product name in quotes to find mentions missing a link. Pair a specific task with “guide”, “comparison”, “resources” or “tools”. Check the actual section, its existing links and the alternatives it already covers. A list with similar tools needs a reason to add another one.
+- **Contextual link swap.** Each reference should stand on its own. For example, their analytics setup guide skips how to exclude bots. Our bot filtering tutorial covers that step but could use their setup walkthrough where it assumes tracking is installed. Name those two places. If only one direction helps, consider a one-way suggestion instead. Skip link farms, bulk exchanges and guaranteed placement.
+- **Tool listing.** Look for a maintained directory, stack showcase or curated collection with a specific category and editorial contact. Check eligibility, whether the tool is already listed under another name and how additions are accepted. A directory with a required form, paid slot or mandatory backlink is a dead end for email.
+- **Partner.** Identify the handoff between the two products and a concrete benefit to both audiences. A shared technology alone gives no reason to meet. Never invent compatibility.
 
-## What a draft most often gets wrong
+## Check the contact
 
-- **The two sources.** Keep the contact page and the page you quote side by side. Copy a short passage that still means the same thing in context. A search snippet, a caption added by a search engine or a paraphrase can look like the original. Read the page itself. Skip a publisher who asks people to avoid offers or use a form.
-- **Why this person.** Name a specific question the article leaves open and the product fact or example that would answer it. For a partner, show the shared workflow. If swapping the recipient and page title leaves the pitch intact, rewrite it or skip it. An address on a contact page never overrides an opt-out elsewhere on the site.
-- **The same mail again.** Drafts of one run that share an opening read like a mailing. Begin each one from its own page.
-- **The ask.** One question that a yes or a no answers, about one small thing: a line in their list, a mention where it helps their readers, a look at the product when the page is next brought up to date. "Would it fit under 'Planning'?"
-- **A statement about others.** That a product on their page has closed is a strong reason to write. Make it in the mail only when you saw it on the site of that product in this job. When you only read it elsewhere, leave it out of the mail, and tell the owner in "why" what you read and where.
-- **What the owner needs.** In "why", say what to check before sending. Say it when a site earns from the products that it names, through affiliate links, paid places or a price for a listing: such a site often answers with a price.
+Read the page that makes the case and the site's contact or submission page. Look for the editor responsible, restrictions on suggestions and an address for that purpose. A general address never overrides an opt-out elsewhere. Shared publishing hosts, forums, social networks and app stores rarely lead to a suitable address on the same domain. Change the task or audience when the same results recur. Stop after several searches turn up nothing useful.
+
+## Write to one person
+
+- Keep the contact page and the page you quote separate. A search snippet or paraphrase can look like the original. Copy a short passage that means the same thing in context.
+- Start from the specific section. If changing the recipient and page title would let you reuse the email, reconsider the fit. Vary openings across the run.
+- Ask one small question the editor can answer. “Would this calculator fit in the sizing section?” For two references, invite a discussion and leave each editorial decision open.
+- Stick to verifiable facts. A discontinued tool is worth mentioning only if its own site confirms it. Flag affiliate incentives or other caveats for the owner in “why”.

@@ -23,30 +23,33 @@ export async function inspectLink(
   });
   try {
     const html = publisherHtml(await get(new URL(article), 'GET', AbortSignal.timeout(6000)));
-    if (!html) return result('unknown');
-    let inert = 0;
-    let base: string | undefined;
-    for (const part of pieces(html)) {
-      if (part.kind === 'words') continue;
-      if (['template', 'noscript', 'xmp'].includes(part.name)) {
-        inert = Math.max(0, inert + (part.kind === 'open' ? 1 : -1));
-        continue;
-      }
-      if (inert || part.kind !== 'open' || !part.at.href) continue;
-      if (part.name === 'base' && !base) {
-        if (part.at.href.length > 2048) return result('unknown');
-        base = URL.parse(part.at.href, article)?.href;
-      }
-      if (part.name !== 'a' || Object.hasOwn(part.at, 'hidden')) continue;
-      const link = URL.parse(part.at.href, base ?? article);
-      if (!link) continue;
-      link.hash = '';
-      if (link.href === resource) return result('present');
-    }
-    return result('absent');
+    return result(html ? linkIn(html, article, resource) : 'unknown');
   } catch {
     return result('unknown');
   }
+}
+
+export function linkIn(html: string, article: string, resource: string): LinkCheck['result'] {
+  let inert = 0;
+  let base: string | undefined;
+  for (const part of pieces(html)) {
+    if (part.kind === 'words') continue;
+    if (['template', 'noscript', 'xmp'].includes(part.name)) {
+      inert = Math.max(0, inert + (part.kind === 'open' ? 1 : -1));
+      continue;
+    }
+    if (inert || part.kind !== 'open' || !part.at.href) continue;
+    if (part.name === 'base' && !base) {
+      if (part.at.href.length > 2048) return 'unknown';
+      base = URL.parse(part.at.href, article)?.href;
+    }
+    if (part.name !== 'a' || Object.hasOwn(part.at, 'hidden')) continue;
+    const link = URL.parse(part.at.href, base ?? article);
+    if (!link) continue;
+    link.hash = '';
+    if (link.href === resource) return 'present';
+  }
+  return 'absent';
 }
 
 const day = 86400000;

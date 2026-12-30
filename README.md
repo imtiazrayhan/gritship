@@ -116,9 +116,9 @@ Choose a mode in **Add a project**. You can change it later in **Settings → Pr
 
 **Releases.** Explicit release permission lets eligible changes go to the default branch even without a live URL. In that case there is no live check or rollback. A successful push records a merge, without claiming a deployment. If the branch requires a PR, GritShip can route the tested commit through Sentinel. GitHub permissions, branch rules, checks, secret detection and owner holds still apply. Other work continues while one task waits.
 
-**Outreach.** Select a connected Gmail or Resend account to authorize up to five new emails per project per day. Selecting Resend during setup gives this project its own encrypted copy. Disconnect it in the project’s **Mail & services**. With no sender, Signal saves drafts. Only new drafts from scheduled runs, including the first round, qualify for sending. Existing drafts, manual runs and uncertain deliveries stay for review. Replacing a connection requires selecting it again.
+**Outreach.** Select a connected Gmail or Resend account to authorize up to five new emails per project per day. Selecting Resend during setup gives this project its own encrypted copy. Disconnect it in the project’s **Mail & services**. With no sender, Signal saves drafts. Only new drafts from scheduled runs, including the first round, qualify for sending. Link swaps, existing drafts, manual runs and uncertain deliveries stay for review. Replacing a connection requires selecting it again.
 
-Before a scheduled send, GritShip checks the address on the cited publisher page and the quoted passage on that page or a second page from the same site. A resource pitch also needs a confirmed absence of the link on the cited article. These public HTTPS checks use static HTML and cannot confirm that a mailbox receives mail. Missing or uncertain evidence leaves the draft for review. Editing clears the evidence. Signal uses recent dismissals and later link checks to guide the next search.
+Before a scheduled send, GritShip checks the address on the cited publisher page and the quoted passage on that page or a second page from the same site. A resource pitch or listing also needs a check showing the link is absent on the proposed page. These public HTTPS checks use static HTML and cannot confirm that a mailbox receives mail. Missing or uncertain publisher evidence leaves the draft for review. Editing clears the evidence. Signal uses recent dismissals and later link checks to guide the next search.
 
 **Social media.** Helm writes one short post a day from the product description and audience. **Drafts** keeps the last 30 posts. Use **Write a post** for a manual draft or **Copy post** to publish it yourself.
 
@@ -154,11 +154,13 @@ Choose **Create task** to review and edit a report before adding it to the board
 
 ## Follow outreach in Signal
 
-Signal can find up to **20 new leads per project per day**. Each lead gets one draft. Manual and scheduled searches share the limit, which resets at midnight on your Mac. Signal may find fewer leads when it can’t confirm a relevant contact.
+Before drafting, Signal checks who reads the page, what a contribution would add and whether email is an appropriate way to reach the editor or partner. It can return no drafts. **Why this person** explains the gap and who benefits. Manual and scheduled searches share a limit of **20 new drafts per project per day**, reset at midnight on your Mac.
+
+Signal can suggest a relevant internal guide, example or tool even without Pulse. It also looks for **tool listings** in curated collections that accept suggestions by email. For a **contextual link swap**, the draft shows where each page could help the other’s readers. You decide whether to send it, even with automatic sending on. Signal never adds a link to your site.
 
 With **Run every 6 hours** on, Helm schedules another search six hours after the last run if there’s room. Without an automatic sender, scheduled searches pause at 20 waiting drafts. **Run Signal now** lets you search manually until 40 drafts are waiting. Send or dismiss drafts to make room. With a sender, scheduled searches can continue past those queue limits, but [automatic outreach](#project-automation) stays capped at five new emails per project per day.
 
-For a repository, set **Settings → Project → Live website URL** to the public page you want people to visit. Signal uses it in new drafts even when auto-deploy is off. Without a usable public URL, Signal falls back to the GitHub repo. Existing drafts keep their original links.
+For a repository, set **Settings → Project → Live website URL** to let Signal find pages on that site even when auto-deploy is off. Without a usable public URL, Signal falls back to the GitHub repo. Existing drafts keep their original links. [How Signal checks proposed pages](site/docs/signal/index.html#checks)
 
 In **Signal → Outreach results**, check for replies and review sent pitches, replies, reply rate, positive replies, backlinks, partnerships and bounces. Mailbox can match even a short reply when the service shows the original sent pitch. Open the conversation from **Drafts → Sent** or link a missed reply in Mailbox. Mark interest, a decline or a successful outcome. Signal uses aggregate results when looking for future opportunities. It tracks no opens or clicks.
 
@@ -193,7 +195,7 @@ Helm leads the team. Projects with a GitHub repository can also turn on Sentinel
 | Forge | Edits code and tests for a task. GritShip runs the configured checks and follows the project’s review and release settings. |
 | Beacon | Finds search improvements for pages that already exist, proposes pages that the product lacks, and writes or edits content for content tasks |
 | Sentinel | Reviews open GitHub pull requests, sends findings back to Forge or Beacon and merges eligible changes under the project’s rules |
-| Signal | Finds up to 20 relevant publishers and partners per project each day and drafts an email for each. With Pulse, it can suggest a growing page to an editor. You can select a sender for automatic outreach. Signal checks the proposed article for backlinks at draft time and on runs 7 and 28 days after sending |
+| Signal | Evaluates publishers, directories and partners before drafting. It can suggest a specific page or a contextual link swap. For internal pages, Signal checks for backlinks at draft time and on runs 7 and 28 days after sending |
 
 For manual outreach in **Drafts**, choose **Send with Gmail** or **Send with Resend** to review the sender, recipient and subject in a dialog. Only **Send now** sends the email. Press **Do not send** or Escape to return to the draft.
 
@@ -456,7 +458,7 @@ node test/plant.mts faults.mjs  # breaks lines of the code, each in a copy, and 
 Two things are run by hand, and one folder is kept as it is:
 
 - `node test/smoke.mts dist/mac-arm64/GritShip.app` starts the app that `npm run dist` made, and looks whether it draws its window. The app gets a home folder of its own, so it finds no project and no AI tool, and starts no work.
-- `node evals/run.mjs` previews five default cases. Add `--held` to preview [all 46 cases across ten job guides](evals/README.md) and `--json` for a comparison report without prompts or replies with outcomes, actions, retries, timing and token counts. With `--start` it plays them on your own AI plan and reports each case’s grade, elapsed time and tokens. To compare routing with the account default, repeat the same cases with `--tool codex` and then `--tool codex --codex-default`. Both runs use your plan when you add `--start`.
+- `node evals/run.mjs` previews five default cases. Add `--held` to preview [all 50 cases across ten job guides](evals/README.md) and `--json` for a comparison report without prompts or replies with outcomes, actions, retries, timing and token counts. With `--start` it plays them on your own AI plan and reports each case’s grade, elapsed time and tokens. To compare routing with the account default, repeat the same cases with `--tool codex` and then `--tool codex --codex-default`. Both runs use your plan when you add `--start`.
 - `test/saved` holds the files of a project as version 0.2.0 kept them, and `test/saved.test.ts` reads them with the code of today. Do not change these files. When the form of a file changes, the new version gets a folder of its own beside them.
 
 The app’s code is in `src/`. The website in `site/` shares the Harbor palette across the landing page, docs and download form. Serve `site/` as the web root to preview it locally. The pages need no build step. The homepage map links to each teammate’s guide, and the interactive Studio example uses sample data without running agents or sending mail. `test/site.test.ts` checks the links, map, controls and shared colors.

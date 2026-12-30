@@ -44,14 +44,14 @@ export interface Now {
 
 /** What Signal is, said under its name. */
 export const ABOUT =
-  'Signal finds people who are worth one email about the product, and writes a draft for each. GritShip sends no email. You send a draft from your own mail program, and then you say so here.';
+  'Signal checks who would benefit and why before drafting. Review the suggestion, send it from your mail program and mark it sent here.';
 
 /** The same, for a user who connected Gmail or Resend. */
 export const ABOUT_CONNECTED =
-  'Signal finds people who are worth one email about the product and writes a draft for each. Send a draft through your connection or use your mail program and mark it sent here. If you enable scheduled sending, Signal checks the address and quotation before the app sends a new draft.';
+  'Signal checks who would benefit and why before drafting. Send a draft through your connection or use your mail program and mark it sent here. Scheduled sending requires an address and quotation check. You decide whether to send link swaps.';
 
 export const scheduled = (address: string) =>
-  `Scheduled runs can send up to ${AUTO_SEND_PER_DAY} new emails a day from ${address} after checking the address and quotation.`;
+  `Scheduled runs can send up to ${AUTO_SEND_PER_DAY} new emails a day from ${address} after checking the address and quotation. Link swaps wait for review.`;
 
 /** For drafts without a current source check. */
 export const CAUTION =
@@ -308,7 +308,8 @@ export function label(kind: Kind): string {
 }
 
 /** The same in a column of the list. */
-export function asks(kind: Kind): string {
+export function asks(kind: Kind, placement?: Draft['placement']): string {
+  if (placement) return placement.type === 'swap' ? 'Link swap' : 'Tool listing';
   return { link: 'A link', partner: 'A partner' }[kind];
 }
 

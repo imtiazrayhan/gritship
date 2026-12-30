@@ -66,6 +66,8 @@ export interface Evidence {
 export interface Draft {
   /** The public resource selected for the original outreach draft, before owner edits. */
   resource?: string;
+  /** A specific opportunity on the recipient's site, distinct from the contact page. */
+  placement?: { type: 'swap' | 'listing'; page: string; context: string };
   backlink?: Backlink;
   /** Counted up within the project, from 1. */
   id: number;

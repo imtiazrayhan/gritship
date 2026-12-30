@@ -39,7 +39,7 @@ import type { AgentId, Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { compose, dueSocial, postsOf } from './social';
 import { AUTO_SEND_PER_DAY, automatic, workAreas, type Sender } from '../../shared/autonomy';
-import type { Signal, Sought } from '../../shared/signal';
+import type { Draft, Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
 import { startedIn } from './agy';
 import {
@@ -1874,16 +1874,15 @@ async function outreach(
   // Only the day's first verified pitches qualify, even across restarts or uncertain
   // deliveries. Manual searches never attach verification.
   const day = dayOf(new Date(last.at));
-  const earlier = before.drafts.filter(
-    (d) => Date.parse(d.added) >= day && d.evidence?.status === 'verified',
-  ).length;
+  const eligible = (d: Draft) => d.placement?.type !== 'swap' && d.evidence?.status === 'verified';
+  const earlier = before.drafts.filter((d) => Date.parse(d.added) >= day && eligible(d)).length;
   const left = Math.max(0, AUTO_SEND_PER_DAY - earlier);
   // Never drain the waiting list. Even an edit between two deliveries
   // leaves that draft for its author to send.
   const fresh = drafts.filter(
     (d) => d.added === last.at && !before.drafts.some((old) => old.id === d.id),
   );
-  const verified = fresh.slice(0, last.added).filter((d) => d.evidence?.status === 'verified');
+  const verified = fresh.slice(0, last.added).filter(eligible);
   for (const draft of verified.slice(0, left)) {
     const saved = load(folder);
     const now = io.now();
@@ -1901,8 +1900,8 @@ async function outreach(
       !current ||
       current.closed ||
       current.tried ||
-      current.evidence?.status !== 'verified' ||
-      current.evidence.source !== draft.evidence?.source ||
+      !eligible(current) ||
+      current.evidence?.source !== draft.evidence?.source ||
       current.page !== draft.page ||
       current.added !== draft.added ||
       current.email !== draft.email ||

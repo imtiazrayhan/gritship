@@ -29,6 +29,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 ### Changed
 
 - With **All verified GritShip repairs**, Sentinel can resolve incomplete local reviews and verify narrowly scoped Vitest worker limits or added Turbo build prerequisites. Fresh checks and independent review must confirm the repair preserves coverage. The PR queue shows when verification is pending.
+- Signal checks the audience, the gap a pitch would fill and whether email is appropriate before drafting. It can suggest internal pages without Pulse, ask for a curated tool listing or propose a contextual link swap. Swaps always wait for your review.
 - Forge and Beacon get one more pass on unfinished review findings in the same draft. They record any findings still open on the task. Offline checks set `GRITSHIP_ISOLATED_CHECK=1` to distinguish them from ordinary CI.
 - Sentinel distinguishes ordinary reads such as `process.env.FORCE_COLOR` from changes to `.env` files and flags sensitive variable names for review.
 - Autonomous Sentinel prioritizes shared repairs even when they have conflicts or still fail their assigned check. Helm counts failures found during merge previews and sends eligible PRs back for individual checks when the default branch recovers.

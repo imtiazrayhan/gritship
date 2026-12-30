@@ -82,7 +82,7 @@ export function DraftsScreen({
                   }
                   sub={draft.name && draft.site}
                 />,
-                tab === 'sent' && signal ? phase(signal, draft) : asks(draft.kind),
+                tab === 'sent' && signal ? phase(signal, draft) : asks(draft.kind, draft.placement),
               ],
             }))}
           />

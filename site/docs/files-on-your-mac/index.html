@@ -365,7 +365,7 @@
       <p>These files do not keep copies of incoming messages. If you <a href="/docs/mail#tasks">create a task</a>, the board keeps the title and report you approve. Agents can read those words.</p>
 
       <h3 id="signal">signal.json</h3>
-      <p>For a draft about a growing page, <code>resource</code> holds its public URL, even if you later edit the draft. This keeps Signal from pitching that page again too soon. When available, <code>backlink</code> stores the publisher article URL, dates and results of the link checks. The article text is discarded.</p>
+      <p>For an internal page, <code>resource</code> holds its public URL, even if you later edit the draft. This keeps Signal from pitching that page again too soon. When available, <code>backlink</code> stores the publisher article URL, dates and results of the link checks. For a tool listing or contextual link swap, <code>placement</code> records the type, the editor’s page and the proposed fit. Signal discards the fetched HTML.</p>
 <pre tabindex="0"><code>{
   "drafts": [
     {

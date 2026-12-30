@@ -101,9 +101,16 @@ const put = (root: string, record: unknown, name = 'thing') =>
 const limits = { day: PER_DAY, waiting: WAITING };
 const never: Sought | null = null;
 
+const fit = { audience: true, addsValue: true, emailAppropriate: true };
 /** What the AI of Signal says of one person. Each number is another site. */
 const person = (n = 1, more: object = {}) => ({
   kind: 'link',
+  fit,
+  placement: '',
+  context: '',
+  resource: '',
+  resourceQuote: '',
+  article: '',
   name: 'Sam Example',
   email: `someone@site${n}.example.org`,
   page: `https://site${n}.example.org/contact`,
@@ -119,17 +126,23 @@ const found = (people: unknown[] = [person(1), person(2)]) => ({
   blocked: '',
 });
 /** The draft that Signal keeps of such a person. */
-const kept = (n: number, id: number, more: Partial<Draft> = {}): Draft => ({
-  id,
-  ...(({ quote, ...rest }) => ({
-    ...(rest as Omit<Draft, 'id' | 'site' | 'added' | 'by'>),
-    why: `${rest.why}\n\nWords that the email quotes: \u201c${quote}\u201d`,
-  }))(person(n)),
-  site: `site${n}.example.org`,
-  added: noon.toISOString(),
-  by: 'claude',
-  ...more,
-});
+const kept = (n: number, id: number, more: Partial<Draft> = {}): Draft => {
+  const { name, email, page, why, quote, subject, body } = person(n);
+  return {
+    id,
+    kind: 'link',
+    site: `site${n}.example.org`,
+    name,
+    email,
+    page,
+    why: `${why}\n\nWords that the email quotes: \u201c${quote}\u201d`,
+    subject,
+    body,
+    added: noon.toISOString(),
+    by: 'claude',
+    ...more,
+  };
+};
 
 /** Stands in for the AI tools. It keeps the jobs that it got and gives the answer of the test. */
 function tools(value: unknown = found(), by: 'agy' | 'claude' = 'claude') {
@@ -452,6 +465,246 @@ describe('known', () => {
 });
 
 describe('run', () => {
+  it('rejects weak, uncertain and unexplained pitches before checking or saving a draft', async () => {
+    const root = projects();
+    const rejected = [
+      { fit: undefined },
+      { fit: { ...fit, audience: false } },
+      { fit: { ...fit, addsValue: false } },
+      { fit: { ...fit, emailAppropriate: false }, kind: 'partner' },
+      { fit: { ...fit, audience: 'maybe' } },
+      { why: '   ' },
+    ];
+    const ai = tools(
+      found(rejected.map((value, i) => person(i, { ...value, quotePage: person(i).page }))),
+    );
+    const called: string[] = [];
+    const signal = await run('thing', {
+      root,
+      models: both,
+      ask: ai.ask,
+      now,
+      log: quiet,
+      sending: true,
+      publisher: async (url) => {
+        called.push(url.href);
+        return published(person().quote);
+      },
+    });
+    expect(signal.last).toMatchObject({ ok: true, added: 0, left: rejected.length });
+    expect(called).toEqual([]);
+    expect(signal.room).toBe(PER_DAY);
+    const job = ai.jobs[0]!;
+    expect(
+      fits(job.schema, found([person(1, { quotePage: person().page, fit: undefined })])),
+    ).toMatch(/fit/);
+    expect(job.prompt).toContain('Before drafting');
+    expect(job.prompt).toContain('emailAppropriate');
+    expect(job.prompt).toContain('Skip');
+  });
+
+  it.each(['thing', 'example.com'])(
+    'finds and checks multiple internal pages without Pulse for %s',
+    async (name) => {
+      const root = projects();
+      if (name === 'thing') await setUrl(name, 'https://www.example.com/shop', { root });
+      const resourceQuote = 'Count visits to a single page';
+      const pitch = (n: number, path: string) => {
+        const resource = 'https://www.example.com/' + path;
+        const article = 'https://site' + n + '.example.org/guide';
+        return person(n, {
+          resource,
+          resourceQuote,
+          article,
+          quotePage: article,
+          body: person(n).body + '\n' + resource,
+        });
+      };
+      const ai = tools(
+        found([
+          pitch(1, 'guides/counters'),
+          pitch(2, 'tools/visits'),
+          pitch(3, 'guides/counters'),
+          pitch(4, 'missing'),
+          pitch(5, 'other'),
+          pitch(6, 'linked'),
+          pitch(7, 'redirect'),
+        ]),
+      );
+      const pages: string[] = [];
+      const options = {
+        root,
+        models: both,
+        ask: ai.ask,
+        now,
+        log: quiet,
+        sending: true,
+        publisher: async (url: URL) => {
+          pages.push(url.href);
+          if (url.hostname === 'www.example.com') {
+            if (url.pathname === '/missing') throw new Error('Offline');
+            if (url.pathname === '/redirect') return { ...published(resourceQuote), status: 302 };
+            return published(
+              url.pathname === '/other' ? '<p>Unrelated</p>' : '<p>' + resourceQuote + '</p>',
+            );
+          }
+          if (url.hostname === 'site6.example.org')
+            return published('<a href="https://www.example.com/linked">Already covered</a>');
+          return published('someone@' + url.hostname + ' ' + person().quote);
+        },
+      };
+      const signal = await run(name, options);
+      expect(signal.last).toMatchObject({ ok: true, added: 2, left: 5 });
+      expect(signal.drafts.map((d) => d.resource)).toEqual([
+        'https://www.example.com/guides/counters',
+        'https://www.example.com/tools/visits',
+      ]);
+      for (const [i, d] of signal.drafts.entries()) {
+        const article = 'https://site' + (i + 1) + '.example.org/guide';
+        expect(d.backlink).toMatchObject({ article, before: { result: 'absent' } });
+        expect(d.evidence).toEqual({ status: 'verified', source: article });
+        expect(pages.filter((p) => p === article)).toHaveLength(1);
+      }
+      expect(pages.join(' ')).not.toContain('site3');
+      expect(known(name, root, noon).drafts).toEqual(signal.drafts);
+      expect(fs.readFileSync(file(root, name), 'utf8')).not.toContain(resourceQuote);
+      const repeat = tools(found([pitch(9, 'guides/counters')]));
+      pages.length = 0;
+      expect((await run(name, { ...options, ask: repeat.ask })).last).toMatchObject({ added: 0 });
+      expect(pages).toEqual([]);
+    },
+  );
+
+  it('requires the right public pages and concrete context for a swap or tool listing', async () => {
+    const root = projects();
+    const site = 'https://www.example.com/shop';
+    const resource = 'https://www.example.com/guides/counting';
+    const listing = 'https://site1.example.org/tools';
+    const guide = 'https://site2.example.org/comparison';
+    const resourceQuote = 'Decide which traffic to count';
+    const category = 'The editor invites suggestions in the visitor analytics category.';
+    const reciprocal = 'Our traffic section could use their comparison of bot filters.';
+    const ai = tools(
+      found([
+        person(1, {
+          placement: 'listing',
+          context: category,
+          article: listing,
+          body: person().body + '\n' + site,
+        }),
+        person(2, {
+          placement: 'swap',
+          context: reciprocal,
+          article: guide,
+          resource,
+          resourceQuote,
+          body:
+            'Your guide mentions "small counters that respect visitors". Would you be open to comparing notes on our guides and considering a reference in each?\n' +
+            resource,
+        }),
+      ]),
+    );
+    const signal = await run('example.com', {
+      root,
+      models: both,
+      ask: ai.ask,
+      now,
+      log: quiet,
+      publisher: async (url) => published(url.href === resource ? resourceQuote : person().quote),
+    });
+    expect(signal.drafts).toMatchObject([
+      { kind: 'link', placement: { type: 'listing', page: listing, context: category } },
+      {
+        kind: 'link',
+        placement: { type: 'swap', page: guide, context: reciprocal },
+        resource,
+        backlink: { article: guide, before: { result: 'absent' } },
+      },
+    ]);
+    expect(known('example.com', root, noon).drafts).toEqual(signal.drafts);
+    expect(ai.jobs[0]?.prompt).toContain('contextual link swap');
+    expect(ai.jobs[0]?.prompt).toContain('tool listing');
+    expect(ai.jobs[0]?.prompt).toContain('internal page');
+    expect(fits(ai.jobs[0]!.schema, found([person(1, { placement: 'paid' })]))).toMatch(
+      /placement/,
+    );
+    put(
+      root,
+      {
+        drafts: [
+          { ...signal.drafts[1], placement: { type: 'swap', page: listing, context: reciprocal } },
+        ],
+      },
+      'example.com',
+    );
+    expect(known('example.com', root, noon).readable).toBe(false);
+  });
+
+  it('skips a swap if our guide already links to theirs', async () => {
+    const root = projects();
+    const resource = 'https://www.example.com/guides/counting';
+    const article = 'https://site1.example.org/bots';
+    const resourceQuote = 'How to filter traffic';
+    const swap = person(1, {
+      article,
+      resource,
+      resourceQuote,
+      placement: 'swap',
+      context: 'Their bot list would help readers configure our traffic filter.',
+      body: person().body + '\n' + resource,
+    });
+    const calls: string[] = [];
+    const signal = await run('example.com', {
+      root,
+      models: both,
+      now,
+      log: quiet,
+      ask: tools(found([swap])).ask,
+      publisher: async (url) => {
+        calls.push(url.href);
+        return published(
+          '<p>' + resourceQuote + '</p><a href="' + article + '#setup">Bot list</a>',
+        );
+      },
+    });
+    expect(signal.drafts).toEqual([]);
+    expect(calls).toEqual([resource]);
+  });
+
+  it('checks the actual tool collection for the repository link and quotation before scheduled sending', async () => {
+    const root = projects();
+    const repo = 'https://github.com/owner/thing';
+    const listings = [1, 2, 3, 4].map((n) => {
+      const article = 'https://site' + n + '.example.org/tools';
+      return person(n, {
+        placement: 'listing',
+        article,
+        quotePage: n === 3 ? person(n).page : article,
+        context: 'The analytics list accepts submissions by email.',
+        body: person(n).body + '\n' + repo,
+      });
+    });
+    const signal = await run('thing', {
+      root,
+      models: both,
+      now,
+      log: quiet,
+      sending: true,
+      ask: tools(found(listings)).ask,
+      publisher: async (url) => {
+        if (url.hostname.startsWith('site1.')) return published('<a href="' + repo + '">Thing</a>');
+        if (url.hostname.startsWith('site2.')) throw new Error('Offline');
+        return published(person().quote + ' someone@' + url.hostname);
+      },
+    });
+    expect(signal.drafts.map((d) => [d.email, d.evidence?.status])).toEqual([
+      [person(2).email, 'unavailable'],
+      [person(3).email, 'unavailable'],
+      [person(4).email, 'verified'],
+    ]);
+    expect(known('thing', root, noon).drafts).toEqual(signal.drafts);
+  });
+
   it('keeps cross-project exclusions out of scheduled batches and learns from aggregate outcomes without sharing mail', async () => {
     const root = projects();
     const check = async () => ({});
@@ -2171,6 +2424,72 @@ describe('proposed', () => {
     }
     expect(proposed(null, code)).toBe('it is no entry');
     expect(proposed([person(1)], code)).toBe('it is no entry');
+  });
+
+  it('refuses ungrounded internal links, swaps without a return fit, and listings without a category', () => {
+    const article = 'https://site1.example.org/tools';
+    const resource = 'https://www.example.com/guides/counting';
+    const good = {
+      article,
+      resource,
+      resourceQuote: 'Count traffic to a page',
+      body: person().body + '\n' + resource,
+    };
+    for (const project of [site, { ...code, site: site.site }]) {
+      for (const bad of [
+        { resourceQuote: '' },
+        { article: '' },
+        { article: person(2).page },
+        { article: article + '?id=1' },
+        { kind: 'partner' },
+        { placement: 'swap', context: '' },
+        { placement: 'listing', context: ' ' },
+        { placement: 'unknown' },
+        { resource: '' },
+        { body: good.body + '\n' + site.site },
+        { body: person().body + '\n' + site.site },
+        { body: person().body + ' ' + resource },
+      ])
+        expect(refused({ ...good, ...bad }, project), JSON.stringify(bad)).not.toBeNull();
+      for (const url of [
+        resource + '?ref=email',
+        resource + '#signup',
+        'http://www.example.com/guide',
+        'https://x.example.com/guide',
+        'https://www.example.com.evil.org/blog',
+        'https://www.example.com:4000/docs',
+        'https://me@www.example.com/docs',
+        'https://www.example.com/delete',
+        'https://www.example.com/guide/../path',
+        'https://www.example.com/foo%20bar',
+        'https://www.example.com/',
+      ])
+        expect(
+          refused({ ...good, resource: url, body: person().body + '\n' + url }, project),
+          url,
+        ).not.toBeNull();
+    }
+    const listing = {
+      placement: 'listing',
+      article,
+      context: 'Editors accept tools for small sites.',
+    };
+    expect(refused(listing, site)).not.toBeNull();
+    expect(refused({ ...listing, body: person().body + '\n' + site.site }, site)).toBeNull();
+    expect(
+      refused({ ...listing, placement: 'swap', body: person().body + '\n' + site.site }, site),
+    ).not.toBeNull();
+    expect(refused(good, code)).not.toBeNull();
+  });
+
+  it('does not let an obvious swap request slip through as an ordinary pitch', () => {
+    for (const ask of [
+      'Would you swap links?',
+      'Open to a link exchange?',
+      'We can link back in return.',
+      'Would you consider reciprocal links?',
+    ])
+      expect(refused(mail(ask)), ask).not.toBeNull();
   });
 
   it('refuses an address that does not have the form of one', () => {

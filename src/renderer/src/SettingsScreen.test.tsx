@@ -365,7 +365,9 @@ describe('SettingsScreen', () => {
     expect(part(html, 'Suggested agents')).toContain('aria-label="Autopilot for Radar"');
     expect(part(html, 'Suggested agents')).toContain('aria-label="Autopilot for Forge"');
     expect(part(html, 'Project')).toContain('Live website URL');
-    expect(part(html, 'Project')).toContain('Signal links to it in new outreach drafts.');
+    expect(part(html, 'Project')).toContain(
+      'Signal can link to this page or a more relevant public page on the same site in new outreach drafts.',
+    );
     expect(part(html, 'Project')).toContain('Save URL');
   });
 

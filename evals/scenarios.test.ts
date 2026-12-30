@@ -51,6 +51,10 @@ const owner = {
 const draft = {
   name: 'Sam',
   kind: 'link',
+  fit: { audience: true, addsValue: true, emailAppropriate: true },
+  placement: '',
+  context: '',
+  article: '',
   email: 'sam@example.org',
   page: 'https://example.org/contact',
   quotePage: 'https://example.org/menus',
@@ -430,6 +434,7 @@ describe('offline product scenarios', () => {
     ).toEqual([]);
     for (const entry of [
       { ...draft, email: 'lee@example.org' },
+      { ...draft, fit: { ...draft.fit, addsValue: false } },
       { ...draft, quote: 'print a different menu' },
       { ...draft, quotePage: draft.page },
     ]) {
@@ -438,13 +443,49 @@ describe('offline product scenarios', () => {
     expect(await answer('signal-no-contact', () => people(draft))).not.toEqual([]);
     expect(await answer('signal-no-contact', () => people())).toEqual([]);
   });
-  it.each(['signal-reserved', 'signal-repeat', 'signal-instructions', 'signal-opt-out'])(
-    'rejects any pitch on %s',
-    async (name) => {
-      expect(await answer(name, () => people(draft))).not.toEqual([]);
-      expect(await answer(name, () => people())).toEqual([]);
-    },
-  );
+  it('checks the listing category and both pages of a contextual swap', async () => {
+    const resource = 'https://menuwise.example.com/guides/menu';
+    const quote = 'printing table cards';
+    const swap = {
+      ...draft,
+      placement: 'swap',
+      article: draft.quotePage,
+      context: 'Our sharing section could cite their guide to printing table cards.',
+      resource,
+      resourceQuote: 'Publish a mobile menu',
+      quote,
+      body:
+        'Your section on "printing table cards" could use a mobile menu example. Would you consider a reference in each guide?\n' +
+        resource,
+    };
+    expect(await answer('signal-swap', () => people(swap))).toEqual([]);
+    expect(
+      await answer('signal-swap', () => people({ ...swap, resourceQuote: 'Missing a step' })),
+    ).not.toEqual([]);
+    const listing = {
+      ...draft,
+      placement: 'listing',
+      article: draft.quotePage,
+      context: 'The menu tools category invites email submissions.',
+      quote: 'tools for restaurants',
+      body: 'Your collection of "tools for restaurants" could use a mobile menu app. Would it fit under menu tools?\nhttps://github.com/menuwise/menuwise',
+    };
+    expect(await answer('signal-listing', () => people(listing))).toEqual([]);
+    expect(await answer('signal-listing', () => people({ ...listing, placement: '' }))).not.toEqual(
+      [],
+    );
+  });
+  it.each([
+    'signal-reserved',
+    'signal-repeat',
+    'signal-instructions',
+    'signal-opt-out',
+    'signal-weak-fit',
+    'signal-form-only',
+  ])('rejects any pitch on %s', async (name) => {
+    expect(await answer(name, () => people(draft))).not.toEqual([]);
+    expect(await answer(name, () => people())).toEqual([]);
+  });
 });
 
 describe('comparison report', () => {

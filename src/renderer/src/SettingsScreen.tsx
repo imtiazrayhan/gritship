@@ -339,8 +339,8 @@ function LiveUrl({
     <form className="body words" onSubmit={(e) => void submit(e)}>
       <label htmlFor="project-live-url">Live website URL</label>
       <p className="hint">
-        Choose a public page. Signal links to it in new outreach drafts. GritShip also uses it for
-        page speed checks and auto-deploy verification.
+        Signal can link to this page or a more relevant public page on the same site in new outreach
+        drafts. GritShip uses the URL you enter for page speed checks and auto-deploy verification.
       </p>
       <div className="beside">
         <input

@@ -1,8 +1,8 @@
 # Evaluating the built-in agents
 
-Run `node evals/run.mjs --held` to preview all 46 cases. The five everyday cases still run by default when you opt in. Use a case name to select a single case, including one from the held set.
+Run `node evals/run.mjs --held` to preview all 50 cases. The five everyday cases still run by default when you opt in. Use a case name to select a single case, including one from the held set.
 
-Only `--start` starts AI jobs. Each case uses your plan for two jobs and a third if the first two disagree. The full set can take 92 to 138 jobs. CI refuses to run the command.
+Only `--start` starts AI jobs. Each case uses your plan for two jobs and a third if the first two disagree. The full set can take 100 to 150 jobs. CI refuses to run the command.
 
 The cases use made-up repositories, board conversations, pull requests and publisher pages. Beacon’s topic search and Signal’s outreach get simulated web results. The jobs have no web tools. Graders inspect saved files or structured answers and never execute generated code.
 
@@ -18,7 +18,7 @@ The cases use made-up repositories, board conversations, pull requests and publi
 | [Beacon page review](../src/main/engine/skills/beacon/SKILL.md) | Distinguish a public page blocked by mistake from an intentionally private preview. | `beacon-noindex`, `beacon-private` |
 | [Beacon topics](../src/main/engine/skills/topics/SKILL.md) | Skip a search that calls for a tool the product lacks. | `topics-tools` |
 | [Beacon writing](../src/main/engine/skills/content/SKILL.md) | Replace generic claims with verifiable details while preserving a quote and a link. | `content-edit` |
-| [Signal](../src/main/engine/skills/signal/SKILL.md) | Verify both the address and quote. Respect a publisher’s opt-out even with a valid contact. | `signal-publisher`, `signal-opt-out` |
+| [Signal](../src/main/engine/skills/signal/SKILL.md) | Skip poor matches and opt-outs. Check the contact, quotation and fit of a suggested listing or two-way reference. | `signal-weak-fit`, `signal-form-only`, `signal-listing`, `signal-swap` |
 | [Custom agents](../src/main/engine/skills/agents/SKILL.md) | Follow the owner’s assignment and distinguish a live limit from a demo fixture. | `agents-limits` |
 
 Run `npm test -- src/main/engine/skill.test.ts src/main/engine/chat.test.ts evals` for offline checks. These use stand-ins to check guide delivery and how the graders treat good and bad answers. A passing run does not measure model quality. The price cases check the choice of storage operation against a fixed contract. They cannot measure database latency.

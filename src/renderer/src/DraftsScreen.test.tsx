@@ -116,6 +116,42 @@ const rows = (html: string) =>
 const open = (html: string) => /<h2[^>]*>(Draft for [^<]*)<\/h2>/.exec(html)?.[1];
 
 describe('the list of the drafts', () => {
+  it('identifies a listing and shows both sides of a swap for manual review', () => {
+    const listing = {
+      type: 'listing',
+      page: 'https://site1.example.org/tools',
+      context: 'The analytics section accepts new tools by email.',
+    } as const;
+    const swap = {
+      type: 'swap',
+      page: 'https://site2.example.org/guide',
+      context: 'Our guide could cite their setup steps.',
+    } as const;
+    const pitches = known([
+      draft(1, { placement: listing }),
+      draft(2, {
+        placement: swap,
+        resource: 'https://example.org/analytics',
+        why: 'Their tutorial needs a page counting example.',
+        backlink: { article: swap.page, before: { at, result: 'absent' } },
+      }),
+    ]);
+    const html = drawn(pitches);
+    expect(rows(html).map((row) => row.text.at(-1))).toEqual(['Link swap', 'Tool listing']);
+    for (const text of [
+      swap.context,
+      swap.page,
+      'https://example.org/analytics',
+      'Their tutorial needs a page counting example.',
+      'Signal never sends link swaps automatically.',
+    ])
+      expect(html).toContain(text);
+    const other = drawn(pitches, 'waiting', 1);
+    expect(other).toContain(listing.page);
+    expect(other).toContain(listing.context);
+    expect(other).not.toContain('Signal never sends link swaps automatically.');
+  });
+
   it('has the drafts that wait, the newest first, each with an address of its own', () => {
     expect(rows(drawn(known(all)))).toEqual([
       // Without a name it is the site, and the site is not said twice.

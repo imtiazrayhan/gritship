@@ -3671,7 +3671,7 @@ describe('round with Beacon and Signal', () => {
     },
   );
 
-  function scheduledSearch(waiting: Draft[] = []) {
+  function scheduledSearch(waiting: Draft[] = [], extra?: (id: number) => Partial<Draft>) {
     const root = projects();
     set(root, { signal: null, waiting, helm: { radar: false, beacon: false } });
     const sender = { service: 'gmail', address: 'owner@example.org', added: ago(48) };
@@ -3693,7 +3693,7 @@ describe('round with Beacon and Signal', () => {
               count,
               { added: at, evidence: { status: 'verified' } },
               before.length + 1,
-            );
+            ).map((d) => ({ ...d, ...extra?.(d.id) }));
             put(root, 'signal', {
               drafts: [...before, ...fresh],
               last: { ...soughtAt(0), at, added: count },
@@ -3711,6 +3711,29 @@ describe('round with Beacon and Signal', () => {
     };
     return { root, search, got };
   }
+
+  it('keeps even verified link swaps for review without using automatic sends across rounds', async () => {
+    const { root, search, got } = scheduledSearch([], (id) => {
+      const article = 'https://site' + id + '.example.org/guide';
+      if (id !== 1) return {};
+      const resource = 'https://product.example.org/tools';
+      return {
+        placement: {
+          type: 'swap',
+          page: article,
+          context: 'Our guide could cite their installation steps.',
+        },
+        resource,
+        body: resource,
+        backlink: { article, before: { at: ago(1), result: 'absent' } },
+      };
+    });
+    await search(1, 3);
+    expect(got).toEqual([draft(2).email, draft(3).email]);
+    await search(7, 4);
+    expect(got).toEqual(drafts(5, {}, 2).map((d) => d.email));
+    expect(signalOf('thing', root).drafts[0]?.closed).toBeUndefined();
+  });
 
   it('keeps finding leads after five automatic sends across runs, including uncertain deliveries', async () => {
     const { root, search, got } = scheduledSearch();
