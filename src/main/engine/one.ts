@@ -24,7 +24,7 @@ export function oneOf(folder: string): OneRun | undefined {
   try {
     const value: unknown = JSON.parse(fs.readFileSync(file(folder), 'utf8'));
     if (typeof value === 'object' && value) {
-      const { goal, used, limit, phase, task, detail } = value as Partial<OneRun>;
+      const { goal, used, limit, phase, task, detail, reviewAgain } = value as Partial<OneRun>;
       if (
         typeof goal === 'string' &&
         goal.trim() &&
@@ -37,6 +37,8 @@ export function oneOf(folder: string): OneRun | undefined {
         used >= 0 &&
         used <= limit &&
         (task === undefined || (Number.isSafeInteger(task) && task > 0)) &&
+        (reviewAgain === undefined ||
+          (reviewAgain === true && task && (phase === 'preparing' || phase === 'stopped'))) &&
         (phase === 'reading' ||
           phase === 'scanning' ||
           phase === 'preparing' ||
@@ -44,7 +46,15 @@ export function oneOf(folder: string): OneRun | undefined {
           phase === 'stopped' ||
           phase === 'review')
       ) {
-        return { goal, used, limit, phase, detail, ...(task && { task }) };
+        return {
+          goal,
+          used,
+          limit,
+          phase,
+          detail,
+          ...(task && { task }),
+          ...(reviewAgain && { reviewAgain }),
+        };
       }
     }
   } catch (error) {
@@ -71,7 +81,10 @@ export function statusOf(folder: string) {
   };
 }
 
-export function updateOne(folder: string, patch: Pick<OneRun, 'phase' | 'detail' | 'task'>) {
+export function updateOne(
+  folder: string,
+  patch: Pick<OneRun, 'phase' | 'detail' | 'task' | 'reviewAgain'>,
+) {
   const state = oneOf(folder);
   if (!state?.goal) throw new Error('The investigation settings are missing.');
   write(file(folder), { ...state, ...patch });

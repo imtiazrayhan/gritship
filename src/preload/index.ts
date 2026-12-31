@@ -88,6 +88,7 @@ const bridge: Bridge = {
     content: (name, on) => ipcRenderer.invoke('helm:content', name, on),
     signal: (name, on) => ipcRenderer.invoke('helm:signal', name, on),
     resume: (name) => ipcRenderer.invoke('helm:resume', name),
+    reviewAgain: (name, task, used) => ipcRenderer.invoke('helm:review-again', name, task, used),
     limit: (name, limit) => ipcRenderer.invoke('helm:limit', name, limit),
     quiet: (name, quiet) => ipcRenderer.invoke('helm:quiet', name, quiet),
     answer: (name, start) => ipcRenderer.invoke('helm:answer', name, start),

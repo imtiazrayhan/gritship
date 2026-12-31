@@ -142,6 +142,7 @@ export interface Bridge {
     /** The switches of Helm for a project, what its last rounds did, whether one goes on, when the next runs of Radar, of Beacon, of Signal and of the user's own agents are due, and the task that it would give Forge next. No AI is asked. */
     known(name: string): Promise<Helm>;
     resume(name: string): Promise<Helm>;
+    reviewAgain(name: string, task: number, used: number): Promise<Helm>;
     limit(name: string, limit: number): Promise<Helm>;
     /** Switches Helm on or off for a project. */
     turn(name: string, on: boolean): Promise<Helm>;

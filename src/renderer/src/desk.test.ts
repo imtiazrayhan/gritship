@@ -734,6 +734,24 @@ describe('openDesk', () => {
     expect(ask).not.toHaveBeenCalled();
   });
 
+  it('sends the task and displayed usage only for an explicit review in Harbor', async () => {
+    const resume = vi.fn(async () => helm);
+    const reviewAgain = vi.fn(async () => helm);
+    const desk = openDesk(project, app({ helm: { resume, reviewAgain } }));
+    desk.listen(() => {});
+    await settle();
+
+    desk.acts.resume({ task: 1, used: 4 });
+    await settle();
+    expect(reviewAgain).toHaveBeenCalledWith(project.name, 1, 4);
+    expect(resume).not.toHaveBeenCalled();
+
+    desk.acts.resume();
+    await settle();
+    expect(resume).toHaveBeenCalledWith(project.name);
+    expect(reviewAgain).toHaveBeenCalledOnce();
+  });
+
   it('opens Tasks when the first reading succeeds between looks at the overview', async () => {
     const known = vi.fn<Bridge['projects']['known']>();
     known.mockResolvedValue(read);

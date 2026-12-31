@@ -38,7 +38,7 @@ import type {
   Worker,
 } from '../../shared/board';
 import { managedKey } from '../../shared/outcomes';
-import { oneOf, outsideInvestigation } from './one';
+import { oneOf, outsideInvestigation, updateOne } from './one';
 import { passedAgain, passedScripts, publication, repairsCheck } from '../../shared/repairs';
 import type { Forge, Forging, Patch } from '../../shared/forge';
 import type { End } from '../../shared/helm';
@@ -777,6 +777,8 @@ export interface Io {
   supply: typeof provide;
   /** Helm is retrying a task that previously stalled. */
   recovery?: boolean;
+  /** Harbor requested a fresh review of the staged files without any corrections. */
+  reviewOnly?: boolean;
   /** The folder that holds the projects. */
   root: string;
   /** The models that do the work. Null when no AI tool is ready. */
@@ -1516,6 +1518,7 @@ async function examine(
   io: Io,
   verifyTask = false,
   firstModel?: string,
+  snapshot?: string,
 ): Promise<Forging> {
   let checks: Checks;
   try {
@@ -1526,7 +1529,9 @@ async function examine(
     const verify = verifyTask || !!focusedSteps(task?.done ?? '').length;
     let built = false;
     const expected = suites(tasks, task);
-    checks = await io.check((to) => copy(adminOf(cloneOf(folder), id), workOf(folder, id), to), {
+    const fill = (to: string) =>
+      copy(adminOf(cloneOf(folder), id), workOf(folder, id), to, snapshot);
+    checks = await io.check(fill, {
       report: verify || !!task?.defect || !!expected.regressions,
       ...expected,
       ...(verify && { verify: task?.done }),
@@ -2482,7 +2487,19 @@ async function once(
     notes.finish(answer);
     at = did.at;
   }
-  if (from?.revise) {
+  let reviewTree: string | undefined;
+  if (from && io.reviewOnly) {
+    // Refresh the file list without staging other edits. No proof from the previous tree applies.
+    const admin = adminOf(clone, id);
+    reviewTree = await tree(admin, work);
+    const files = await changed(admin, work, true);
+    if (!files.files.length) return no('failed', 'There is no staged change to review.');
+    at = new Date().toISOString();
+    const { by, branch, folder: location } = from.change;
+    const patch: Made = { ok: true, at, by, branch, folder: location, ...stamp, ...files };
+    const saved = told(forged(project.name, id, patch, '', io.root, worker));
+    if (!saved.ok) return saved;
+  } else if (from?.revise) {
     // Read now: the note of the owner was written just before.
     const task = boardOf(project.name, io.root).tasks.find((one) => one.id === id);
     if (!task) {
@@ -2508,6 +2525,7 @@ async function once(
   if (
     from &&
     !from.revise &&
+    !io.reviewOnly &&
     !from.change.pushed?.ok &&
     from.change.held?.length &&
     autonomyOf(folder)?.mode === 'full' &&
@@ -2530,7 +2548,16 @@ async function once(
   // The change is on the board before its checks begin: they take minutes, and the owner can
   // read the change meanwhile.
   now.step = 'checks';
-  let after = await examine(project, folder, id, at, io, !!from?.correction, firstModel);
+  let after = await examine(
+    project,
+    folder,
+    id,
+    at,
+    io,
+    !!from?.correction,
+    firstModel,
+    reviewTree,
+  );
   /** The change of the task as the board has it now. */
   const standing = () => {
     const change = after.ok ? after.board.tasks.find((one) => one.id === id)?.forged : undefined;
@@ -2539,6 +2566,7 @@ async function once(
   // An update should only carry forward the clean merge. A new failure or
   // review finding needs a separate decision before anyone rewrites the patch.
   const updateBase = from?.correction?.update ? from.correction.base : undefined;
+  if (reviewTree && !passed(standing()?.checks)) return after;
   const originalChecks = (from?.change.repair?.published ?? from?.change)?.checks;
   if (updateBase && !passedAgain(originalChecks, standing()?.checks)) return after;
   // What earlier work on this change corrected stays counted.
@@ -2624,15 +2652,25 @@ async function once(
     else stale += 1;
   }
   after = await second();
+  if (reviewTree) {
+    const read = lastReading(standing()?.review);
+    if (read?.read && read.tree !== reviewTree)
+      return no('failed', 'The staged fix changed before review.');
+  }
   after = await judged();
-  after = await again();
-  after = await offered();
+  if (!reviewTree) {
+    after = await again();
+    after = await offered();
+  }
   if (after.ok && !halted() && io.camera) {
     now.step = 'pictures';
     const drawn = await draw(project, folder, id, io);
     if (drawn) after = told(drawn);
   }
-  if (!after.ok && after.why === 'gone') await clear();
+  if (reviewTree) {
+    if (after.ok && (await tree(adminOf(clone, id), work)) !== reviewTree)
+      return no('failed', 'The staged fix changed during review.');
+  } else if (!after.ok && after.why === 'gone') await clear();
   return after;
 
   /** What in the change itself the owner looks at first, whatever the checks and the reading say. */
@@ -2791,13 +2829,16 @@ async function once(
     if (failing(checks)) return after;
     // Work that goes on from a change can find that these files were read before.
     const files = await tree(adminOf(clone, id), work).catch(() => null);
+    if (reviewTree && files !== reviewTree)
+      return no('failed', 'The staged fix changed during checks.');
     const last = lastReading(change.review);
     if (settled(change.review, files) && last?.read && supported(task, last.criteria)) return after;
     now.step = 'read';
     const read = await reread(project, folder, task, change, readers, io);
     const review: Review = read.read ? { ...read, then: null, detail: null } : read;
     const noted = told(reviewed(project.name, id, change.at, review, io.root));
-    if (!noted.ok || !review.read || !review.found.length || updateBase) return noted;
+    if (!noted.ok || !review.read || !review.found.length || updateBase || io.reviewOnly)
+      return noted;
     const ended = (then: Unfixed, detail: string | null, said: string) =>
       told(
         forged(
@@ -3693,7 +3734,9 @@ function goOn(
   const slot = slotOf(folder, worker);
   const now = going.get(slot);
   if (now)
-    return !correction && now.id === id ? now.done : Promise.resolve(no('busy', String(now.id)));
+    return !correction && !io.reviewOnly && now.id === id
+      ? now.done
+      : Promise.resolve(no('busy', String(now.id)));
   const refused = unfit(project, task);
   if (!task || refused) return Promise.resolve(no(refused ?? 'gone'));
   if (outsideInvestigation(folder, task.id))
@@ -4062,8 +4105,11 @@ export function publish(
       const files = await tree(adminOf(cloneOf(folder), task.id), workOf(folder, task.id)).catch(
         () => null,
       );
-      if (!files || !settled(change.review, files))
-        return no('failed', 'The patch changed after review. Review it again before opening a PR.');
+      if (!files || !settled(change.review, files)) {
+        const detail = 'The patch changed after review. Choose Review again in Harbor.';
+        updateOne(folder, { phase: 'stopped', reviewAgain: true, detail });
+        return no('failed', detail);
+      }
       approvedTree = files;
     }
     const result = await send(folder, task, undefined, approvedTree);

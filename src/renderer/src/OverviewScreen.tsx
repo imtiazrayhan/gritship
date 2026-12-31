@@ -203,7 +203,27 @@ export function OverviewScreen({
   const patch = fix?.forged?.ok ? fix.forged : null;
   const pull = patch?.opened?.ok ? patch.opened : null;
   const running = one && !['clean', 'review', 'stopped'].includes(one.phase);
-  if (one && !progress)
+  const review =
+    one &&
+    (one.phase === 'review' || one.reviewAgain) &&
+    fix?.defect &&
+    !fix.closed &&
+    patch &&
+    !patch.cleared &&
+    !patch.repair &&
+    !patch.pushed?.ok &&
+    !pull
+      ? { task: fix.id, used: one.used }
+      : undefined;
+  if (one && !progress) {
+    const left = one.limit - one.used;
+    const renew = one.phase === 'clean' || !left || fix?.closed;
+    const action = review ? 'Review again' : renew ? 'Run again' : 'Resume';
+    const allowance = renew
+      ? one.limit + ' new starts'
+      : left === 1
+        ? '1 start left'
+        : left + ' starts left';
     return (
       <>
         <Head title="Find one bug" sub={one.goal}>
@@ -248,6 +268,11 @@ export function OverviewScreen({
             <p className="note">
               {one.used} of {one.limit} AI tool starts used · Autopilot is off
             </p>
+            {review && !running && (
+              <p className="note">
+                Stage your edits in the work folder before requesting another review.
+              </p>
+            )}
             {one.phase === 'stopped' && !one.used && !fix && (
               <p className="note">
                 Example only · A test reproduces a broken checkout link. The patch passes that test
@@ -277,16 +302,16 @@ export function OverviewScreen({
               {!running &&
                 one.goal &&
                 (!patch?.pushed?.ok || fix?.closed) &&
-                (one.phase === 'clean' || one.phase === 'stopped' || !!fix?.closed) && (
+                (review || one.phase === 'clean' || one.phase === 'stopped' || !!fix?.closed) && (
                   <button
                     className="button primary"
                     type="button"
-                    disabled={!ai.models || !!state.doing.helm}
-                    onClick={desk.acts.resume}
+                    disabled={
+                      !ai.models || !!state.doing.helm || (!!review && works.forge !== null)
+                    }
+                    onClick={() => desk.acts.resume(review)}
                   >
-                    {one.phase === 'clean' || one.used >= one.limit || fix?.closed
-                      ? 'Run again · ' + one.limit + ' new starts'
-                      : 'Resume · ' + (one.limit - one.used) + ' starts left'}
+                    {action + ' · ' + allowance}
                   </button>
                 )}
               {known && !running && one.phase !== 'stopped' && (
@@ -311,6 +336,7 @@ export function OverviewScreen({
         <Said line={state.said.helm ?? null} />
       </>
     );
+  }
   const controls = (
     <>
       <Head

@@ -9,7 +9,7 @@ import type { Logged } from '../../shared/activity';
 import type { Checks, Forged, Opened, Step, Task } from '../../shared/board';
 import type { End } from '../../shared/helm';
 import { resumeOne } from './start';
-import { statusOf, withAllowance } from './one';
+import { reserveAttempt, statusOf, withAllowance } from './one';
 import { known as activityOf } from './activity';
 import { exchange } from './agentNotes';
 import { fits, Later, type Answer, type Job } from './ask';
@@ -8730,7 +8730,7 @@ describe('regression protection', () => {
       ]),
     });
   });
-  it('keeps a one-off fix local until Open PR and follows only that reviewed commit', async () => {
+  async function reviewedFix() {
     const at = projects([old(1, { kind: 'code', defect: true })]);
     signed();
     const folder = path.join(at.root, 'thing');
@@ -8756,10 +8756,13 @@ describe('regression protection', () => {
         "it('checks the link',()=>expect(link()).toBe('/docs'));\n",
       );
     };
+    const checked: string[] = [];
     const check: Io['check'] = async (fill) => {
       const dir = temp('one-base-');
       await fill(dir + path.sep);
-      if (fs.readFileSync(path.join(dir, 'README.md'), 'utf8').includes('/docs')) return green;
+      const readme = fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
+      checked.push(readme);
+      if (readme.includes('/docs')) return green;
       if (!fs.existsSync(path.join(dir, file))) return passed;
       return {
         ran: true,
@@ -8799,6 +8802,120 @@ describe('regression protection', () => {
     expect(statusOf(folder)).toMatchObject({ phase: 'review', task: 1, used: 4 });
     expect(extra).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
+    checked.length = 0;
+    const review = (used: number, ask: Io['ask']) =>
+      resumeOne(
+        'thing',
+        {
+          root: at.root,
+          preflight: extra,
+          read: { models: async () => ['claude-opus-5-6'] },
+          forge: { ...roomy, models: readers, ask, check, open },
+        },
+        { task: 1, used },
+      );
+    return { at, folder, open, review, checked, extra };
+  }
+
+  it('checks and reviews the staged tree in Harbor before a separate Open PR', async () => {
+    const { at, folder, open, review, checked } = await reviewedFix();
+    const work = at.folder(1);
+    const edited = 'Owner edit: see /docs.\n';
+    fs.writeFileSync(path.join(work, 'README.md'), edited);
+    fs.writeFileSync(path.join(work, 'old.txt'), 'staged\n');
+    gitIn(work, 'add', 'README.md', 'old.txt');
+    const tree = gitIn(work, 'write-tree');
+    fs.writeFileSync(path.join(work, 'old.txt'), 'unstaged');
+    expect(await publish('thing', 1, at.root, open)).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining('changed after review'),
+    });
+    resumeOne('thing', { root: at.root });
+    expect(statusOf(folder)).toMatchObject({ phase: 'stopped', task: 1, used: 4 });
+
+    const reader = tools(reserveAttempt, fine);
+    review(4, reader.ask);
+    review(4, reader.ask);
+    expect(statusOf(folder)?.phase).toBe('preparing');
+    await vi.waitFor(() => expect(statusOf(folder)?.phase).toBe('review'), { timeout: 3000 });
+    expect(statusOf(folder)).toMatchObject({ task: 1, used: 5, limit: 6 });
+    expect(checked).toEqual([edited, '# A product\n\nSee /doc.\n', '# A product\n\nSee /doc.\n']);
+    expect(reader.jobs).toMatchObject([
+      { skill: 'review', prompt: expect.stringContaining('Owner edit') },
+    ]);
+    expect(at.task(1)?.forged).toMatchObject({
+      checks: green,
+      files: expect.arrayContaining([expect.objectContaining({ path: 'old.txt' })]),
+      regression: { file },
+      review: { read: true, tree, found: [] },
+    });
+    expect(gitIn(work, 'write-tree')).toBe(tree);
+    expect(fs.readFileSync(path.join(work, 'old.txt'), 'utf8')).toBe('unstaged');
+    expect(open).not.toHaveBeenCalled();
+    expect(gitIn(at.from, 'branch', '--list', branchOf(1))).toBe('');
+    expect((await publish('thing', 1, at.root, open)).ok).toBe(true);
+    expect(open).toHaveBeenCalledOnce();
+    expect(gitIn(at.from, 'rev-parse', branchOf(1) + '^{tree}')).toBe(tree);
+  });
+
+  it('leaves a failed staged fix untouched without spending a start on corrections', async () => {
+    const { at, folder, open, review } = await reviewedFix();
+    const work = at.folder(1);
+    fs.writeFileSync(path.join(work, 'README.md'), 'See /broken.\n');
+    gitIn(work, 'add', 'README.md');
+    const tree = gitIn(work, 'write-tree');
+    const reader = tools(reserveAttempt, fine);
+    review(4, reader.ask);
+    await vi.waitFor(() => expect(statusOf(folder)?.phase).toBe('stopped'), { timeout: 3000 });
+    expect(statusOf(folder)?.used).toBe(4);
+    expect(reader.jobs).toHaveLength(0);
+    expect(at.task(1)?.forged).toMatchObject({ checks: { steps: [{ ok: false }] } });
+    expect(at.task(1)?.forged).not.toHaveProperty('review');
+    expect(gitIn(work, 'write-tree')).toBe(tree);
+    expect((await publish('thing', 1, at.root, open)).ok).toBe(false);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('keeps review findings local and requires an explicit renewal after exhaustion', async () => {
+    const { at, folder, open, review, extra } = await reviewedFix();
+    const work = at.folder(1);
+    fs.appendFileSync(path.join(work, 'README.md'), 'Owner edit\n');
+    gitIn(work, 'add', 'README.md');
+    const tree = gitIn(work, 'write-tree');
+    const found = ['README.md: the new text needs a link.'];
+    const reader = tools(reserveAttempt, { right: false, found });
+    review(4, reader.ask);
+    await vi.waitFor(() => expect(statusOf(folder)?.phase).toBe('stopped'), { timeout: 3000 });
+    expect(reader.jobs).toHaveLength(1);
+    expect(at.task(1)?.forged).toMatchObject({ review: { read: true, tree, found } });
+    expect((await publish('thing', 1, at.root, open)).ok).toBe(false);
+
+    const retry = tools(() => {
+      reserveAttempt();
+      reserveAttempt();
+    }, fine);
+    review(5, retry.ask);
+    await vi.waitFor(() => expect(statusOf(folder)?.phase).toBe('stopped'), { timeout: 3000 });
+    expect(statusOf(folder)).toMatchObject({
+      used: 6,
+      detail: expect.stringContaining('allowance ran out'),
+    });
+    expect(at.task(1)?.forged).toMatchObject({ review: { read: false } });
+    expect((await publish('thing', 1, at.root, open)).ok).toBe(false);
+    review(5, reader.ask);
+    resumeOne('thing', { root: at.root });
+    expect(extra).toHaveBeenCalledTimes(2);
+    expect(statusOf(folder)).toMatchObject({ phase: 'stopped', used: 6 });
+
+    review(6, tools(reserveAttempt, fine).ask);
+    await vi.waitFor(() => expect(statusOf(folder)?.phase).toBe('review'), { timeout: 3000 });
+    expect(statusOf(folder)).toMatchObject({ task: 1, used: 1, limit: 6 });
+    expect(gitIn(work, 'write-tree')).toBe(tree);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('keeps a one-off fix local until Open PR and follows only that reviewed commit', async () => {
+    const { at, open } = await reviewedFix();
     expect((await publish('thing', 1, at.root, open)).ok).toBe(true);
     expect(open).toHaveBeenCalledOnce();
     await publish('thing', 1, at.root, open);

@@ -222,7 +222,7 @@ export interface Acts {
   /** Sets the hours in which Helm starts nothing by itself, or takes them away with null. */
   quiet(hours: Quiet | null): void;
   limit(count: number): void;
-  resume(): void;
+  resume(review?: { task: number; used: number }): void;
   social(): void;
   autonomy(choice: NonNullable<Helm['autonomy']> | 'standard'): void;
   look(): void;
@@ -731,11 +731,16 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
           });
         },
       ),
-    resume: () =>
+    resume: (review) =>
       void act(
         ['helm', 'resume'],
         ['helm', (words) => ({ text: words, problem: true })],
-        async () => take({ helm: await app.helm.resume(name) }),
+        async () => {
+          const helm = review
+            ? await app.helm.reviewAgain(name, review.task, review.used)
+            : await app.helm.resume(name);
+          take({ helm });
+        },
       ),
     limit: (count) =>
       void act(['helm', 'limit'], ['helm', (words) => ({ text: words, problem: true })], async () =>

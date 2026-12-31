@@ -7,5 +7,7 @@ export type OneRun = {
   limit: number;
   phase: 'reading' | 'scanning' | 'preparing' | 'review' | 'clean' | 'stopped';
   task?: number;
+  /** Keep retries on the owner's staged patch, even after an interruption. */
+  reviewAgain?: true;
   detail: string;
 };

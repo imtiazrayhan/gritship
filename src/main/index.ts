@@ -726,6 +726,10 @@ function start(): void {
     resumeOne(name, alone);
     return helmOf(name);
   });
+  answer('helm:review-again', (name, task, used) => {
+    resumeOne(name, alone, { task, used });
+    return helmOf(name);
+  });
   answer('helm:limit', (name, limit) => setLimit(name, limit));
   answer('helm:quiet', (name, quiet) => setQuiet(name, quiet));
   answer('helm:answer', (name, start) => agree(name, start));

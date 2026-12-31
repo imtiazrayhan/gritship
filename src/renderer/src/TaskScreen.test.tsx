@@ -7,6 +7,8 @@ import type { Forged, Note, Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { ScheduledPull } from '../../shared/sentinel';
 import type { Screen } from './desk';
+import { helm, screen } from './agentsFixture';
+import { OverviewScreen } from './OverviewScreen';
 import { TaskScreen } from './TaskScreen';
 
 // There is no window here to press in, so the buttons are kept as they are drawn.
@@ -131,6 +133,34 @@ describe('one task', () => {
     expect(acts.forge).toHaveBeenCalledWith(9, 'push');
     const paused = drawn({ forged }, { one: { ...one, phase: 'stopped' } });
     expect(paused).toContain('Resume in Harbor');
+    expect(() => press('Open PR')).toThrow();
+  });
+
+  it('requests another review from Harbor with the allowance shown for this fix', () => {
+    const one = {
+      goal: 'Open docs',
+      task: task.id,
+      phase: 'stopped',
+      detail: 'The patch changed after review.',
+      reviewAgain: true,
+      used: 6,
+      limit: 6,
+    } as const;
+    const view = screen({ helm: { ...helm, on: false, one } });
+    const fix = { ...task, defect: true, forged } as const;
+    const resume = vi.fn();
+    view.desk.acts.resume = resume;
+    const harbor = (item: Task) => {
+      pressed.length = 0;
+      view.state.facts.board = { ...view.state.facts.board!, tasks: [item] };
+      return renderToStaticMarkup(<OverviewScreen {...view} />);
+    };
+    harbor(fix);
+    press('Review again · 6 new starts');
+    expect(resume).toHaveBeenCalledWith({ task: task.id, used: 6 });
+    expect(harbor({ ...fix, forged: { ...forged, pushed } })).not.toContain('Review again');
+    expect(harbor({ ...fix, closed: { at, as: 'done' } })).not.toContain('Review again');
+    drawn(fix, { one: { ...one, phase: 'preparing' } });
     expect(() => press('Open PR')).toThrow();
   });
 

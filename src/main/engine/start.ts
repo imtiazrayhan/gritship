@@ -9,7 +9,7 @@ import { oneOf, prepareOne, statusOf, updateOne, withAllowance } from './one';
 import { halted, withScope } from './exec';
 import { isRecord } from './ask';
 import { run as scanBoard, known as boardOf } from './board';
-import { work, readyForPull, mend } from './forge';
+import { atWork, work, readyForPull, mend, type Io as ForgeIo } from './forge';
 import {
   find,
   known as readingOf,
@@ -36,6 +36,7 @@ export interface Io {
   add: Partial<AddIo>;
   read: Partial<ReadIo>;
   helm: Partial<HelmIo>;
+  forge: Partial<ForgeIo>;
 }
 
 /** The readings after which a project starts, by its folder. One that waits for its turn is here too. */
@@ -92,6 +93,7 @@ function start(
 
 const reviewed = {
   phase: 'review',
+  reviewAgain: undefined,
   detail:
     'Regression reproduced on the original code. The patch passed checks and review. Inspect the diff before opening a PR.',
 } as const;
@@ -125,12 +127,14 @@ function investigate(project: Project, folder: string, io: Partial<Io>) {
           if (!(await (io.read?.models ?? readers)())?.length)
             return hold('Connect an AI tool before investigating.');
           if (stopped()) return hold('Stopped before the project reading.');
-          if (!readingOf(name, root).profile) {
+          if (!run.reviewAgain && !readingOf(name, root).profile) {
             updateOne(folder, { phase: 'reading', detail: 'Reading your project.' });
             const read = await readProject(name, { ...io.read, root });
             if (!read.ok || stopped()) return hold('The project reading did not finish.');
           }
           let task = boardOf(name, root).tasks.find((t) => t.id === run.task);
+          if (run.reviewAgain && !task?.forged?.ok)
+            return hold('The local fix is no longer available.');
           if (!task) {
             updateOne(folder, {
               phase: 'scanning',
@@ -158,11 +162,11 @@ function investigate(project: Project, folder: string, io: Partial<Io>) {
           if (stopped() || task.closed || (task.forged?.ok && task.forged.pushed?.ok))
             return hold('Review the saved task before continuing.');
           const result = task.forged?.ok
-            ? await mend(name, task.id, { root })
+            ? await mend(name, task.id, { ...io.forge, root, reviewOnly: run.reviewAgain })
             : await (io.helm?.forge?.(name, task.id, false) ?? work(name, task.id, { root }));
           if (!result.ok || stopped()) return hold('The local fix did not finish.');
           const fixed = result.board.tasks.find((t) => t.id === task.id);
-          if (!fixed || !readyForPull(fixed))
+          if (!fixed || fixed.closed || !readyForPull(fixed))
             return hold(
               'The fix needs regression evidence, passing checks and a clean review. See the task for details.',
             );
@@ -175,7 +179,7 @@ function investigate(project: Project, folder: string, io: Partial<Io>) {
   ).catch(() => console.error('Could not save the investigation status.'));
 }
 
-export function resumeOne(name: unknown, io: Partial<Io> = {}) {
+export function resumeOne(name: unknown, io: Partial<Io> = {}, review?: unknown) {
   const root = io.root ?? projectsRoot;
   const project = find(name, root);
   if (!project?.repo) return;
@@ -185,15 +189,46 @@ export function resumeOne(name: unknown, io: Partial<Io> = {}) {
   const task = run.task
     ? boardOf(project.name, root).tasks.find((t) => t.id === run.task)
     : undefined;
+  if (review !== undefined) {
+    // Only renew an exhausted allowance when Harbor offered that exact run to the owner.
+    if (
+      !isRecord(review) ||
+      !task ||
+      review.task !== task.id ||
+      review.used !== run.used ||
+      (run.phase !== 'review' && !(run.phase === 'stopped' && run.reviewAgain)) ||
+      task.closed ||
+      !task.defect ||
+      !task.forged?.ok ||
+      task.forged.cleared ||
+      task.forged.repair ||
+      task.forged.pushed?.ok ||
+      atWork(folder, task.id)
+    )
+      return;
+    if (run.used >= run.limit) prepareOne(folder, run.goal, task.id);
+    updateOne(folder, {
+      phase: 'preparing',
+      reviewAgain: true,
+      detail: 'Checking and reviewing the staged fix.',
+    });
+    return investigate(project, folder, io);
+  }
   if (run.phase !== 'stopped' && run.phase !== 'clean' && !(run.phase === 'review' && task?.closed))
     return;
   if (task && !task.closed && task.forged?.ok) {
-    if (task.forged.pushed?.ok) return;
+    if (task.forged.pushed?.ok || run.reviewAgain) return;
     if (readyForPull(task)) return updateOne(folder, reviewed);
   }
   if (run.used >= run.limit || run.phase === 'clean' || task?.closed) {
     prepareOne(folder, run.goal, task && !task.closed ? task.id : undefined);
-  } else updateOne(folder, { phase: 'reading', detail: 'Resuming the investigation.' });
+  } else {
+    updateOne(folder, {
+      phase: 'reading',
+      reviewAgain: undefined,
+      detail: 'Resuming the investigation.',
+    });
+  }
   investigate(project, folder, io);
 }
 

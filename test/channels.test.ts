@@ -250,6 +250,15 @@ describe('the channels between the page and the app', () => {
     );
   });
 
+  it('asks for another review through the investigation with the task and usage from Harbor', () => {
+    expect(read('preload/index.ts')).toContain(
+      "reviewAgain: (name, task, used) => ipcRenderer.invoke('helm:review-again', name, task, used),",
+    );
+    expect(main).toMatch(
+      /answer\('helm:review-again', \(name, task, used\) => \{\s*resumeOne\(name, alone, \{ task, used \}\);\s*return helmOf\(name\);\s*\}\);/,
+    );
+  });
+
   it('gives the address of the live page to the engine as the page sent it, with the switch', () => {
     expect(main).toContain(
       "answer('services:speed', (name, on, url) => turnSpeed(name, on, url));",
