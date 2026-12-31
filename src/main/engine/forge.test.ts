@@ -9,7 +9,7 @@ import type { Logged } from '../../shared/activity';
 import type { Checks, Forged, Opened, Step, Task } from '../../shared/board';
 import type { End } from '../../shared/helm';
 import { resumeOne } from './start';
-import { statusOf, withAllowance } from './one';
+import { oneOf, statusOf, withAllowance } from './one';
 import { known as activityOf } from './activity';
 import { exchange } from './agentNotes';
 import { fits, Later, type Answer, type Job } from './ask';
@@ -51,7 +51,7 @@ import {
 } from './forge';
 import type { Pull } from './github';
 import type { Camera } from './pictures';
-import { ENDS, round, setLimit, turn, turnForge, turnRadar } from './helm';
+import { ENDS, known as helmOf, round, setLimit, turn, turnForge, turnRadar } from './helm';
 import { refresh } from './project';
 import { refresh as patrol } from './sentinel';
 import type { Remote } from './sentinelGit';
@@ -8149,6 +8149,45 @@ describe('patch', () => {
 });
 
 describe('discard', () => {
+  const review = {
+    goal: 'Follow a docs link',
+    task: 1,
+    phase: 'review',
+    detail: 'Inspect the diff.',
+    used: 4,
+    limit: 6,
+  };
+
+  it('leaves the investigation alone for another task and for a published fix', async () => {
+    const at = projects([
+      old(1, { forged: { ...change, pushed } }),
+      old(2, { forged: { ...change, branch: branchOf(2) } }),
+    ]);
+    const folder = path.join(at.root, 'thing');
+    fs.writeFileSync(path.join(folder, 'one.json'), JSON.stringify(review));
+
+    expect((await discard('thing', 2, at.root)).ok).toBe(true);
+    expect(statusOf(folder)).toEqual(review);
+    expect((await discard('thing', 1, at.root)).ok).toBe(true);
+    expect(statusOf(folder)).toEqual(review);
+    expect(helmOf('thing', at.root).one).toEqual(review);
+  });
+
+  it('keeps the review when the board cannot save the discard', async () => {
+    const at = projects([old(1, { forged: change })]);
+    const folder = path.join(at.root, 'thing');
+    fs.writeFileSync(path.join(folder, 'one.json'), JSON.stringify(review));
+    const rename = fs.renameSync;
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (to === path.join(folder, 'board.json')) throw new Error('No space is left on the disk.');
+      rename(from, to);
+    });
+
+    expect(await discard('thing', 1, at.root)).toMatchObject({ ok: false, why: 'failed' });
+    expect(at.task(1)?.forged).toEqual(change);
+    expect(statusOf(folder)).toEqual(review);
+  });
+
   it('takes the folder, the branch and the line on the task away, and leaves what was written', async () => {
     const at = projects();
     await work('thing', 1, { root: at.root, models, ask: tools().ask });
@@ -8730,7 +8769,7 @@ describe('regression protection', () => {
       ]),
     });
   });
-  it('keeps a one-off fix local until Open PR and follows only that reviewed commit', async () => {
+  function oneOff(used = 4) {
     const at = projects([old(1, { kind: 'code', defect: true })]);
     signed();
     const folder = path.join(at.root, 'thing');
@@ -8739,7 +8778,7 @@ describe('regression protection', () => {
       JSON.stringify({
         goal: 'Follow a docs link',
         limit: 6,
-        used: 4,
+        used,
         phase: 'preparing',
         task: 1,
         detail: '',
@@ -8778,9 +8817,66 @@ describe('regression protection', () => {
     const open = vi.fn(
       async () => ({ ok: true, at: new Date().toISOString(), number: 7 }) as const,
     );
-    const ai = acts({ edit }, { value: fine });
-    const build = () =>
-      work('thing', 1, { root: at.root, models: readers, ask: ai.ask, check, open });
+    const forge = (name: string, id: number) => {
+      const ai = acts({ edit }, { value: fine });
+      return work(name, id, { root: at.root, models: readers, ask: ai.ask, check, open });
+    };
+    return { at, folder, open, forge };
+  }
+
+  it.each([
+    { used: 4, fail: false },
+    { used: 6, fail: false },
+    { used: 4, fail: true },
+    { used: 6, fail: true },
+  ])('rebuilds the same task after $used starts, failed save $fail', async ({ used, fail }) => {
+    const { at, folder, open, forge } = oneOff(used);
+    const says = { fits: true, why: 'It has tests.' };
+    const profile = {
+      about: 'A tool.',
+      audience: 'People.',
+      stack: ['TypeScript'],
+      by: 'claude',
+      read: passed.at,
+      corrected: false,
+      agents: { board: says, coder: says, growth: says, outreach: says },
+    };
+    fs.writeFileSync(path.join(folder, 'profile.json'), JSON.stringify(profile));
+    const io = {
+      root: at.root,
+      preflight: async () => null,
+      read: { models: async () => ['claude-opus-5-6'] },
+      helm: { forge },
+    };
+
+    await withAllowance(folder, () => forge('thing', 1));
+    resumeOne('thing', io);
+    const reviewed = statusOf(folder);
+    expect(reviewed).toMatchObject({ phase: 'review', task: 1, used });
+
+    const rename = fs.renameSync;
+    const save = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (fail && to === path.join(folder, 'one.json')) throw new Error('Disk full');
+      rename(from, to);
+    });
+    expect((await discard('thing', 1, at.root)).ok).toBe(true);
+    save.mockRestore();
+    expect(at.task(1)?.forged).toBeUndefined();
+    const paused = { ...reviewed, phase: 'stopped', detail: 'The local fix was discarded.' };
+    expect(oneOf(folder)).toEqual(fail ? reviewed : paused);
+    expect(helmOf('thing', at.root).one).toEqual(paused);
+
+    resumeOne('thing', io);
+    await vi.waitFor(() => expect(statusOf(folder)?.phase).toBe('review'), { timeout: 3000 });
+    expect(statusOf(folder)).toEqual({ ...reviewed, used: used === 6 ? 0 : used });
+    expect(helmOf('thing', at.root).one).toEqual(statusOf(folder));
+    expect(at.task(1)?.forged).toMatchObject({ ok: true, regression: { file } });
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('keeps a one-off fix local until Open PR and follows only that reviewed commit', async () => {
+    const { at, folder, open, forge } = oneOff();
+    const build = () => forge('thing', 1);
     expect((await build()).ok).toBe(false);
     await withAllowance(folder, build);
     const made = at.task(1)?.forged;

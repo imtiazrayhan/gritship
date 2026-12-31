@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Task } from '../../shared/board';
 import { ONE_LIMIT, type OneRun } from '../../shared/one';
 import { write } from './atomic';
 
@@ -60,8 +61,12 @@ export function oneOf(folder: string): OneRun | undefined {
   };
 }
 
-export function statusOf(folder: string) {
+export const discardedFix = { phase: 'stopped', detail: 'The local fix was discarded.' } as const;
+
+export function statusOf(folder: string, tasks?: readonly Task[]) {
   const state = oneOf(folder);
+  if (state?.phase === 'review' && tasks?.find((t) => t.id === state.task)?.discardedFix)
+    return { ...state, ...discardedFix };
   if (!state || active.has(folder) || ['clean', 'review', 'stopped'].includes(state.phase))
     return state;
   return {

@@ -4,7 +4,7 @@
 // None of it is run. The owner closes tasks, writes under them and adds tasks of their own,
 // and Helm puts on the board what it decided about those.
 import { initiativeOf, maxSteps, prerequisite } from '../../shared/initiative';
-import { passedScripts } from '../../shared/repairs';
+import { passedScripts, publication } from '../../shared/repairs';
 import { projectType } from '../../shared/product';
 import { workAreas, automatic, labels, type Autonomy } from '../../shared/autonomy';
 import { autonomyOf } from './autonomy';
@@ -95,6 +95,7 @@ import { managedKey } from '../../shared/outcomes';
 import { research } from './impact';
 import { note } from './log';
 import { remember } from './memory';
+import { oneOf } from './one';
 import { firstResult, readFirst } from './performance';
 import { guidance, plan } from './strategy';
 import { intelligenceShape, revise, productContext, suggestBrief } from './profile';
@@ -230,6 +231,7 @@ const SAVED: Schema = {
         additionalProperties: false,
       },
     },
+    discardedFix: { type: 'boolean' },
     // Read by `forgedOf`, which leaves out a record that does not show.
     forged: {},
   },
@@ -1111,6 +1113,7 @@ function savedOf(raw: string): Saved | null {
     }
     const did = forgedOf(one['forged']);
     if (did) task.forged = did;
+    else if (one.discardedFix === true) task.discardedFix = true;
     tasks.push(task);
   }
   // Dropping an unreadable link would let a dependent step start by itself.
@@ -2161,11 +2164,21 @@ export function forged(
   by: Worker = did?.worker ?? 'forge',
 ): Changed {
   const words = lines(redact(wrote), NOTE);
-  return change(name, root, (tasks) =>
+  return change(name, root, (tasks, project) =>
     one(tasks, id, (task) => {
       const next = { ...task };
-      if (did) next.forged = did;
-      else delete next.forged;
+      if (did) {
+        next.forged = did;
+        delete next.discardedFix;
+      } else {
+        // Save the discard with the board in case the app stops before one.json is updated.
+        const made = publication(task);
+        if (made && !made.pushed?.ok) {
+          const run = oneOf(path.join(root, project.name));
+          if (run?.phase === 'review' && run.task === task.id) next.discardedFix = true;
+        }
+        delete next.forged;
+      }
       if (words) next.notes = [...(task.notes ?? []), { at: now(), text: words, by }];
       return next;
     }),

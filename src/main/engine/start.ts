@@ -180,11 +180,10 @@ export function resumeOne(name: unknown, io: Partial<Io> = {}) {
   const project = find(name, root);
   if (!project?.repo) return;
   const folder = path.join(root, project.name);
-  const run = statusOf(folder);
+  const { tasks } = boardOf(project.name, root);
+  const run = statusOf(folder, tasks);
   if (!run?.goal) return;
-  const task = run.task
-    ? boardOf(project.name, root).tasks.find((t) => t.id === run.task)
-    : undefined;
+  const task = tasks.find((t) => t.id === run.task);
   if (run.phase !== 'stopped' && run.phase !== 'clean' && !(run.phase === 'review' && task?.closed))
     return;
   if (task && !task.closed && task.forged?.ok) {
