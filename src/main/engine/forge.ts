@@ -38,7 +38,7 @@ import type {
   Worker,
 } from '../../shared/board';
 import { managedKey } from '../../shared/outcomes';
-import { oneOf, outsideInvestigation } from './one';
+import { discardedFix, oneOf, outsideInvestigation, updateOne } from './one';
 import { passedAgain, passedScripts, publication, repairsCheck } from '../../shared/repairs';
 import type { Forge, Forging, Patch } from '../../shared/forge';
 import type { End } from '../../shared/helm';
@@ -4288,11 +4288,20 @@ export async function discard(name: unknown, id: unknown, root = projectsRoot): 
   }
   try {
     await drop(cloneOf(folder), workOf(folder, task.id), task.id);
+    await fs.promises.rm(ofTask(folder, task.id), { recursive: true, force: true }).catch(() => {});
+    const did = forged(project.name, task.id, null, '', root);
+    if (did.ok && task.forged && did.board.tasks.find((t) => t.id === task.id)?.discardedFix) {
+      try {
+        updateOne(folder, discardedFix);
+      } catch {
+        // Harbor and Resume can recover the pause from the saved board.
+        console.error('The local fix was discarded but one.json could not be updated.');
+      }
+    }
+    return did;
   } catch (error) {
     return no('failed', short(reason(error)));
   }
-  await fs.promises.rm(ofTask(folder, task.id), { recursive: true, force: true }).catch(() => {});
-  return forged(project.name, task.id, null, '', root);
 }
 
 /** What git ignores and a program makes anew, so that nobody misses it. */

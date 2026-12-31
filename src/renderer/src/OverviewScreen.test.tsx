@@ -158,6 +158,31 @@ it('reports a clean single run and a stopped preflight without starting autopilo
   expect(missing).toContain('Example only');
   expect(missing).not.toContain('Enable ongoing maintenance');
 });
+it.each([
+  [4, 'Resume · 2 starts left'],
+  [6, 'Run again · 6 new starts'],
+] as const)('offers a retry after discarding a fix with %i starts used', (used, action) => {
+  const one = {
+    goal: 'Follow a docs link',
+    task: 7,
+    phase: 'stopped',
+    detail: 'The local fix was discarded.',
+    limit: 6,
+    used,
+  };
+  const html = drawn({
+    board: { ...facts.board, tasks: [task(7)] },
+    helm: { ...facts.helm, on: false, one },
+  });
+
+  expect(html).toContain('Investigation paused');
+  expect(html).toContain(one.detail);
+  expect(html).toContain('View task');
+  expect(html).toContain(`type="button">${action}</button>`);
+  expect(html).not.toContain('Review the local fix');
+  expect(html).not.toContain('Inspect fix and checks');
+});
+
 /** The part of the page under one title. */
 const part = (html: string, title: string) =>
   html.split('<section').find((one) => one.includes(`>${title}</h2>`)) ?? '';

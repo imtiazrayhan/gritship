@@ -2546,7 +2546,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     return before ? { ...next, saves: held } : next;
   };
   const left = on && project.repo ? heldTask(now) : null;
-  const one = statusOf(folder);
+  const one = statusOf(folder, tasks);
   const giving = left ? { saves: left } : {};
   return {
     on,

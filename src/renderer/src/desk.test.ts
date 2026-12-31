@@ -734,6 +734,52 @@ describe('openDesk', () => {
     expect(ask).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [4, 'Resume · 2 starts left'],
+    [6, 'Run again · 6 new starts'],
+  ] as const)('retries a discarded fix on reopening with %i starts used', async (used, label) => {
+    const one = {
+      goal: 'Open docs',
+      used,
+      limit: 6,
+      task: 1,
+      phase: 'stopped',
+      detail: 'The local fix was discarded.',
+    };
+    const paused = { ...helm, on: false, one };
+    const running = {
+      ...paused,
+      one: {
+        ...one,
+        used: used === one.limit ? 0 : used,
+        phase: 'reading',
+        detail: 'Reading your project.',
+      },
+    };
+    const known = vi.fn().mockResolvedValue(running).mockResolvedValueOnce(paused);
+    const resume = vi.fn().mockResolvedValue(running);
+    const desk = openDesk(
+      project,
+      app({
+        projects: { known: async () => read },
+        board: { known: async () => board([], { tasks: [task(1, { discardedFix: true })] }) },
+        helm: { known, resume },
+      }),
+    );
+    desk.listen(() => {});
+    await settle();
+    const harbor = page(desk, { on: 'overview' });
+    expect(harbor).toContain(one.detail);
+    expect(filled(harbor)).toContainEqual([label, true]);
+    expect(resume).not.toHaveBeenCalled();
+
+    desk.acts.resume();
+    expect(filled(page(desk, { on: 'overview' }))).toContainEqual([label, false]);
+    await settle();
+    expect(resume).toHaveBeenCalledExactlyOnceWith(project.name);
+    expect(page(desk, { on: 'overview' })).toContain('Investigation in progress');
+  });
+
   it('opens Tasks when the first reading succeeds between looks at the overview', async () => {
     const known = vi.fn<Bridge['projects']['known']>();
     known.mockResolvedValue(read);

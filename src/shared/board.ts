@@ -583,6 +583,8 @@ export interface Task {
   closed?: Closed;
   /** What the owner, Helm and Forge wrote under it, the oldest first. Not there when nothing was written. */
   notes?: Note[];
+  /** A reviewed Find one bug fix was discarded. Kept until Forge works on the task again. */
+  discardedFix?: true;
   /** What Forge last did for it. Not there when Forge never worked on it, or its change was discarded. */
   forged?: Forged;
 }
