@@ -134,11 +134,9 @@ export async function beforeOne(clone: string, on = mac()): Promise<string | nul
     return checks.why === 'none'
       ? 'No supported test command was found. Add a test script before trying a fix.'
       : 'Check your package manager and lockfile before trying a fix.';
-  const issues = [
-    ...(await aboutGit(on)),
-    ...aboutPackages([clone], on),
-    ...(await aboutGh(on, true)),
-  ];
+  const [git] = await aboutGit(on);
+  if (git) return [git.text, ...git.commands].join('\n');
+  const issues = [...aboutPackages([clone], on), ...(await aboutGh(on, true))];
   return issues[0]?.text ?? null;
 }
 

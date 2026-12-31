@@ -158,6 +158,27 @@ it('reports a clean single run and a stopped preflight without starting autopilo
   expect(missing).toContain('Example only');
   expect(missing).not.toContain('Enable ongoing maintenance');
 });
+it('shows each Git setup command on its own line above Resume', () => {
+  const name = 'git config --global user.name "Your Name"';
+  const email = 'git config --global user.email "you@example.com"';
+  for (const commands of [[email], [name, email]]) {
+    const one = {
+      goal: 'Complete checkout',
+      limit: 6,
+      used: 0,
+      phase: 'stopped',
+      detail: ['Put your own in the place of the example.', ...commands].join('\n'),
+    };
+    const html = drawn({
+      profile: { found: null },
+      helm: { ...facts.helm, on: false, one },
+    }).replaceAll('&quot;', '"');
+    expect(html).toContain('Investigation paused');
+    expect(html).toContain(`<p role="status" style="white-space:pre-wrap">${one.detail}</p>`);
+    expect(html).toContain('Resume · 6 starts left');
+  }
+});
+
 /** The part of the page under one title. */
 const part = (html: string, title: string) =>
   html.split('<section').find((one) => one.includes(`>${title}</h2>`)) ?? '';

@@ -2,8 +2,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { look, type Mac } from './doctor';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeOne, look, type Mac } from './doctor';
+import { oneOf, prepareOne } from './engine/one';
+import { resumeOne } from './engine/start';
 
 let home = '';
 let bin = '';
@@ -57,6 +59,60 @@ const on = (more: Partial<Mac> = {}): Mac => ({
   ...more,
 });
 const texts = async (more?: Partial<Mac>) => (await look(root, on(more))).map(({ text }) => text);
+
+describe('beforeOne', () => {
+  beforeEach(() => {
+    project('a', ['package-lock.json']);
+    fs.writeFileSync(
+      path.join(root, 'a', 'repo', 'package.json'),
+      '{"scripts":{"test":"node --test"}}',
+    );
+    node();
+  });
+
+  it('keeps the goal and shows only the remaining Git commands on Resume', async () => {
+    signedIn();
+    git({});
+    const folder = path.join(root, 'a');
+    const goal = 'Complete checkout';
+    const io = {
+      root,
+      preflight: (clone: string) => beforeOne(clone, on()),
+      read: { models: async () => null },
+    };
+    prepareOne(folder, goal);
+    resumeOne('a', io);
+    await vi.waitFor(() => expect(oneOf(folder)?.phase).toBe('stopped'));
+    const email = 'git config --global user.email "you@example.com"';
+    expect(oneOf(folder)?.detail.split('\n').slice(1)).toEqual([
+      'git config --global user.name "Your Name"',
+      email,
+    ]);
+
+    git({ 'user.name': 'Somebody' });
+    resumeOne('a', io);
+    await vi.waitFor(() => expect(oneOf(folder)?.phase).toBe('stopped'));
+    expect(oneOf(folder)?.detail.split('\n').slice(1)).toEqual([email]);
+
+    git(all);
+    resumeOne('a', io);
+    await vi.waitFor(() =>
+      expect(oneOf(folder)).toMatchObject({
+        goal,
+        used: 0,
+        detail: 'Connect an AI tool before investigating.',
+      }),
+    );
+  });
+
+  it('keeps the GitHub CLI access instructions when authentication fails', async () => {
+    git(all);
+    program('gh', 'exit 1');
+    expect(await beforeOne(path.join(root, 'a', 'repo'), on())).toBe(
+      'Verify GitHub CLI access on this Mac before starting.',
+    );
+  });
+});
 
 describe('look', () => {
   it('finds nothing when all is in place', async () => {

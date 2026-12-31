@@ -236,7 +236,7 @@ export function OverviewScreen({
                 Regression test · <code>{patch.regression.file}</code>
               </p>
             )}
-            <p role="status">
+            <p role="status" style={{ whiteSpace: 'pre-wrap' }}>
               {pull?.end
                 ? 'See the task for the recorded GitHub result.'
                 : pull
