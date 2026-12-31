@@ -1,4 +1,5 @@
 // Stand-ins take the place of the programs: small scripts in a folder of their own.
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -74,6 +75,27 @@ describe('beforeOne', () => {
     signedIn();
     git({});
     const folder = path.join(root, 'a');
+    // Resume needs a real origin. Only the Git identity checks use the stand-in.
+    const clone = path.join(folder, 'repo');
+    const remote = path.join(home, 'remote');
+    fs.renameSync(clone, remote);
+    const run = (...args: string[]) => execFileSync('git', args, { cwd: remote, stdio: 'pipe' });
+    run('init', '--quiet');
+    run('add', '-A');
+    run(
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '--quiet',
+      '-m',
+      'Add a test command',
+    );
+    run('clone', '--quiet', remote, clone);
+
     const goal = 'Complete checkout';
     const io = {
       root,

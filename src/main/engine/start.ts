@@ -17,7 +17,7 @@ import {
   readers,
   type Io as ReadIo,
 } from './profile';
-import { add as addProject, projectsRoot, target, type Io as AddIo } from './project';
+import { add as addProject, projectsRoot, refresh, target, type Io as AddIo } from './project';
 import { routeDelivery } from './sentinelPolicy';
 import { requestedAutonomy, saveAutonomy, sameSender } from './autonomy';
 import { automatic } from '../../shared/autonomy';
@@ -98,7 +98,7 @@ const reviewed = {
 
 // This flow owns no recurring timers. An interrupted pass stays on disk until
 // the owner resumes it, even when an AI tool becomes available again.
-function investigate(project: Project, folder: string, io: Partial<Io>) {
+function investigate(project: Project, folder: string, io: Partial<Io>, resuming = false) {
   const { root = projectsRoot } = io;
   const { name } = project;
   const run = oneOf(folder);
@@ -119,15 +119,28 @@ function investigate(project: Project, folder: string, io: Partial<Io>) {
           });
         };
         try {
-          const issue = await (io.preflight ?? beforeOne)(path.join(folder, 'repo'));
+          const clone = path.join(folder, 'repo');
+          const readIo = { ...io.read, root };
+          if (resuming) {
+            if (stopped()) return hold('Stopped before the project reading.');
+            const refused = await refresh(clone).catch(() => true);
+            if (stopped()) return hold('Stopped before the project reading.');
+            if (refused)
+              return hold(
+                'Could not fetch the latest code. Check your connection and GitHub access, then resume.',
+              );
+            // Read the same checkout that passes preflight without fetching it a second time.
+            readIo.refresh = async () => null;
+          }
+          const issue = await (io.preflight ?? beforeOne)(clone);
           if (issue) return hold(issue);
           if (stopped()) return hold('Stopped before the project reading.');
-          if (!(await (io.read?.models ?? readers)())?.length)
+          if (!(await (readIo.models ?? readers)())?.length)
             return hold('Connect an AI tool before investigating.');
           if (stopped()) return hold('Stopped before the project reading.');
           if (!readingOf(name, root).profile) {
             updateOne(folder, { phase: 'reading', detail: 'Reading your project.' });
-            const read = await readProject(name, { ...io.read, root });
+            const read = await readProject(name, readIo);
             if (!read.ok || stopped()) return hold('The project reading did not finish.');
           }
           let task = boardOf(name, root).tasks.find((t) => t.id === run.task);
@@ -194,7 +207,7 @@ export function resumeOne(name: unknown, io: Partial<Io> = {}) {
   if (run.used >= run.limit || run.phase === 'clean' || task?.closed) {
     prepareOne(folder, run.goal, task && !task.closed ? task.id : undefined);
   } else updateOne(folder, { phase: 'reading', detail: 'Resuming the investigation.' });
-  investigate(project, folder, io);
+  investigate(project, folder, io, true);
 }
 
 /**
