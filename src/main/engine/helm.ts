@@ -1211,7 +1211,9 @@ function load(folder: string): Saved {
     Math.max(runs.radar, runs.beacon, runs.signal) < 10000
       ? { runs: { start: runs.start, radar: runs.radar, beacon: runs.beacon, signal: runs.signal } }
       : {}),
-    on: saved['on'] === true,
+    // An interrupted switch or failed rollback can leave both files. Until one.json is
+    // retired, the investigation still owns the project, including on the next tick.
+    on: saved['on'] === true && !fs.existsSync(path.join(folder, 'one.json')),
     forge: saved['forge'] === true,
     radar: saved['radar'] === undefined || saved['radar'] === true,
     beacon: saved['beacon'] === true,
@@ -2752,13 +2754,15 @@ function set(
   if (!project) return nothing();
   const folder = path.join(root, project.name);
   // An owner who turns a switch has chosen, and no start turns it another way later.
-  const saved = { ...load(folder), [what]: to === true };
+  const before = load(folder);
+  const saved = { ...before, [what]: to === true };
   delete saved.owed;
-  const one = statusOf(folder);
-  if (what === 'on' && to === true && one) {
+  const one = what === 'on' && to === true && statusOf(folder);
+  if (one) {
     if (one.phase !== 'clean' && one.phase !== 'review')
       return helmOf(folder, project, root, new Date());
-    finishOne(folder);
+    if (saved.shut)
+      throw new Error('Cannot enable maintenance. The file helm.json cannot be read.');
     saved.radar = true;
     saved.forge = true;
     saved.signal = false;
@@ -2774,7 +2778,21 @@ function set(
     );
   }
   if (what === 'forge') delete saved.asks;
-  save(folder, saved);
+  if (one) {
+    try {
+      save(folder, saved);
+      try {
+        finishOne(folder);
+      } catch (error) {
+        save(folder, before);
+        throw error;
+      }
+    } catch (error) {
+      throw new Error('Could not enable maintenance. Your investigation is still saved.', {
+        cause: error,
+      });
+    }
+  } else save(folder, saved);
   return helmOf(folder, project, root, new Date());
 }
 

@@ -256,6 +256,54 @@ describe('Find one bug', () => {
       }
     },
   );
+  it.each(['save', 'cleanup', 'rollback'])(
+    'keeps the investigation and allows another try when maintenance %s fails',
+    async (failure) => {
+      const { root, io, put, file, has } = world();
+      expect((await addOnly(REPO, { ...io.add, root })).ok).toBe(true);
+      const folder = path.join(root, 'thing');
+      const one = { goal, phase: 'review', task: 1, detail: 'Review the fix.', used: 4, limit: 6 };
+      const before = { on: false, radar: false, forge: false, signal: true, limit: 2 };
+      put('thing', 'one.json', one);
+      put('thing', 'helm.json', before);
+
+      const rename = fs.renameSync;
+      const remove = fs.rmSync;
+      let writes = 0;
+      const saving = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+        if (to === path.join(folder, 'helm.json')) {
+          writes++;
+          if (failure === 'save' || (failure === 'rollback' && writes === 2))
+            throw new Error('No room');
+        }
+        rename(from, to);
+      });
+      const cleanup = vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+        if (failure !== 'save' && target === path.join(folder, 'one.json'))
+          throw new Error('Cannot remove investigation');
+        remove(target, options);
+      });
+      try {
+        expect(() => turn('thing', true, root)).toThrow(/maintenance/);
+      } finally {
+        cleanup.mockRestore();
+        saving.mockRestore();
+      }
+
+      expect(helmOf('thing', root)).toMatchObject({ on: false, one });
+      if (failure === 'rollback') expect(file('thing', 'helm.json').on).toBe(true);
+      else expect(file('thing', 'helm.json')).toMatchObject(before);
+
+      turn('thing', true, root);
+      expect(helmOf('thing', root)).toMatchObject({
+        on: true,
+        radar: { on: true },
+        forge: { on: true },
+        signal: { on: false },
+      });
+      expect(has('thing', 'one.json')).toBe(false);
+    },
+  );
   it.each([
     'maintenance',
     { mode: 'full', delivery: 'review' },
