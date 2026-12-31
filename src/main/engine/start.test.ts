@@ -6,9 +6,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { stand } from '../../../test/stand';
 import type { Forged, Ran, Task } from '../../shared/board';
 import type { First } from '../../shared/helm';
 import type { Sought } from '../../shared/signal';
+import { beforeOne } from '../doctor';
 import { Later, type Job } from './ask';
 import { known as beaconOf } from './beacon';
 import { forged, known as boardOf } from './board';
@@ -26,13 +28,14 @@ import {
   turnRadar,
 } from './helm';
 import { known as mailOf } from './mail';
+import { reserveAttempt } from './one';
 import { load as profileOf } from './profile';
 import { add as addOnly, list } from './project';
 import { known as releaseOf, turn as turnRelease } from './release';
 import { policy } from './sentinelPolicy';
 import { known as servicesOf, turnGithub, turnSpeed } from './services';
 import { known as signalOf } from './signal';
-import { add, known, read, type Io } from './start';
+import { add, known, read, resumeOne, type Io } from './start';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -179,15 +182,19 @@ let source = '';
 function origin(): string {
   if (source && fs.existsSync(source)) return source;
   source = temp('gritship-origin-');
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: source, stdio: 'pipe' });
-  git('init', '--quiet');
+  execFileSync('git', ['init', '--quiet'], { cwd: source, stdio: 'pipe' });
   fs.writeFileSync(path.join(source, 'README.md'), '# A product\n');
+  commit(source, 'first');
+  return source;
+}
+
+function commit(cwd: string, message: string) {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe' });
   git('add', '-A');
   git(
     ...['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false'],
-    ...['commit', '--quiet', '-m', 'first'],
+    ...['commit', '--quiet', '-m', message],
   );
-  return source;
 }
 
 describe('Find one bug', () => {
@@ -198,6 +205,7 @@ describe('Find one bug', () => {
       const { io, root, order, put, good } = world();
       const scan = vi.fn(async (name: string, action: string) => {
         expect(action).toBe(goal);
+        reserveAttempt();
         const board = await io.helm!.radar!(name);
         if (result === 'clean') put(name, 'board.json', { tasks: [], last: good(0) });
         else
@@ -211,7 +219,7 @@ describe('Find one bug', () => {
         REPO,
         {
           ...io,
-          preflight: async () => (result === 'missing tests' ? 'No test command' : null),
+          preflight: result === 'missing tests' ? beforeOne : async () => null,
           scan,
         },
         undefined,
@@ -247,12 +255,58 @@ describe('Find one bug', () => {
         (await turnRelease('thing', true, 'example.com', { root, look: async () => true })).ok,
       ).toBe(false);
       expect(releaseOf('thing', root).on).toBe(false);
+      const projects = list(root);
       if (result !== 'clean') {
         expect(turn('thing', true, root).on).toBe(false);
-        expect(get().one?.goal).toBe(goal);
+        const saved = get().one;
+        expect(saved?.goal).toBe(goal);
+        if (result === 'unproved') expect(saved).toMatchObject({ task: 1, used: 1 });
+        else {
+          expect(saved?.detail).toContain('No supported test command');
+          expect(saved?.used).toBe(0);
+        }
+
+        const remote = origin();
+        const offline = path.join(path.dirname(root), 'offline');
+        fs.renameSync(remote, offline);
+        const preflight = vi.fn(beforeOne);
+        resumeOne('thing', { ...io, preflight, scan });
+        await vi.waitFor(() => expect(get().one?.phase).toBe('stopped'));
+        expect(get().one).toEqual({
+          ...saved,
+          detail: expect.stringMatching(/fetch.*GitHub access.*resume/i),
+        });
+        expect(preflight).not.toHaveBeenCalled();
+        expect(order).toEqual(before);
+        expect(list(root)).toEqual(projects);
+        fs.renameSync(offline, remote);
       } else {
         expect(turn('thing', true, root)).toMatchObject({ on: true, signal: { on: false } });
         expect(get().one).toBeUndefined();
+      }
+      if (result === 'missing tests') {
+        const remote = origin();
+        fs.writeFileSync(path.join(remote, 'package.json'), '{"scripts":{"test":"node --test"}}');
+        fs.writeFileSync(path.join(remote, 'package-lock.json'), '{}');
+        commit(remote, 'Add a test command');
+
+        // Only the machine checks use stand-ins. The clone and its remote use real git.
+        const bin = temp('gritship-tools-');
+        stand(path.join(bin, 'git'), 'echo Test');
+        stand(path.join(bin, 'gh'), 'exit 0');
+        stand(path.join(bin, 'node'), 'exit 0');
+        fs.writeFileSync(path.join(bin, 'npm-cli.js'), '');
+        fs.symlinkSync('npm-cli.js', path.join(bin, 'npm'));
+        const preflight = vi.fn((clone: string) =>
+          beforeOne(clone, { dirs: [bin], xcode: '', free: async () => null }),
+        );
+        resumeOne('thing', { ...io, preflight, scan });
+        await vi.waitFor(() => expect(get().one?.phase).toBe('stopped'));
+        expect(preflight).toHaveBeenCalledWith(path.join(root, 'thing', 'repo'));
+        expect(preflight).toHaveResolvedWith(null);
+        expect(order).toEqual(['read thing', 'radar thing', 'forge thing']);
+        expect(get().one).toMatchObject({ goal, task: 1, used: 1 });
+        expect(list(root)).toEqual(projects);
       }
     },
   );
