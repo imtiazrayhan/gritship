@@ -144,8 +144,6 @@ export function ForgeScreen({ desk, state }: Screen) {
               ) : (
                 <Launch
                   viaPull={helm?.sentinel?.requirePull}
-                  // A new saved address is a new start for what the field shows.
-                  key={release.url ?? ''}
                   release={release}
                   doing={doing.release === true}
                   said={said.release ?? null}
