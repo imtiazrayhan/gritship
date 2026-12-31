@@ -22,5 +22,5 @@ export interface Services {
  * too, and that is the one of the release. So the release is here as it is after the turn.
  */
 export type Timed = { services: Services; release: Release } & (
-  { ok: true } | { ok: false; why: Extract<Unturned, 'unknown' | 'link'> }
+  { ok: true } | { ok: false; why: Extract<Unturned, 'unknown' | 'link'> | 'verify' }
 );

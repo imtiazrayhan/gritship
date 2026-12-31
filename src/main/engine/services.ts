@@ -87,8 +87,9 @@ export function turnSpeed(name: unknown, on: unknown, url: unknown, root = proje
   const now = () => ({ services: known(name, root), release: releaseOf(name, root) });
   if (!project) return { ok: false, why: 'unknown', ...now() };
   const folder = path.join(root, project.name);
-  if (on === true && project.repo && !namePage(folder, url)) {
-    return { ok: false, why: 'link', ...now() };
+  if (on === true && project.repo) {
+    const why = namePage(folder, url);
+    if (why) return { ok: false, why, ...now() };
   }
   save(folder, { ...stateOf(folder), speed: on === true });
   return { ok: true, ...now() };

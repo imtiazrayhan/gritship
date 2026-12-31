@@ -98,7 +98,11 @@ export const livePage = (project: Pick<Project, 'repo' | 'site'>, folder: string
 // The Standard switch used to be set by a successful URL check. Only a
 // deliberate grant can distinguish a release from monitoring on those Macs.
 export function effective(folder: string): Release {
-  const { on, approved, suspended, ...checks } = stateOf(folder);
+  return resolveRelease(folder, stateOf(folder));
+}
+
+function resolveRelease(folder: string, saved: StoredRelease): Release {
+  const { on, approved, suspended, ...checks } = saved;
   const choice = autonomyOf(folder);
   const viaPull = policy(folder).requirePull;
   const route = viaPull ? 'merge' : 'direct';
@@ -127,22 +131,16 @@ function save(folder: string, release: StoredRelease): void {
   write(fileOf(folder), release);
 }
 
-/**
- * Names the live page of a repo for what looks at it besides a release. The switch and the script
- * stay as they are. While the release is on, the address stays too: a release is tested on that
- * page, and only `turn` and `setUrl` look whether a page answers. Returns false if the release is
- * on without a saved page or the new address is invalid.
- */
-export function namePage(folder: string, url: unknown): boolean {
+/** Page speed can reuse a release page, but cannot verify a new one for automatic releases. */
+export function namePage(folder: string, url: unknown): 'link' | 'verify' | undefined {
   const now = effective(folder);
-  if (now.on) return now.url !== null;
-  const choice = autonomyOf(folder);
-  if (choice && automatic(choice, 'releases')) return false;
+  if (now.on) return now.url === null ? 'link' : undefined;
   const to = target(url);
-  if (to.kind !== 'site') return false;
+  if (to.kind !== 'site') return 'link';
+  const choice = autonomyOf(folder);
+  if (choice && automatic(choice, 'releases')) return 'verify';
   verifying.delete(folder);
   save(folder, { on: false, url: to.url, script: now.script, workflow: now.workflow });
-  return true;
 }
 
 /**
@@ -387,14 +385,13 @@ export function choose(
 
 /**
  * Updates the single Live Website URL of a repo project (shared by Page Speed and Auto-deploy).
- * If Auto-deploy is currently on, verifies the new URL answers before switching.
+ * Verifies the new page before saving it whenever automatic releases would use it.
  */
 export async function setUrl(name: unknown, url: unknown, io: Partial<Io> = {}): Promise<Turned> {
   const { root = projectsRoot, look = fineOutside } = io;
   const project = find(name, root);
   if (!project) return { ok: false, why: 'unknown', release: OFF };
   const folder = path.join(root, project.name);
-  const now = effective(folder);
   const not = (why: Unturned): Turned => ({ ok: false, why, release: effective(folder) });
   if (!project.repo) return not('repo');
   if (typeof url !== 'string') return not('link');
@@ -402,11 +399,15 @@ export async function setUrl(name: unknown, url: unknown, io: Partial<Io> = {}):
   const to = target(trimmed);
   if (trimmed && to.kind !== 'site') return not('link');
   const page = to.kind === 'site' ? to.url : null;
-  if (now.on && !page) return not('link');
+  // Check the proposed page against the same grants and holds as known(). For a removal,
+  // the current switch decides whether the page is still required.
+  const stored = stateOf(folder);
+  const active = resolveRelease(folder, page ? { ...stored, url: page } : stored).on;
+  if (active && !page) return not('link');
   const operation = Symbol();
   verifying.set(folder, operation);
   try {
-    if (now.on && page && !(await look(page))) return not('down');
+    if (active && page && !(await look(page))) return not('down');
     const current = find(name, root);
     if (
       verifying.get(folder) !== operation ||
@@ -417,7 +418,7 @@ export async function setUrl(name: unknown, url: unknown, io: Partial<Io> = {}):
       return not('changed');
     const fresh = stateOf(folder);
     const choice = autonomyOf(folder);
-    if (!now.on && choice && automatic(choice, 'releases')) fresh.suspended = true;
+    if (!active && choice && automatic(choice, 'releases')) fresh.suspended = true;
     save(folder, { ...fresh, url: page });
     return { ok: true, release: effective(folder) };
   } finally {

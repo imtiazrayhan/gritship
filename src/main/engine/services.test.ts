@@ -279,6 +279,33 @@ describe('the switch of page speed', () => {
     expect(saved(root)).toEqual({ on: false, url });
   });
 
+  it('cannot start automatic releases by supplying the missing page for a script', async () => {
+    const root = projects();
+    saveAutonomy(path.join(root, 'thing'), { mode: 'full' });
+    const held = { on: false, url: null, script: 'test:live' };
+    release(root, held);
+
+    expect(turnSpeed('thing', true, 'not a page', root)).toMatchObject({
+      ok: false,
+      why: 'link',
+    });
+    expect(turnSpeed('thing', true, url, root)).toMatchObject({
+      ok: false,
+      why: 'verify',
+      services: { speed: false },
+      release: held,
+    });
+    expect(fs.existsSync(fileOf(root))).toBe(false);
+    expect(saved(root)).toEqual(held);
+
+    await setUrl('thing', url, { root, look: async () => true });
+    expect(turnSpeed('thing', true, 'https://other.example/', root)).toMatchObject({
+      ok: true,
+      services: { speed: true },
+      release: { on: true, url, script: 'test:live' },
+    });
+  });
+
   it('requires the owner to save a page in Project while automatic releases are on', async () => {
     const root = projects();
     saveAutonomy(path.join(root, 'thing'), { mode: 'custom', automatic: ['releases'] });
