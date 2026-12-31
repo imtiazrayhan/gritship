@@ -349,7 +349,7 @@ it.each(['full', 'custom'] as const)(
 
 describe('the live website URL of a new project', () => {
   afterEach(() => vi.unstubAllGlobals());
-  it('defaults a repository to a focused local investigation, and offers only scanning on a website', async () => {
+  it('defaults a repository to a focused local investigation, and keeps repository work out of a website scan', async () => {
     const given = vi.fn(async () => ({ ok: true, project: code }));
     vi.stubGlobal('window', { gritship: { projects: { add: given } } });
     const screen = <ProjectsScreen ai={ai} projects={[]} said={null} load={async () => {}} />;
@@ -381,6 +381,9 @@ describe('the live website URL of a new project', () => {
     );
     const site = page.drawn(screen);
     expect(site).not.toContain('id="automation"');
+    expect(site).not.toContain('id="project-mode"');
+    expect(site).not.toContain('id="delivery"');
+    expect(site).toContain('Social and outreach automation');
     expect(site).not.toContain('id="add-live-url"');
     expect(site).not.toContain('id="goal"');
     expect(site).toContain('Website scan');
@@ -421,6 +424,196 @@ describe('the live website URL of a new project', () => {
       'direct',
     );
     expect(page.drawn(screen)).toContain('without a pull request');
+  });
+
+  it.each(['standard', 'full', 'custom'])(
+    'shows only website automation in %s mode until a GitHub link is entered',
+    async (mode) => {
+      const screen = <ProjectsScreen ai={ai} projects={[]} said={null} load={async () => {}} />;
+      page.drawn(screen);
+      await page.does(
+        page.part('input', (p) => p.id === 'link'),
+        'onChange',
+        'https://www.example.com/shop',
+      );
+      page.drawn(screen);
+      await page.does(
+        page.part('select', (p) => p.id === 'website-automation'),
+        'onChange',
+        mode,
+      );
+      const website = page.drawn(screen);
+      expect(website).toContain('Website scan');
+      expect(website).toContain('cannot change code or release it.');
+      expect(website).not.toContain('id="delivery"');
+      expect(website).not.toContain('Eligible changes');
+      expect(website).not.toMatch(/add-live-url|deploy-hint|auto-deploy|main branch|pull requests/);
+      expect(website).not.toContain('automatic retries');
+      const areas = permissions.filter((key) => website.includes('name="' + key + '"'));
+      expect(areas).toEqual(mode === 'custom' ? ['social', 'outreach'] : []);
+      if (mode === 'full') {
+        expect(website).toContain('Social posts are saved in Drafts');
+        expect(website).toContain('Send new outreach from');
+      } else {
+        expect(website).not.toContain('Send new outreach from');
+      }
+
+      await page.does(
+        page.part('input', (p) => p.id === 'link'),
+        'onChange',
+        'github.com/o/thing',
+      );
+      const once = page.drawn(screen);
+      expect(once).toContain('Find one bug');
+      expect(once).toContain('id="add-live-url"');
+      expect(once).not.toContain('id="automation"');
+      await page.does(
+        page.part('select', (p) => p.id === 'project-mode'),
+        'onChange',
+        'ongoing',
+      );
+      const repo = page.drawn(screen);
+      expect(page.part('select', (p) => p.id === 'automation').value).toBe(mode);
+      expect(repo).toContain('id="add-live-url"');
+      if (mode === 'standard') {
+        expect(repo).toContain('never enable auto-deploy to the main branch');
+      } else if (mode === 'full') {
+        expect(repo).toContain('automatic retries');
+        expect(repo).toContain('You review and merge pull requests.');
+        expect(page.part('select', (p) => p.id === 'delivery').value).toBe('review');
+        await page.does(
+          page.part('select', (p) => p.id === 'delivery'),
+          'onChange',
+          'direct',
+        );
+        expect(page.drawn(screen)).toContain('Eligible changes can reach main');
+      } else {
+        for (const key of permissions) expect(repo).toContain('name="' + key + '"');
+        expect(repo).toContain('GritShip leaves pull requests for you to merge.');
+      }
+    },
+  );
+
+  it('drops the live URL and repository permissions when switching to a website', async () => {
+    const given = vi.fn(async () => ({ ok: true, project: site }));
+    vi.stubGlobal('window', { gritship: { projects: { add: given } } });
+    const screen = <ProjectsScreen ai={ai} projects={[]} said={null} load={async () => {}} />;
+    for (const [id, text] of [
+      ['link', 'git@github.com:o/thing.git'],
+      ['add-live-url', 'product.example'],
+    ]) {
+      page.drawn(screen);
+      await page.does(
+        page.part('input', (p) => p.id === id),
+        'onChange',
+        text,
+      );
+    }
+    page.drawn(screen);
+    await page.does(
+      page.part('select', (p) => p.id === 'project-mode'),
+      'onChange',
+      'ongoing',
+    );
+    page.drawn(screen);
+    await page.does(
+      page.part('select', (p) => p.id === 'automation'),
+      'onChange',
+      'custom',
+    );
+    for (const key of ['bugs', 'releases', 'social', 'outreach']) {
+      page.drawn(screen);
+      await page.does(
+        page.part('input', (p) => p.name === key),
+        'onChange',
+      );
+    }
+    expect(page.drawn(screen)).toContain('Only Sentinel can merge eligible pull requests');
+    await page.does(
+      page.part('input', (p) => p.id === 'link'),
+      'onChange',
+      'example.com',
+    );
+    const website = page.drawn(screen);
+    expect(website).toContain('Social posts stay in Drafts');
+    expect(website).toContain('Send new outreach from');
+    expect(website).not.toContain('main branch');
+    expect(website).not.toContain('id="delivery"');
+    await page.does(
+      page.part('input', (p) => p.id === 'link'),
+      'onChange',
+      'github.com/o/thing',
+    );
+    page.drawn(screen);
+    expect(page.part('input', (p) => p.id === 'add-live-url').value).toBe('');
+    await page.does(
+      page.part('select', (p) => p.id === 'project-mode'),
+      'onChange',
+      'ongoing',
+    );
+    expect(page.drawn(screen)).toContain('GritShip leaves pull requests for you to merge.');
+    for (const key of ['bugs', 'releases']) {
+      expect(page.part('input', (p) => p.name === key).checked).toBe(false);
+    }
+    await page.does(
+      page.part('input', (p) => p.id === 'link'),
+      'onChange',
+      'example.com',
+    );
+    page.drawn(screen);
+    await page.does(page.part('form'), 'onSubmit');
+    expect(given.mock.calls).toEqual([
+      ['example.com', undefined, { mode: 'custom', automatic: ['social', 'outreach'] }],
+    ]);
+  });
+
+  it('keeps the live URL and repository choices while typing a GitHub link', async () => {
+    const screen = <ProjectsScreen ai={ai} projects={[]} said={null} load={async () => {}} />;
+    page.drawn(screen);
+    await page.does(
+      page.part('input', (p) => p.id === 'link'),
+      'onChange',
+      'github.com/o/thing',
+    );
+    page.drawn(screen);
+    await page.does(
+      page.part('select', (p) => p.id === 'project-mode'),
+      'onChange',
+      'ongoing',
+    );
+    page.drawn(screen);
+    await page.does(
+      page.part('input', (p) => p.id === 'add-live-url'),
+      'onChange',
+      'product.example',
+    );
+    page.drawn(screen);
+    await page.does(
+      page.part('select', (p) => p.id === 'automation'),
+      'onChange',
+      'custom',
+    );
+    for (const key of ['bugs', 'releases']) {
+      page.drawn(screen);
+      await page.does(
+        page.part('input', (p) => p.name === key),
+        'onChange',
+      );
+    }
+    for (const link of ['github.c', 'github.co', 'github.com/you/repo']) {
+      page.drawn(screen);
+      await page.does(
+        page.part('input', (p) => p.id === 'link'),
+        'onChange',
+        link,
+      );
+    }
+    page.drawn(screen);
+    expect({
+      liveUrl: page.part('input', (p) => p.id === 'add-live-url').value,
+      bugs: page.part('input', (p) => p.name === 'bugs').checked,
+      releases: page.part('input', (p) => p.name === 'releases').checked,
+    }).toEqual({ liveUrl: 'product.example', bugs: true, releases: true });
   });
 
   it.each(['custom', 'full'])(

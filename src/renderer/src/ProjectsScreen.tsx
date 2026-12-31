@@ -3,11 +3,11 @@ import { flushSync } from 'react-dom';
 import type { Entry } from '../../shared/activity';
 import { automatic, type Autonomy } from '../../shared/autonomy';
 import { ONE_LIMIT } from '../../shared/one';
-import { target } from '../../shared/target';
-import { Automation } from './Automation';
+import { Automation, websiteChoice } from './Automation';
 import type { AiState } from '../../shared/ai';
 import type { Bridge } from '../../shared/bridge';
 import type { Added, Project } from '../../shared/project';
+import { target } from '../../shared/target';
 import { LEAD, next, problem, STARTS, unseen, where, type Problem } from './adding';
 import { Command } from './Command';
 import { totalWaiting } from './counting';
@@ -227,8 +227,9 @@ function Add({
   const once = kind === 'repo' && !ongoing;
   const website = kind === 'site';
   const [liveUrl, setLiveUrl] = useState('');
-  const [choice, change] = useState<Autonomy>();
-  const releases = choice && automatic(choice, 'releases');
+  const [selected, change] = useState<Autonomy>();
+  const choice = website ? websiteChoice(selected) : ongoing ? selected : undefined;
+  const releases = !website && choice && automatic(choice, 'releases');
   const sends = choice?.sender;
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState<Problem | null>(null);
@@ -246,11 +247,23 @@ function Add({
     };
   }, []);
 
+  const updateLink = (value: string) => {
+    setLink(value);
+    const next = target(value);
+    if (next.kind !== 'site') return;
+    // While typing github.com, the partial host can already look like a website.
+    if ('github.com'.startsWith(next.host) && next.url.endsWith(next.host + '/')) return;
+    setLiveUrl('');
+    setGoal('');
+    setOngoing(false);
+    change(websiteChoice);
+  };
+
   const pickFolder = async () => {
     setTrouble(null);
     try {
       const picked = await window.gritship.projects.pickFolder();
-      if (picked.ok) setLink(picked.url);
+      if (picked.ok) updateLink(picked.url);
       else if (picked.why) setTrouble({ text: picked.why, command: null });
     } catch (error) {
       setTrouble(problem('failed', words(error)));
@@ -262,18 +275,19 @@ function Add({
     if (once && !goal.trim()) return;
     setBusy(true);
     setTrouble(null);
-    const trimmedLive = liveUrl.trim();
+    const trimmedLive = website ? '' : liveUrl.trim();
     let warning: string | null = null;
     const why = await enter(
       link,
       async (given) => {
-        const added = website
-          ? await window.gritship.projects.add(given)
-          : await window.gritship.projects.add(
-              given,
-              trimmedLive || undefined,
-              once ? { mode: 'once', goal: goal.trim() } : (choice ?? 'maintenance'),
-            );
+        const added =
+          website && !choice
+            ? await window.gritship.projects.add(given)
+            : await window.gritship.projects.add(
+                given,
+                trimmedLive || undefined,
+                once ? { mode: 'once', goal: goal.trim() } : (choice ?? 'maintenance'),
+              );
         if (added.ok && added.liveIssue) {
           const { name } = added.project;
           warning =
@@ -306,7 +320,7 @@ function Add({
     <Panel title="Add a project">
       <div className="body project-setup">
         <div id="project-starts">
-          {first && <p className="about">{LEAD}</p>}
+          {first && !website && <p className="about">{LEAD}</p>}
           {kind === 'none' && (
             <p>
               <strong>Find one bug</strong> in a GitHub repository. Choose a user action and inspect
@@ -363,12 +377,6 @@ function Add({
                     ? 'Signal can send new outreach automatically from ' + sends.address + '.'
                     : STARTS.mail}
                 </li>
-                {choice && (
-                  <li>
-                    Website-only projects can find work and write drafts. Editing and releasing
-                    require a repository.
-                  </li>
-                )}
               </ul>
             </>
           )}
@@ -382,7 +390,7 @@ function Add({
                   id="link"
                   type="text"
                   value={link}
-                  onChange={(event) => setLink(event.target.value)}
+                  onChange={(event) => updateLink(event.target.value)}
                   placeholder="github.com/you/your-repo"
                   {...PLAIN}
                   autoFocus={first}
@@ -407,7 +415,7 @@ function Add({
                   disabled={busy}
                   onChange={(e) => {
                     setOngoing(e.target.value === 'ongoing');
-                    change(undefined);
+                    if (e.target.value === 'once') change(undefined);
                   }}
                 >
                   <option value="once">Find one bug</option>
@@ -452,8 +460,8 @@ function Add({
                 </p>
               </div>
             )}
-            {kind === 'repo' && !once && (
-              <Automation choice={choice} change={change} locked={busy} />
+            {(website || (kind === 'repo' && ongoing)) && (
+              <Automation choice={choice} change={change} locked={busy} repo={!website} />
             )}
             <div className="row">
               <button
@@ -489,7 +497,9 @@ function Add({
               ...(busy
                 ? [
                     {
-                      text: 'Checking the link. To clone a repo can take a few minutes.',
+                      text: website
+                        ? 'Checking the link.'
+                        : 'Checking the link. To clone a repo can take a few minutes.',
                       problem: false,
                     },
                   ]
@@ -498,7 +508,7 @@ function Add({
             ]}
           />
           {trouble?.command && <Command text={trouble.command} />}
-          {!first && (
+          {!first && !website && (
             <More title="What GritShip does with the link">
               <p className="about">{LEAD}</p>
             </More>
