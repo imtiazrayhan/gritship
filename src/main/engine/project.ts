@@ -267,16 +267,15 @@ async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<A
   const same = projects.find((known) => known.repo?.toLowerCase() === address.toLowerCase());
   if (same) return no('exists', same.name);
   const short = to.repo.toLowerCase();
-  const candidates = [short, `${to.owner.toLowerCase()}-${short}`];
-  const name = candidates.find(
-    (free) => !free.startsWith('.') && !fs.existsSync(path.join(root, free)),
-  );
+  const long = `${to.owner.toLowerCase()}-${short}`;
+  const candidates: [string, ...string[]] = short.startsWith('.') ? [long] : [short, long];
+  const name = candidates.find((free) => !fs.existsSync(path.join(root, free)));
   if (!name) {
     for (const candidate of candidates) {
       const owner = folderOwner(root, projects, candidate);
       if (owner) return no('shared-folder', owner.name);
     }
-    return no('taken', shown(path.join(root, short)));
+    return no('taken', shown(path.join(root, candidates[0])));
   }
   // git would fill the disk up and then fail, and every program of the Mac needs some of it.
   if (await full()) return no('space');
