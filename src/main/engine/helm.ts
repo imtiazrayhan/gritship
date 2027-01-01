@@ -2854,6 +2854,11 @@ export function pauseAll(root = projectsRoot): number {
   for (const project of list(root)) {
     const folder = path.join(root, project.name);
     const saved = load(folder);
+    if (saved.shut) {
+      left.push(project.name);
+      why ||= 'The file helm.json cannot be read.';
+      continue;
+    }
     if (!saved.on && !saved.owed) continue;
     const next = { ...saved, on: false };
     delete next.owed;

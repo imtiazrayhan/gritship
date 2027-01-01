@@ -5491,7 +5491,9 @@ describe('turn', () => {
     // What the file says is not known, so Helm counts as off. That is not written down.
     expect(turn('thing', false, root)).toMatchObject({ on: false, rounds: [] });
     expect(turnBeacon('thing', false, root)).toMatchObject({ on: false });
-    expect(pauseAll(root)).toBe(0);
+    expect(() => pauseAll(root)).toThrow(
+      'Helm may still be on for thing. The file helm.json cannot be read.',
+    );
 
     fs.chmodSync(file(root, 'helm'), 0o600);
     expect(fs.readFileSync(file(root, 'helm'), 'utf8')).toBe(before);
@@ -6758,6 +6760,25 @@ describe('pauseAll', () => {
     const project = list(root).find((one) => one.name === 'thing')!;
     expect(begin(project, folder)).toBe(false);
     expect(known('thing', root).on).toBe(false);
+  });
+
+  it.skipIf(process.getuid?.() === 0)('pauses the rest when one file cannot be read', () => {
+    const root = projects();
+    turn('example.com', true, root);
+    turn('thing', true, root);
+    const shut = file(root, 'helm', 'example.com');
+    const before = fs.readFileSync(shut, 'utf8');
+    fs.chmodSync(shut, 0o000);
+
+    try {
+      expect(() => pauseAll(root)).toThrow(/^Helm may still be on for example\.com\./);
+    } finally {
+      fs.chmodSync(shut, 0o600);
+    }
+
+    expect(known('thing', root).on).toBe(false);
+    expect(fs.readFileSync(shut, 'utf8')).toBe(before);
+    expect(known('example.com', root).on).toBe(true);
   });
 
   it('goes on after a project whose switch cannot be written, and names that project', () => {
