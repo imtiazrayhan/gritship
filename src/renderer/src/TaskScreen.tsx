@@ -518,7 +518,7 @@ export function TaskScreen({
                 key={as}
                 type="button"
                 className="button"
-                disabled={locked}
+                disabled={locked || active.task === id}
                 onClick={() => acts.close(id, as)}
               >
                 {verdict(as)}
@@ -534,6 +534,9 @@ export function TaskScreen({
         )}
         {action}
       </Head>
+      {!task.closed && active.task === id && (
+        <p className="note">Stop the job or wait for it to finish before closing this task.</p>
+      )}
       {feedback}
       {(task.forged?.ok || active.task === id) && (
         <Strip stages={steps(task, forge, release, beacon?.work)} />

@@ -678,7 +678,7 @@ function start(): void {
   // The number of a task is only compared with the numbers on the board, and the words of the
   // user are cut to size where they are read.
   answer('board:close', (name, id, as) => {
-    const did = close(name, id, as);
+    const did = close(name, id, as, undefined, atWork);
     // The work folder of a closed task goes when GitHub holds all that is in it.
     if (did.ok) void tidyWork(name);
     return did;
