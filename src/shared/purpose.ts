@@ -83,9 +83,9 @@ export const daysAfter: Record<Metric, number> = {
 
 export function verificationPlan(task: Task) {
   if (task.repairs) return 'Reproduce the failing script and run it again after the repair.';
-  if (task.defect) return guide.Build.measure;
   if (task.kind === 'content')
     return 'Check the rendered page, claims, links and the reader’s next step.';
+  if (task.defect) return guide.Build.measure;
   const aim = objective(task);
   return aim === 'Build'
     ? 'Exercise the changed path and check that a boundary case still works.'
