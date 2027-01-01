@@ -4,6 +4,7 @@ import type { PullRequest, Revision } from '../../shared/sentinel';
 import { isRecord } from './ask';
 import { json } from './audit';
 import { isDate } from './board';
+import { prose } from './diffGate';
 import { exec, halted } from './exec';
 import { visible } from './fence';
 import { line } from './profile';
@@ -333,6 +334,7 @@ function comparison(
     minus = 0;
   const parts: string[] = [];
   const changes: string[] = [];
+  const paths: string[] = [];
   const settings =
     verified &&
     [...verified.keys()].some((path) => path === 'turbo.json' || /^vitest\.config\./.test(path));
@@ -372,6 +374,8 @@ function comparison(
       throw partial();
     plus += file.additions;
     minus += file.deletions;
+    paths.push(file.filename);
+    if (typeof file.previous_filename === 'string') paths.push(file.previous_filename);
     let patch = file.patch;
     if (verified) {
       // Scan paths and changed lines, while still showing the reader the entire diff.
@@ -427,15 +431,23 @@ function comparison(
   if (patch.length > 60_000)
     throw new Error('This diff exceeds the 60,000 character review limit. Review it on GitHub.');
   const safe = redact(patch);
+  // An ordinary review tests only the paths of the changed files. Words such as
+  // token or session stand in unrelated code, and testing the diff held most PRs.
   const sensitive =
     /auth|password|session|sign[-_ ]?(?:up|in)|log[-_ ]?in|oauth|permission|credential|secret|token|api[-_ ]?key|payment|checkout|billing|stripe|refund|paypal|charge|subscription|migrat|schema|database|\.sql\b|prisma|supabase|terraform|infra|docker|\.github|workflow|\.env\b|deploy|vercel\.json|netlify|kubernetes|package(?:-lock)?\.json|\.lock\b|\.ya?ml\b|\.tf\b|\.sh\b/i;
   // An ordinary property read is not a dotenv file. Keep the variable name
   // in the scan, and never exempt filenames, computed keys or assignments.
-  const scan = (verified ? changes.join('\n') : patch).replace(
-    /^([+ -](?:.*(?:[=(,:?]|\breturn\b))?[ \t]*)process\.env(?=(?:\.[A-Z_][A-Z0-9_]*|\[['"][A-Z_][A-Z0-9_]*['"]\])[ \t]*(?:[;),}\]]|(?:\|\||&&|\?\?)(?!=)|$))/gm,
-    '$1process',
-  );
-  const inspect = (!verified && !!pins?.size) || disabled || safe !== patch || sensitive.test(scan);
+  const scan = changes
+    .join('\n')
+    .replace(
+      /^([+ -](?:.*(?:[=(,:?]|\breturn\b))?[ \t]*)process\.env(?=(?:\.[A-Z_][A-Z0-9_]*|\[['"][A-Z_][A-Z0-9_]*['"]\])[ \t]*(?:[;),}\]]|(?:\|\||&&|\?\?)(?!=)|$))/gm,
+      '$1process',
+    );
+  const inspect =
+    (!verified && !!pins?.size) ||
+    disabled ||
+    safe !== patch ||
+    (verified ? sensitive.test(scan) : paths.some((name) => !prose(name) && sensitive.test(name)));
   return {
     patch: safe,
     owner: result.behind_by !== 0 || inspect,

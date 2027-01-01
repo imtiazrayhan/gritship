@@ -438,17 +438,48 @@ describe('the GitHub requests of Sentinel', () => {
     );
     const pr = await api.view(5);
     for (const [i, file] of files.entries())
-      expect((await api.diff(pr)).owner, JSON.stringify(file)).toBe(i >= 2);
+      expect((await api.diff(pr, undefined, new Map())).owner, JSON.stringify(file)).toBe(i >= 2);
+  });
+  it('judges an ordinary review by the files a PR touches, not by words in its diff', async () => {
+    const key = 'ghp_' + 'Q'.repeat(36);
+    const examples = [
+      [{ patch: '-old\n+stripe.pay()' }, false],
+      [{ patch: " const authRoute = '/oauth';\n-old\n+new" }, false],
+      [{ patch: '@@ -1 +1 @@ function deploy() {\n-old\n+new' }, false],
+      [{ patch: '-old\n+const value = process.env.ACCESS_TOKEN;' }, false],
+      [{ patch: '-old\n+process.env.FORCE_COLOR = "1";' }, false],
+      [{ patch: "-old\n+readFileSync('.env')" }, false],
+      [{ patch: '-old\n+writeFile("package.json", patch)' }, false],
+      [{ filename: 'docs/migrate-from-x.mdx' }, false],
+      [{ filename: 'src/content/guides/workflow/handoff.md' }, false],
+      [{ filename: 'auth.ts' }, true],
+      [{ previous_filename: 'payments.ts', status: 'renamed' }, true],
+      [{ previous_filename: 'auth.ts', filename: 'notes.md', status: 'renamed' }, true],
+      [{ filename: 'migrations/add.sql' }, true],
+      [{ filename: '.github/workflows/build.yml' }, true],
+      [{ filename: 'config/.env.local' }, true],
+      [{ filename: 'package.json' }, true],
+      [{ patch: '-old\n+' + key }, true],
+    ] as const;
+    response(
+      graph({ pullRequest: row }),
+      ...examples.map(([change]) => ({ ...diff, files: [{ ...diff.files[0], ...change }] })),
+    );
+    const pr = await api.view(5);
+    for (const [change, owner] of examples) {
+      const result = await api.diff(pr);
+      expect(result.owner, JSON.stringify(change)).toBe(owner);
+      expect(result.patch).not.toContain(key);
+    }
   });
 
-  it('escalates sensitive paths, old names, code, stale bases and redactions', async () => {
+  it('escalates sensitive paths, old names, stale bases and redactions', async () => {
     const key = 'ghp_' + 'Q'.repeat(36);
     const files = [
       { filename: 'auth.ts' },
       { previous_filename: 'payments.ts', status: 'renamed' },
       { filename: 'migrations/add.sql' },
       { filename: '.github/workflows/build.yml' },
-      { patch: '-old\n+stripe.pay()' },
       { patch: '-old\n+' + key },
     ];
     response(
@@ -470,7 +501,8 @@ describe('the GitHub requests of Sentinel', () => {
     const changed = { ...diff, files: [{ ...diff.files[0], filename, patch, sha: head }] };
     response(graph({ pullRequest: row }), changed, changed, changed);
     const pr = await api.view(5);
-    expect((await api.diff(pr)).owner).toBe(true);
+    // The ordinary review judges by path and does not read the text.
+    expect((await api.diff(pr)).owner).toBe(false);
     expect((await api.diff(pr, undefined, new Map([[filename, base]]))).owner).toBe(true);
     expect((await api.diff(pr, undefined, new Map([[filename, head]]))).owner).toBe(false);
   });
@@ -604,7 +636,8 @@ describe('the GitHub requests of Sentinel', () => {
         patch,
       ).toBe(owner);
     }
-    expect((await api.diff(pr)).owner).toBe(true);
+    // The ordinary review judges by path, and this file is a test with a plain name.
+    expect((await api.diff(pr)).owner).toBe(false);
   });
   it('distinguishes an outdated base from a change that also needs a human reader', async () => {
     response(
