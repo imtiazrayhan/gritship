@@ -193,6 +193,9 @@ export async function codex(
     let frame = 'Use the request alone. You have no tools for this job.';
     if (job.cwd && job.tools?.length) {
       args.push('-c', helper(dir, node, job.cwd, job.tools, job.dirs ?? []));
+      // The CLI tells the model that it can only read, as its sandbox is read-only. That is
+      // false for a job that writes with the file helper, and a model that believes it never tries.
+      if (job.edit) args.push('-c', 'include_permissions_instructions=false');
       frame =
         'Use only the gritship file tools (' +
         job.tools.join(', ') +
