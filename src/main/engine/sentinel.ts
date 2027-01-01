@@ -35,9 +35,11 @@ import {
   due,
   entry,
   linked,
+  mayRepair,
   preview,
   repairKey,
   sharedChecks,
+  unattended,
 } from './sentinelGate';
 import { github, incompleteDiff, numbered, oid, type Remote } from './sentinelGit';
 import {
@@ -70,6 +72,10 @@ const busy = new Map<string, string>();
 export const operation = (folder: string) => busy.get(folder);
 const reason = (err: unknown) =>
   short(err instanceof Error ? err.message : '') || 'Sentinel could not complete the request.';
+
+/** The gate has to know which of the two requests a saved review answered. */
+const marked = (verdict: Verdict, unattended: boolean): Verdict =>
+  unattended ? { ...verdict, unattended } : verdict;
 
 function locate(value: unknown, root: string) {
   const project = find(value, root);
@@ -254,8 +260,9 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
   };
   const checkpoint = () => save(folder, state);
   const describe = (item: RecordOfPull) => entry(folder, item, policy(folder), tasks());
+  const alone = (item: RecordOfPull) => unattended(folder, policy(folder), describe(item).managed);
   const retryLater = (item: RecordOfPull) => {
-    if (!io.automatic || !policy(folder).repairForReview || !describe(item).managed) return;
+    if (!io.automatic || !mayRepair(folder, policy(folder), describe(item).managed)) return;
     item.interruptions = Math.min(7, (item.interruptions ?? 0) + 1);
     const minutes = Math.min(1440, 30 * 2 ** (item.interruptions - 1));
     item.retryAfter = new Date(Date.now() + minutes * 60_000).toISOString();
@@ -412,13 +419,20 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       const context =
         task && describe(item).managed ? await excerpts(folder, pr, task, diff.patch) : '';
       check();
-      const result = await (io.review ?? review)(
-        folder,
-        pr,
-        diff.patch,
-        task && { ...task, initiative: initiativeOf(all, task.id) },
-        focused,
-        context,
+      const lone = alone(item);
+      const result = marked(
+        await (io.review ?? review)(
+          folder,
+          pr,
+          diff.patch,
+          task && { ...task, initiative: initiativeOf(all, task.id) },
+          focused,
+          context,
+          undefined,
+          undefined,
+          lone,
+        ),
+        lone,
       );
       check();
       const owner = result.owner || !!result.criteria?.some((row) => row.status === 'uncertain');
@@ -446,7 +460,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
             : 'Sentinel will check the complete repair and get a fresh review.'
           : next && due(item, next, continuous())
             ? 'Sentinel is checking the proposed merge before asking for review.'
-            : verdict.owner
+            : (alone(item) ? verdict.decision : verdict.owner)
               ? 'Owner review needed.'
               : result.findings.length
                 ? 'Changes requested by Sentinel.'
@@ -655,6 +669,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     const live = release(folder);
     if (!io.automatic || !live.url || describe(item).next !== 'verify') return;
     const localChecks = useLocalChecks(pr, policy(folder));
+    const lone = alone(item);
     const all = tasks();
     const routed = linked(pr, all);
     const prove = async () => {
@@ -705,6 +720,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       active(worker) &&
       policy(folder).finishVerified === true &&
       release(folder).url === live.url &&
+      alone(item) === lone &&
       describe(item).next === 'verify' &&
       JSON.stringify(tasks().find((t) => t.id === task.id)) === JSON.stringify(task);
     if (!allowed()) return;
@@ -742,30 +758,39 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     }
     busy.set(folder, 'Reviewing the verified repair for #' + pr.number);
     const reviewed =
-      !proof.settings && preview?.patch === diff.patch && !pins?.size ? preview.review : undefined;
+      !proof.settings &&
+      preview?.patch === diff.patch &&
+      !pins?.size &&
+      !!preview.review?.unattended === lone
+        ? preview.review
+        : undefined;
     const context = reviewed ? '' : await excerpts(folder, pr, task, diff.patch);
     if (!allowed()) return;
     const verdict =
       reviewed ??
-      (await (io.review ?? review)(
-        folder,
-        pr,
-        diff.patch,
-        { ...task, initiative: initiativeOf(all, task.id) },
-        undefined,
-        context,
-        undefined,
-        {
-          steps: checks.steps.map((s) => s.name),
-          assets: pins?.size ?? 0,
-          coverage,
-          ...(proof.settings && { settings: proof.settings }),
-          ...(proof.regression &&
-            passing(checks)?.regressions?.includes(proof.regression) && {
-              regression: proof.regression,
-            }),
-        },
-      ));
+      marked(
+        await (io.review ?? review)(
+          folder,
+          pr,
+          diff.patch,
+          { ...task, initiative: initiativeOf(all, task.id) },
+          undefined,
+          context,
+          undefined,
+          {
+            steps: checks.steps.map((s) => s.name),
+            assets: pins?.size ?? 0,
+            coverage,
+            ...(proof.settings && { settings: proof.settings }),
+            ...(proof.regression &&
+              passing(checks)?.regressions?.includes(proof.regression) && {
+                regression: proof.regression,
+              }),
+          },
+          lone,
+        ),
+        lone,
+      );
     if (!allowed()) return;
     const approved =
       !verdict.owner &&
@@ -830,7 +855,9 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       throw new Error('The live page did not answer. Automatic merge paused.');
     // Leave the owner restriction intact. Verify the exact local publication
     // before the final GitHub read, then evaluate the live grant once more.
-    const finishing = automatic && kind === 'merge' && old.ownerMerge;
+    const restricted = (one: RecordOfPull) =>
+      automatic && kind === 'merge' && one.ownerMerge && !alone(one);
+    const finishing = restricted(old);
     const checked = finishing && linked(old.pr, tasks());
     if (finishing) {
       if (!checked || describe(old).next !== 'merge') return;
@@ -849,9 +876,12 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     }
     const now = describe(item);
     const task = now.task;
+    const repairs = mayRepair(folder, policy(folder), now.managed);
+    // The owner can also leave full autonomy during the reads above.
     if (
-      finishing &&
-      (now.next !== 'merge' || JSON.stringify(checked) !== JSON.stringify(linked(pr, tasks())))
+      finishing
+        ? now.next !== 'merge' || JSON.stringify(checked) !== JSON.stringify(linked(pr, tasks()))
+        : restricted(item)
     )
       return;
     if (
@@ -891,7 +921,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       const regression = original?.held?.some(regressionHold);
       const checks = original?.checks;
       const forReview =
-        automatic && repairForReview && (item.sensitive || (item.review.owner && !item.behindOnly));
+        automatic && repairs && (item.sensitive || (item.review.owner && !item.behindOnly));
       const resume = automatic && now.resuming;
       const recovery =
         automatic && repairForReview && item.attempts === 2 && !continuous() && !resume;
@@ -1003,7 +1033,12 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
                 // run, and only once the conflict is resolved. A finding that the worker
                 // cannot close would discard the resolution as unfinished.
                 ...(item.review.criteria ?? [])
-                  .filter((row) => row.status === 'uncertain' && pr.merge !== 'conflicts')
+                  .filter(
+                    (row) =>
+                      row.status === 'uncertain' &&
+                      pr.merge !== 'conflicts' &&
+                      (item.attempts <= 2 || !alone(item)),
+                  )
                   .map(
                     (row) =>
                       'Supply a focused test or a verifiable fix for this requirement. If it needs a product decision, report the blocker. Do not weaken checks. Requirement: ' +
@@ -1030,6 +1065,8 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
             return (
               settings.requirePull === routing &&
               settings.repairForReview === repairForReview &&
+              // The permission ends with full autonomy if nothing else gave it.
+              (!repairs || mayRepair(folder, settings, now.managed)) &&
               current.on === before.on &&
               current.url === before.url &&
               current.script === before.script
@@ -1063,7 +1100,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
               : 'Correction could not start. ' + (result.detail ?? result.why);
         if (!automatic) throw new Error(why);
         check();
-        if (!result.ok && result.why === 'busy' && repairForReview) {
+        if (!result.ok && result.why === 'busy' && repairs) {
           // A competing job won the slot. No worker began a correction.
           item.attempts--;
           if (resume) delete item.resumedBase;
@@ -1465,7 +1502,8 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
             item.pr,
             policy(folder).finishRepairs
               ? 'Verified the original worker push and reviewed files. Checking whether this repair qualifies for automatic merging.'
-              : 'Verified the original worker push and reviewed files. Resuming repairs with owner approval required to merge.',
+              : 'Verified the original worker push and reviewed files. Resuming repairs' +
+                  (alone(item) ? '.' : ' with owner approval required to merge.'),
           );
         }
       }

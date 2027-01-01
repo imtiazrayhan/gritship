@@ -52,14 +52,37 @@ function outdated({ pr, behindOnly }: RecordOfPull) {
   );
 }
 
-function missingEvidence(saved: RecordOfPull, task: Task, managed: Entry['managed']) {
+/** In a project with full autonomy nobody looks at GritShip's own PR before it merges. The
+ * marks that ask for the owner stay saved, for a project that leaves full autonomy. */
+export function unattended(folder: string, policy: Policy, managed: Entry['managed']) {
+  return !!managed && policy.mode === 'autonomous' && autonomyOf(folder)?.mode === 'full';
+}
+
+/** Permission to ask the worker for a repair of a PR that needs a look. Without an owner who
+ * looks, full autonomy has to include it. */
+export function mayRepair(folder: string, policy: Policy, managed: Entry['managed']) {
+  return (
+    !!managed &&
+    policy.mode === 'autonomous' &&
+    (policy.repairForReview === true || unattended(folder, policy, managed))
+  );
+}
+
+function missingEvidence(
+  saved: RecordOfPull,
+  task: Task,
+  managed: Entry['managed'],
+  alone: boolean,
+) {
   if (!managed || !task.forged?.ok) return false;
   const checks = publication(task)?.checks;
   if (!checks?.ran || checks.left.length) return true;
   const { pr, review } = saved;
   const current = checks.against?.head === pr.head && checks.against.base === pr.base;
   return (
-    (!current && (managed === 'existing' || !!review?.owner)) ||
+    // A repair stays unverified also when its checks failed. Full autonomy needs a new pass.
+    (!current &&
+      (managed === 'existing' || !!review?.owner || (alone && !!saved.unverifiedRepair))) ||
     focusedSteps(task.done).some(
       (name) => !current || !checks.steps.some((s) => s.name === name && s.ok && !s.empty),
     )
@@ -147,7 +170,7 @@ export function preview(
   task = linked(saved.pr, tasks),
   release = releaseOf(folder),
   managed = task && manages(folder, task, saved),
-  repairForReview = !!managed && policyOf(folder).repairForReview === true,
+  repairForReview = mayRepair(folder, policyOf(folder), managed),
 ) {
   const { pr, held, review, problem } = saved;
   const made = task?.forged;
@@ -179,7 +202,8 @@ export function preview(
     return;
   const checks = made.checks;
   if (checks?.marks || (checks?.ran && checks.workflow)) return;
-  const missing = missingEvidence(saved, task, managed);
+  const alone = unattended(folder, policyOf(folder), managed);
+  const missing = missingEvidence(saved, task, managed, alone);
   const steps = checks?.ran ? checks.steps : [];
   if (steps.some((s) => s.empty || (!s.ok && !s.alone))) return;
   const failed = steps.filter((s) => !s.ok);
@@ -371,9 +395,9 @@ export function entry(
   const affected =
     against || (made?.ok && made.checks?.ran && made.checks.steps.some((s) => !s.ok && s.alone));
   const managed = task && manages(folder, task, saved);
-  const needsChecks = task && missingEvidence(saved, task, managed);
-  const repairForReview =
-    !!managed && policy.mode === 'autonomous' && policy.repairForReview === true;
+  const alone = unattended(folder, policy, managed);
+  const needsChecks = task && missingEvidence(saved, task, managed, alone);
+  const repairForReview = mayRepair(folder, policy, managed);
   const retry =
     task && preview(folder, saved, tasks, false, task, release, managed, repairForReview);
   // Only the mechanical lag flag can clear. A reviewer concern, an overlapping
@@ -389,8 +413,19 @@ export function entry(
     readyForChecks &&
     pr.method === 'merge';
   const review = independent && saved.review ? { ...saved.review, owner: false } : saved.review;
+  // Only one of the two requests leaves a doubt to the owner. An answer to the other one cannot
+  // decide on a merge. Both ask for a product choice in the same way.
+  const reask =
+    !!review &&
+    !review.decision &&
+    !!review.unattended !== alone &&
+    (!alone || (review.owner && !review.findings.length));
+  // Full autonomy sets no limit on corrections, and a reviewer can stay uncertain for ever.
   const needsEvidence =
-    repairForReview && rechecked && review?.criteria?.some((row) => row.status === 'uncertain');
+    repairForReview &&
+    rechecked &&
+    (!alone || attempts < 2) &&
+    review?.criteria?.some((row) => row.status === 'uncertain');
   const fixRegression =
     task?.defect &&
     made?.ok &&
@@ -429,7 +464,7 @@ export function entry(
   if (!review) blockers.push(problem || 'Waiting for Sentinel to review this revision.');
   const repairableLag = saved.behindOnly && (pr.merge === 'conflicts' || review?.findings.length);
   if (review?.decision) manual.push('Your decision is needed before work can continue.');
-  else if (review?.owner && !update && !repairableLag)
+  else if (review?.owner && !alone && !update && !repairableLag)
     manual.push('Sensitive change or uncertain review. Check the diff before merging.');
   if (saved.verifiedRepair)
     manual.push(
@@ -438,15 +473,16 @@ export function entry(
         '. Approved assets and license verified. Your merge decision is still required.',
     );
   const finish =
-    repairForReview &&
-    policy.requirePull &&
-    policy.finishRepairs &&
-    release.on &&
-    release.url &&
-    !release.script &&
-    task &&
-    routineRepair(saved, task);
-  if (saved.unverifiedRepair)
+    alone ||
+    (repairForReview &&
+      policy.requirePull &&
+      policy.finishRepairs &&
+      release.on &&
+      release.url &&
+      !release.script &&
+      task &&
+      routineRepair(saved, task));
+  if (saved.unverifiedRepair && !alone)
     manual.push(
       'Sentinel could not verify this repair for automatic merging. Review it before merging.',
     );
@@ -582,7 +618,7 @@ export function entry(
       !managed ||
       !!made.held?.some((hold) => hold.stops !== 'release' || hold.said !== shared);
     if (!managed) manual.push('This task was not cleared for automatic release.');
-    else if (needsChecks || reread)
+    else if (needsChecks || reread || reask)
       manual.push('Automatic merging waits for checks and review on the proposed merge.');
     if (
       !release.on ||
@@ -803,9 +839,11 @@ export function entry(
     );
   const action = verify
     ? 'verify'
-    : localChecks && pendingAction === 'merge'
-      ? 'owner'
-      : pendingAction;
+    : reask && pendingAction === 'owner'
+      ? 'review'
+      : localChecks && pendingAction === 'merge'
+        ? 'owner'
+        : pendingAction;
   return {
     ...pr,
     next: action,

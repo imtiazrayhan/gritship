@@ -137,6 +137,8 @@ export interface Verdict {
   owner: boolean;
   /** A product choice or permission is needed before work can continue. */
   decision?: true;
+  /** The reviewer knew that nobody reads this PR before it merges. */
+  unattended?: true;
   /** A test setup change needs explicit evidence that the original cases still run. */
   coveragePreserved?: boolean;
   criteria?: CriterionReview[];

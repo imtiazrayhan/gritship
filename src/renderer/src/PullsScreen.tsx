@@ -18,7 +18,7 @@ const help: Record<Mode, string> = {
   assisted:
     'Sentinel reviews open PRs. You decide when to recheck, update, request a fix or merge a reviewed commit.',
   autonomous:
-    'Sentinel can recheck proposed merges, ask Forge or Beacon for fixes and merge eligible GritShip PRs. Sensitive changes and outside contributions need your approval.',
+    'Sentinel can recheck proposed merges, ask Forge or Beacon for fixes and merge eligible GritShip PRs. Outside contributions need your approval. So do sensitive changes, unless the project is fully autonomous.',
 };
 
 type Command = Policy | Request | 'refresh' | { page: number };
@@ -414,7 +414,7 @@ export function PullsView({
             words={
               'Let Forge and Beacon push tested fixes to their own PRs, including older work Sentinel can verify. ' +
               (report.finishRepairs
-                ? 'You still decide on sensitive changes.'
+                ? 'You still decide on sensitive changes, unless the project is fully autonomous.'
                 : 'You still approve the merge. For separately opened asset repairs, you also approve publishing a tested fix.')
             }
           />

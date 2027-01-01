@@ -14,6 +14,7 @@ import {
   type checkRepair,
   ended,
   follow,
+  incompleteCorrection,
   known as forgeState,
   prepareTestFix,
   publishTestFix,
@@ -5111,5 +5112,687 @@ describe('Sentinel', () => {
     expect(get().error).toContain('sentinel.json');
     await expect(run()).rejects.toThrow(/sentinel.json/);
     expect(remote.list).not.toHaveBeenCalled();
+  });
+});
+
+describe('Sentinel in a fully autonomous project', () => {
+  const flagged = 'Sensitive change or uncertain review. Check the diff before merging.';
+  const grant = { mode: 'autonomous', requirePull: true, repairForReview: true };
+  const byArea = { mode: 'custom', automatic: ['bugs', 'releases'] };
+  const own = { ...task, area: 'bugs' };
+  const passed = {
+    ran: true as const,
+    at: '2026-12-04T00:00:00.000Z',
+    steps: [{ name: 'test', ok: true, secs: 1, out: null }],
+    left: [],
+  };
+  const made = task.forged?.ok ? task.forged : undefined;
+  function setup(autonomy: unknown = { mode: 'full' }) {
+    const p = project('autonomous');
+    p.put('autonomy', autonomy);
+    p.put('board', { tasks: [own] });
+    const recheck = vi.fn<typeof checkPull>().mockResolvedValue(passed);
+    const saved = () =>
+      JSON.parse(fs.readFileSync(path.join(p.folder, 'sentinel.json'), 'utf8')).pulls[0];
+    const mark = (flags: object) => {
+      const state = JSON.parse(fs.readFileSync(path.join(p.folder, 'sentinel.json'), 'utf8'));
+      Object.assign(state.pulls[0], flags);
+      p.put('sentinel', state);
+    };
+    return {
+      ...p,
+      recheck,
+      saved,
+      mark,
+      tick: () => refresh('demo', { ...p.io, recheck, automatic: () => true }),
+    };
+  }
+  const uncertain: Verdict = {
+    ...good,
+    owner: true,
+    criteria: [{ criterion: task.done, status: 'uncertain', evidence: 'No test for the link.' }],
+  };
+
+  it.each([
+    ['sensitive', false],
+    ['sensitive', true],
+    ['flagged by the reviewer', false],
+  ])(
+    'merges its own %s PR after checks on the proposed merge and a fresh review (repairs %s)',
+    async (why, repairs) => {
+      const { root, io, remote, recheck, tick, get } = setup();
+      if (repairs) configure('demo', grant, root);
+      if (why === 'sensitive') remote.diff.mockResolvedValue({ owner: true, patch: 'billing' });
+      io.review.mockResolvedValue({ ...good, owner: true });
+      const first = await tick();
+      expect(recheck).toHaveBeenCalledOnce();
+      expect(first.pulls[0]?.manual).not.toContain(flagged);
+      expect(remote.merge).not.toHaveBeenCalled();
+      await tick();
+      expect(io.review).toHaveBeenCalledTimes(2);
+      expect(io.review.mock.calls[1]?.[3]?.forged).toMatchObject({
+        checks: { against: { head, base } },
+      });
+      expect(io.review.mock.calls.map((call) => call[8])).toEqual([true, true]);
+      expect(remote.merge).toHaveBeenCalledExactlyOnceWith(pr, 'merge');
+      expect(get().history.map((row) => row.what)).not.toContain('Owner review needed.');
+    },
+  );
+
+  it.each([
+    ['by area', false],
+    ['by area', true],
+    ['standard', true],
+  ])('leaves the same PR to the owner of a project on %s (repairs %s)', async (kind, repairs) => {
+    const { root, folder, io, remote, tick, get } = setup(byArea);
+    if (kind === 'standard') fs.unlinkSync(path.join(folder, 'autonomy.json'));
+    if (repairs) configure('demo', grant, root);
+    remote.diff.mockResolvedValue({ owner: true, patch: 'billing' });
+    io.review.mockResolvedValue({ ...good, owner: true });
+    for (let n = 0; n < 3; n++) await tick();
+    expect(get().pulls[0]).toMatchObject({ next: 'owner', managed: 'routed' });
+    expect(get().pulls[0]?.manual).toContain(flagged);
+    expect(io.review.mock.calls.some((call) => call[8])).toBe(false);
+    expect(get().history.map((row) => row.what)).toContain('Owner review needed.');
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it.each(['assisted', 'review', 'fork', 'not managed'])(
+    'keeps a flagged PR with the owner when it is %s',
+    async (kind) => {
+      const { io, remote, put, set, tick, get } = setup();
+      if (kind === 'assisted' || kind === 'review') set(kind);
+      if (kind === 'fork') remote.list.mockResolvedValue([{ ...pr, fork: true }]);
+      if (kind === 'not managed')
+        put('board', {
+          tasks: [{ ...own, forged: { ...made, opened: { ok: true, at, number: 12 } } }],
+        });
+      io.review.mockResolvedValue({ ...good, owner: true });
+      await tick();
+      await tick();
+      expect(get().pulls[0]?.next).toBe('owner');
+      expect(get().pulls[0]?.manual).toContain(flagged);
+      expect(io.review.mock.calls.some((call) => call[8])).toBe(false);
+      expect(remote.merge).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['full', 'by area'])(
+    'merges after an earlier repair without the proof of a low-risk repair only in %s',
+    async (kind) => {
+      const { remote, run, mark, tick, get } = setup(kind === 'full' ? undefined : byArea);
+      await run();
+      mark({ ownerMerge: true, attempts: 1 });
+      const before = get().pulls[0];
+      await tick();
+      if (kind === 'full') {
+        expect(before).toMatchObject({ next: 'merge', manual: [] });
+        expect(remote.merge).toHaveBeenCalledExactlyOnceWith(pr, 'merge');
+      } else {
+        expect(before?.next).toBe('owner');
+        expect(before?.manual.join(' ')).toContain('needs your approval to merge');
+        expect(remote.merge).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it('does not merge an earlier repair if the project leaves full autonomy during the last read', async () => {
+    const { remote, put, run, mark, tick } = setup();
+    await run();
+    mark({ ownerMerge: true, attempts: 1 });
+    remote.view.mockImplementation(async () => {
+      put('autonomy', byArea);
+      return pr;
+    });
+    await tick();
+    expect(remote.view).toHaveBeenCalled();
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('proves a low-risk repair again if full autonomy ends during the last read', async () => {
+    const {
+      root,
+      folder,
+      put,
+      io,
+      remote,
+      row,
+      made: published,
+      run,
+      auto,
+      get,
+    } = archived({
+      file: 'ui.test.ts',
+      before: 'original\n',
+      after: 'original\nassert.ok(example)\n',
+    });
+    if (!published.checks?.ran) throw new Error();
+    const data = { ...row, additions: 1, deletions: 0 };
+    remote.list.mockResolvedValue([data]);
+    remote.view.mockResolvedValue(data);
+    put('autonomy', byArea);
+    put('board', {
+      tasks: [
+        {
+          ...own,
+          forged: {
+            ...published,
+            files: [{ path: 'ui.test.ts', added: 1, removed: 0 }],
+            opened: { ...published.opened, existing: row.head },
+            checks: { ...published.checks, against: { head: row.head, base: row.base } },
+          },
+        },
+      ],
+    });
+    configure('demo', { ...grant, finishRepairs: true }, root);
+    await run();
+    const state = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+    Object.assign(state.pulls[0], { ownerMerge: true, attempts: 1 });
+    put('sentinel', state);
+    put('autonomy', { mode: 'full' });
+    expect(get().pulls[0]?.next).toBe('merge');
+    remote.view.mockImplementationOnce(async () => {
+      put('autonomy', byArea);
+      return data;
+    });
+    await auto();
+    expect(io.look).toHaveBeenCalled();
+    expect(remote.merge).not.toHaveBeenCalled();
+    await auto();
+    expect(remote.merge).toHaveBeenCalledExactlyOnceWith(data, 'merge');
+    expect(get().history.map((entry) => entry.what)).toContain(
+      'Sentinel verified a low-risk repair and requested a merge into main.',
+    );
+  });
+
+  it.each(['full', 'by area'])('says what a flagged PR waits for in %s', async (kind) => {
+    const { put, run, mark, io, get } = setup(kind === 'full' ? undefined : byArea);
+    const failed = [{ name: 'test', ok: false, alone: true as const, secs: 1, out: null }];
+    put('board', {
+      tasks: [
+        {
+          ...own,
+          forged: {
+            ...made,
+            checks: { ran: true, at, steps: failed, left: [] },
+            held: [{ stops: 'release', said: apart(failed) }],
+          },
+        },
+        {
+          ...own,
+          id: 2,
+          forged: undefined,
+          repairs: { script: 'test', out: null, base: { at, commit: base, passed: false } },
+        },
+      ],
+    });
+    io.review.mockResolvedValue({ ...good, owner: true });
+    await run();
+    for (const marks of [{}, { ownerMerge: true, attempts: 1 }]) {
+      mark(marks);
+      if (kind === 'full') expect(get().pulls[0]).toMatchObject({ next: 'wait', shared: true });
+      else expect(get().pulls[0]?.next).toBe('owner');
+    }
+  });
+
+  it('merges a PR recovered from the original worker push without asking for approval', async () => {
+    const { put, remote, tick, get } = archived();
+    put('autonomy', { mode: 'full' });
+    expect((await tick()).pulls[0]).toMatchObject({ recovered: true, next: 'review' });
+    expect(get().pulls[0]?.manual.join(' ')).not.toContain('Only you can merge');
+    await tick();
+    expect(remote.merge).toHaveBeenCalledOnce();
+    expect(
+      get()
+        .history.map((row) => row.what)
+        .join(' '),
+    ).not.toMatch(/owner/i);
+  });
+
+  it.each([true, false])(
+    'checks the proposed merge of a repair it could not verify, and merges only on a pass (%s)',
+    async (ok) => {
+      const { remote, recheck, run, mark, tick, get } = setup();
+      recheck.mockResolvedValue({
+        ...passed,
+        steps: [{ ...passed.steps[0]!, ok }],
+        ...(!ok && { failedOnMerge: 'test' }),
+      });
+      await run();
+      mark({ ownerMerge: true, unverifiedRepair: true, attempts: 1 });
+      expect(get().pulls[0]?.manual.join(' ')).not.toContain('could not verify');
+      await tick();
+      expect(recheck).toHaveBeenCalledOnce();
+      expect(remote.merge).not.toHaveBeenCalled();
+      await tick();
+      expect(remote.merge).toHaveBeenCalledTimes(ok ? 1 : 0);
+    },
+  );
+
+  it('comes to an end when the complete repair cannot be matched to the saved work', async () => {
+    const { root, io, remote, recheck, run, mark, tick } = setup();
+    configure('demo', { ...grant, finishRepairs: true, finishVerified: true }, root);
+    await run();
+    mark({ attempts: 1 });
+    for (let n = 0; n < 5 && !remote.merge.mock.calls.length; n++) await tick();
+    expect(recheck).toHaveBeenCalledOnce();
+    expect(io.review).toHaveBeenCalledTimes(2);
+    expect(remote.merge).toHaveBeenCalledExactlyOnceWith(pr, 'merge');
+  });
+
+  it('still waits for a product choice or a permission of the owner', async () => {
+    const { root, io, remote, recheck, tick, get } = setup();
+    configure('demo', grant, root);
+    io.review.mockResolvedValue({ ...good, owner: true, decision: true });
+    await tick();
+    await tick();
+    expect(get().pulls[0]?.next).toBe('owner');
+    expect(get().pulls[0]?.manual).toContain('Your decision is needed before work can continue.');
+    expect(get().history[0]?.what).toBe('Owner review needed.');
+    expect(recheck).not.toHaveBeenCalled();
+    expect(io.repair).not.toHaveBeenCalled();
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['full', true],
+    ['full', false],
+    ['by area', true],
+  ])(
+    'asks twice for proof of an uncertain criterion, then merges only in full (%s, repairs %s)',
+    async (kind, repairs) => {
+      const { root, io, remote, tick, get } = setup(kind === 'full' ? undefined : byArea);
+      if (repairs) configure('demo', grant, root);
+      io.review.mockResolvedValue(uncertain);
+      io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+      vi.useFakeTimers();
+      try {
+        for (let n = 1; n <= 2; n++) {
+          await tick();
+          // Full autonomy waits between its attempts.
+          vi.advanceTimersByTime(86_400_000);
+          await tick();
+          expect(io.repair).toHaveBeenCalledTimes(n);
+          expect(io.repair.mock.calls[n - 1]?.[2].found.join(' ')).toContain(task.done);
+          expect(remote.merge).not.toHaveBeenCalled();
+        }
+        vi.advanceTimersByTime(86_400_000);
+        await tick();
+        expect(io.repair).toHaveBeenCalledTimes(2);
+        expect(remote.merge).toHaveBeenCalledTimes(kind === 'full' ? 1 : 0);
+        if (kind === 'by area')
+          expect(get().pulls[0]).toMatchObject({
+            next: 'owner',
+            blockers: ['Two corrections attempted. Review the remaining findings.'],
+          });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each(['by area', 'full'])(
+    'asks for proof in a third correction only by area (%s)',
+    async (kind) => {
+      const { root, io, put, run, mark, tick } = setup(kind === 'full' ? undefined : byArea);
+      configure('demo', grant, root);
+      const unrevised = { at, stop: 'failed', detail: incompleteCorrection };
+      put('board', { tasks: [{ ...own, forged: { ...made, unrevised } }] });
+      io.review.mockResolvedValue({ ...uncertain, findings: ['Broken URL.'] });
+      io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+      await run();
+      mark({ attempts: 2, ownerMerge: true, stopped: at });
+      await tick();
+      expect(io.repair).toHaveBeenCalledOnce();
+      expect(io.repair.mock.calls[0]?.[2].found.join(' ').includes(task.done)).toBe(
+        kind === 'by area',
+      );
+      expect(io.repair.mock.calls[0]?.[2].found).toContain('Broken URL.');
+    },
+  );
+
+  it('updates an outdated branch that the reviewer flagged instead of stalling on it', async () => {
+    const { io, put, remote, root, tick } = setup();
+    const stale: Remote = { ...pr, merge: 'behind' };
+    remote.list.mockResolvedValue([stale]);
+    remote.view.mockResolvedValue(stale);
+    remote.diff.mockResolvedValue({ patch: 'old patch', owner: true, behindOnly: true });
+    io.review.mockResolvedValue({ ...good, owner: true });
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    put('board', {
+      tasks: [{ ...own, forged: { ...made, checks: { ...passed, against: { head, base } } } }],
+    });
+    await tick();
+    expect(io.repair.mock.calls[0]?.[2]).toMatchObject({ head, base, update: true });
+  });
+
+  it('keeps the saved marks, so a project that leaves full autonomy waits for the owner again', async () => {
+    const { root, io, put, remote, tick, get, saved, mark } = setup();
+    configure('demo', grant, root);
+    const pending: Remote = { ...pr, ci: 'pending' };
+    remote.list.mockResolvedValue([pending]);
+    remote.diff.mockResolvedValue({ owner: true, patch: 'billing' });
+    io.review.mockResolvedValue({ ...good, owner: true });
+    await tick();
+    const marks = {
+      ownerMerge: true,
+      unverifiedRepair: true,
+      sensitive: true,
+      recovered: { id: 1, added: at, at, tree: 'd'.repeat(40) },
+    };
+    mark(marks);
+    const review = saved().review;
+    expect(review.owner).toBe(true);
+    await tick();
+    await tick();
+    expect(get().pulls[0]?.next).toBe('wait');
+    expect(saved()).toMatchObject({ ...marks, review });
+    put('autonomy', byArea);
+    expect(get().pulls[0]?.manual).toEqual(
+      expect.arrayContaining([flagged, expect.stringContaining('could not verify this repair')]),
+    );
+    await tick();
+    expect(get().pulls[0]?.next).toBe('owner');
+    expect(get().pulls[0]?.manual).toEqual(
+      expect.arrayContaining([flagged, expect.stringContaining('Only you can merge this PR')]),
+    );
+  });
+
+  describe('with a review of the other request', () => {
+    const current = {
+      ...own,
+      forged: { ...made, checks: { ...passed, against: { head, base } } },
+    };
+    const told = (io: ReturnType<typeof project>['io']) =>
+      io.review.mock.calls.map((call) => !!call[8]);
+
+    it.each([
+      ['sensitive', true],
+      ['sensitive', false],
+      ['flagged by the reviewer', true],
+    ])('reads a %s PR once more before it merges (current checks %s)', async (why, checked) => {
+      const { io, put, remote, recheck, run, tick, get, saved } = setup(byArea);
+      if (checked) put('board', { tasks: [current] });
+      if (why === 'sensitive') remote.diff.mockResolvedValue({ owner: true, patch: 'billing' });
+      io.review.mockResolvedValue({ ...good, owner: true });
+      await run();
+      expect(saved().review.unattended).toBeUndefined();
+      put('autonomy', { mode: 'full' });
+      // New checks ask for a fresh review anyway, so one review is enough for both.
+      expect(get().pulls[0]?.next).toBe(checked ? 'review' : 'recheck');
+      for (let n = 0; n < 4 && !remote.merge.mock.calls.length; n++) await tick();
+      expect(recheck).toHaveBeenCalledTimes(checked ? 0 : 1);
+      expect(told(io)).toEqual([false, true]);
+      expect(remote.merge).toHaveBeenCalledExactlyOnceWith(pr, 'merge');
+      expect(get().history.find((row) => row.review)?.review?.unattended).toBe(true);
+    });
+
+    it('merges a PR that nobody flagged without another review', async () => {
+      const { io, put, remote, run, tick } = setup(byArea);
+      await run();
+      put('autonomy', { mode: 'full' });
+      await tick();
+      expect(told(io)).toEqual([false]);
+      expect(remote.merge).toHaveBeenCalledExactlyOnceWith(pr, 'merge');
+    });
+
+    it.each(['approved', 'changes'] as const)(
+      'goes on with the findings of a flagged PR without another review (GitHub review %s)',
+      async (approval) => {
+        const { root, io, put, remote, run, tick, get } = setup(byArea);
+        put('board', { tasks: [current] });
+        const row: Remote = { ...pr, approval };
+        remote.list.mockResolvedValue([row]);
+        remote.view.mockResolvedValue(row);
+        io.review.mockResolvedValue({ ...good, owner: true, findings: ['Broken URL.'] });
+        io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+        await run();
+        put('autonomy', { mode: 'full' });
+        expect(get().pulls[0]?.next).toBe(approval === 'changes' ? 'owner' : 'fix');
+        await tick();
+        expect(told(io)).toEqual([false]);
+        expect(io.repair).toHaveBeenCalledTimes(approval === 'changes' ? 0 : 1);
+      },
+    );
+
+    it('keeps a question for the owner without another review', async () => {
+      const { io, put, run, tick, get } = setup(byArea);
+      io.review.mockResolvedValue({ ...good, owner: true, decision: true });
+      await run();
+      put('autonomy', { mode: 'full' });
+      await tick();
+      expect(told(io)).toEqual([false]);
+      expect(get().pulls[0]?.next).toBe('owner');
+    });
+
+    it.each([false, true])(
+      'reads a PR again with the usual request after the project left full autonomy (flagged %s)',
+      async (owner) => {
+        const { io, put, remote, run, tick, get, saved } = setup();
+        await run();
+        expect(saved().review).toMatchObject({ owner: false, unattended: true });
+        expect(get()).toMatchObject({ error: null, pulls: [{ next: 'merge' }] });
+        put('autonomy', byArea);
+        expect(get().pulls[0]?.next).toBe('review');
+        io.review.mockResolvedValue({ ...good, owner });
+        await tick();
+        expect(told(io)).toEqual([true, false]);
+        expect(remote.merge).toHaveBeenCalledTimes(owner ? 0 : 1);
+        if (owner) {
+          // A flagged review asks for checks on the proposed merge and a look at them, as before.
+          await tick();
+          await tick();
+          expect(told(io)).toEqual([true, false, false]);
+          expect(remote.merge).not.toHaveBeenCalled();
+          expect(get().pulls[0]).toMatchObject({ next: 'owner', manual: [flagged] });
+          expect(saved().review.unattended).toBeUndefined();
+        }
+      },
+    );
+
+    it('reads it again when the owner takes back the merges of Sentinel', async () => {
+      const { io, set, run, get } = setup();
+      await run();
+      set('review');
+      expect(get().pulls[0]?.next).toBe('review');
+      await run();
+      await run();
+      expect(told(io)).toEqual([true, false]);
+      expect(get().pulls[0]?.next).toBe('owner');
+    });
+
+    it('does not merge on it if the project leaves full autonomy during the last read', async () => {
+      const { io, put, remote, run, tick } = setup();
+      await run();
+      remote.view.mockImplementation(async () => {
+        put('autonomy', byArea);
+        return pr;
+      });
+      await tick();
+      expect(remote.view).toHaveBeenCalled();
+      expect(remote.merge).not.toHaveBeenCalled();
+      await tick();
+      expect(told(io)).toEqual([true, false]);
+      expect(remote.merge).toHaveBeenCalledOnce();
+    });
+
+    const complete = async () => {
+      const project = archived({
+        file: 'ui.ts',
+        before: 'old\n',
+        after: 'fixed\n',
+      });
+      const { root, folder, put, io, row, made: published, run } = project;
+      if (!published.checks?.ran) throw new Error();
+      const { checks } = published;
+      put('board', {
+        tasks: [
+          {
+            ...own,
+            forged: {
+              ...published,
+              opened: { ...published.opened, routed: row.head },
+              checks: { ...checks, against: { head: row.head, base: row.base } },
+            },
+          },
+        ],
+      });
+      put('autonomy', byArea);
+      configure('demo', { ...grant, finishRepairs: true, finishVerified: true }, root);
+      const supported: Verdict = {
+        ...good,
+        criteria: [{ criterion: task.done, status: 'supported', evidence: 'ui.ts' }],
+      };
+      io.review.mockResolvedValueOnce({ ...supported, owner: true });
+      await run();
+      const state = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+      const again = (marks: Record<string, unknown>) => {
+        Object.assign(state.pulls[0], marks);
+        put('sentinel', state);
+        put('autonomy', { mode: 'full' });
+      };
+      const recheck = vi.fn<typeof checkPull>();
+      const tick = () =>
+        refresh('demo', {
+          ...io,
+          automatic: () => true,
+          recheck,
+          checkRepair: vi.fn<typeof checkRepair>().mockResolvedValue(checks),
+        });
+      return { ...project, checks, recheck, supported, again, tick };
+    };
+
+    it.each(['clears', 'flags', 'leaves'])(
+      'takes the review of a complete repair as the new one when it %s',
+      async (kind) => {
+        const { put, io, remote, row, get, supported, again, tick } = await complete();
+        again({ attempts: 1 });
+        expect(get().pulls[0]?.next).toBe('verify');
+        io.review.mockImplementation(async () => {
+          if (kind === 'leaves') put('autonomy', byArea);
+          return { ...supported, owner: kind === 'flags' };
+        });
+        await tick();
+        expect(io.review.mock.calls[1]?.[7]).toMatchObject({ steps: ['test'] });
+        expect(told(io)).toEqual([false, true]);
+        expect(remote.merge).toHaveBeenCalledTimes(kind === 'clears' ? 1 : 0);
+        if (kind !== 'flags') return;
+        expect(get().pulls[0]).toMatchObject({
+          next: 'merge',
+          review: { owner: true, unattended: true },
+        });
+        await tick();
+        expect(io.review).toHaveBeenCalledTimes(2);
+        expect(remote.merge).toHaveBeenCalledExactlyOnceWith(row, 'merge');
+      },
+    );
+
+    it.each([false, true])(
+      'uses a review of the same pass for a complete repair only under the same request (leaves %s)',
+      async (leaves) => {
+        const { git, clone, put, io, remote, row, checks, recheck, supported, again, tick } =
+          await complete();
+        again({ attempts: 1 });
+        // Only the base moved, so Sentinel checks, reads and merges in one pass.
+        git('switch', 'main');
+        fs.writeFileSync(path.join(clone, 'unrelated.txt'), 'upstream\n');
+        git('add', '.');
+        git('commit', '-qm', 'upstream');
+        row.base = git('rev-parse', 'HEAD');
+        remote.diff.mockResolvedValue({ patch: 'the same', owner: true, behindOnly: true });
+        recheck.mockResolvedValue({
+          ...checks,
+          at: '2026-12-02T00:00:00.000Z',
+          samePatch: true,
+          checkedTree: git('merge-tree', '--write-tree', row.base, row.head),
+        });
+        io.review.mockResolvedValue(supported);
+        remote.view.mockImplementation(async () => {
+          if (leaves && io.review.mock.calls.length === 2) put('autonomy', byArea);
+          return row;
+        });
+        await tick();
+        expect(told(io)).toEqual(leaves ? [false, true, false] : [false, true]);
+        expect(remote.merge).toHaveBeenCalledExactlyOnceWith(row, 'merge');
+      },
+    );
+
+    it('rejects a saved mark that GritShip never writes', async () => {
+      const { run, mark, get } = setup();
+      await run();
+      mark({ review: { ...good, unattended: false } });
+      expect(get().error).toContain('sentinel.json');
+    });
+  });
+
+  describe('without the permission to repair PRs that need a review', () => {
+    it.each(['full', 'by area'])(
+      'asks the worker to correct a flagged PR with findings only in %s',
+      async (kind) => {
+        const { root, io, remote, tick, get, saved } = setup(kind === 'full' ? undefined : byArea);
+        remote.diff.mockResolvedValue({ owner: true, patch: 'billing' });
+        io.review.mockResolvedValue({ ...good, owner: true, findings: ['Broken URL.'] });
+        io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+        await tick();
+        expect(remote.merge).not.toHaveBeenCalled();
+        if (kind === 'full') {
+          expect(io.repair.mock.calls.map((call) => call[2].found)).toEqual([['Broken URL.']]);
+          expect(saved().ownerMerge).toBe(true);
+          expect(get().pulls[0]?.next).toBe('wait');
+        } else {
+          expect(io.repair).not.toHaveBeenCalled();
+          expect(get().pulls[0]?.next).toBe('owner');
+        }
+      },
+    );
+
+    it.each([false, true])(
+      'stops a correction that only full autonomy allowed (repairs %s)',
+      async (repairs) => {
+        const { root, io, put, remote, tick } = setup();
+        if (repairs) configure('demo', grant, root);
+        remote.diff.mockResolvedValue({ owner: true, patch: 'billing' });
+        io.review.mockResolvedValue({ ...good, owner: true, findings: ['Broken URL.'] });
+        const allowed: boolean[] = [];
+        io.repair.mockImplementation(async (_name, _id, correction) => {
+          allowed.push(correction.allowed());
+          put('autonomy', byArea);
+          allowed.push(correction.allowed());
+          return { ok: true, board: board('demo', root) };
+        });
+        await tick();
+        expect(allowed).toEqual([true, repairs]);
+      },
+    );
+
+    it('does not count a correction that a busy worker never began', async () => {
+      const { io, remote, tick, saved } = setup();
+      const row: Remote = { ...pr, merge: 'conflicts' };
+      remote.list.mockResolvedValue([row]);
+      remote.view.mockResolvedValue(row);
+      io.repair.mockResolvedValue({ ok: false, why: 'busy', detail: null });
+      expect((await tick()).pulls[0]).toMatchObject({ next: 'wait', retrying: true });
+      expect(saved().attempts).toBe(0);
+    });
+
+    it.each(['full', 'by area'])(
+      'says that an interrupted review is tried again only in %s',
+      async (kind) => {
+        const { io, remote, tick, get } = setup(kind === 'full' ? undefined : byArea);
+        io.review.mockRejectedValueOnce(new Error('The reader timed out.'));
+        vi.useFakeTimers();
+        try {
+          await tick();
+          if (kind === 'full')
+            expect(get().pulls[0]).toMatchObject({ next: 'wait', retrying: true });
+          else expect(get().pulls[0]?.next).toBe('owner');
+          vi.advanceTimersByTime(31 * 60_000);
+          await tick();
+          expect(remote.merge).toHaveBeenCalledTimes(kind === 'full' ? 1 : 0);
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
   });
 });

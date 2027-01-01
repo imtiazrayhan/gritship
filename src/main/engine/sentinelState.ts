@@ -94,6 +94,7 @@ export function valid(value: unknown): value is Revision {
 function verdict(v: unknown) {
   if (!isRecord(v) || !Array.isArray(v.findings)) return false;
   if (v.decision !== undefined && (v.decision !== true || v.owner !== true)) return false;
+  if (v.unattended !== undefined && v.unattended !== true) return false;
   if (v.coveragePreserved !== undefined && typeof v.coveragePreserved !== 'boolean') return false;
   if (v.criteria !== undefined) {
     const rows = savedCriteria(v.criteria);

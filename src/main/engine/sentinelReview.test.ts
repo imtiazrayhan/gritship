@@ -1,0 +1,135 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import type { Task } from '../../shared/board';
+import type { Remote } from './sentinelGit';
+import { request } from './sentinelReview';
+
+const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sentinel-review-'));
+afterAll(() => fs.rmSync(folder, { recursive: true, force: true }));
+
+const at = '2026-12-01T00:00:00.000Z';
+const pr: Remote = {
+  number: 12,
+  head: 'a'.repeat(40),
+  base: 'b'.repeat(40),
+  branch: 'gritship/task-1',
+  target: 'main',
+  main: true,
+  title: 'Update link',
+  author: 'dev',
+  body: '',
+  files: 1,
+  additions: 1,
+  deletions: 1,
+  fork: false,
+  draft: false,
+  approval: 'none',
+  merge: 'clean',
+  method: 'merge',
+  ci: 'passed',
+  state: 'OPEN',
+};
+const task: Task = {
+  id: 1,
+  title: 'Update link',
+  key: 'link',
+  why: 'Broken',
+  evidence: '404',
+  todo: 'Fix it',
+  done: 'Opens',
+  priority: 'p2',
+  auto: true,
+  by: 'claude',
+  added: at,
+  // A change to one failing test also asks whether the original cases still run.
+  repairs: { script: 'test', out: null },
+};
+const ask = (...unattended: [boolean?]) =>
+  request(
+    folder,
+    pr,
+    'the diff',
+    task,
+    ['reader'],
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    ...unattended,
+  );
+
+describe('the review request', () => {
+  it('sends a sensitive or uncertain change to the owner, in the words it always had', () => {
+    const { prompt } = ask();
+    const parts = prompt.split('\n\n');
+    expect(parts.slice(1, 4)).toEqual([
+      'Return a summary of what changes and the evidence for your decision. List up to eight actionable defects in findings, most important first. Give an empty list only when there are none. Set owner to true for sensitive changes, insufficient evidence or uncertainty. Explain why in the summary.',
+      'Put specific correctable defects in findings. A defect alone does not require an owner. Keep owner review for sensitive changes, unclear intent or unresolved uncertainty. A passing check only verifies what it actually exercises.',
+      'Set decision and owner to true together when work itself requires a product choice or permission from the owner. State the specific choice in the summary. Set decision to false for missing tests, CI failures, merge conflicts and other technical work the agent can investigate. Keep owner true for sensitive changes even when repairs can proceed.',
+    ]);
+    expect(parts).toContain(
+      'Set coveragePreserved to true only if you can explain how every original case and assertion remains effective. Check setup changes, conditional execution, mocks, early returns and the real runtime when available. A fallback must still catch the original defect. Report lost coverage as a finding. If unsure set coveragePreserved to false and owner to true.',
+    );
+    expect(prompt).not.toContain('full autonomy');
+    expect(ask(false).prompt).toBe(prompt);
+  });
+
+  it('tells the reviewer of an unattended PR that only findings hold it back', () => {
+    const { prompt } = ask(true);
+    expect(prompt).toContain('The owner chose full autonomy for this project.');
+    expect(prompt).toContain('Nobody reads this pull request before it merges');
+    expect(prompt).toContain('a review without findings lets it merge');
+    expect(prompt).toContain('also for a sensitive change');
+    expect(prompt).toContain('give it the status uncertain and name the missing observation');
+    expect(prompt).toContain('Set owner to true only together with decision');
+    expect(prompt).not.toContain('Set owner to true for sensitive changes');
+    expect(prompt).not.toMatch(/keep owner|owner to true\.|requires? (?:an )?owner/i);
+  });
+
+  it('says the same about a complete repair that GritShip verified', () => {
+    const verified = { steps: ['test'], coverage: true, assets: 0, settings: 'vitest.config.ts' };
+    const about = (unattended?: boolean) =>
+      request(
+        folder,
+        pr,
+        'the diff',
+        task,
+        ['reader'],
+        undefined,
+        undefined,
+        undefined,
+        verified,
+        unattended,
+      ).prompt;
+    expect(about()).toContain(
+      'Set owner to true for any sensitive change or unresolved uncertainty.',
+    );
+    expect(about()).toContain(
+      'Any lost coverage, unrelated change or uncertainty requires owner review.',
+    );
+    expect(about(true)).toContain('The complete PR matches saved GritShip work');
+    expect(about(true)).toContain('Put any lost coverage, unrelated change or doubt in findings.');
+    expect(about(true)).not.toMatch(/owner to true (?:for|\.)|requires? owner/i);
+  });
+
+  it('changes nothing else in the request and keeps the form of the answer', () => {
+    const usual = ask(),
+      alone = ask(true);
+    expect(alone.schema).toEqual(usual.schema);
+    const material = (prompt: string) => prompt.slice(prompt.indexOf('<data name="task"'));
+    expect(material(alone.prompt)).toContain('the diff');
+    expect(material(alone.prompt)).toBe(material(usual.prompt));
+    const answer = {
+      summary: 'Changes the link.',
+      findings: [],
+      coveragePreserved: true,
+      criteria: [{ number: 1, status: 'supported', evidence: 'ui.ts' }],
+    };
+    for (const job of [usual, alone]) {
+      expect(job.check?.({ ...answer, owner: false, decision: false })).toBeNull();
+      expect(job.check?.({ ...answer, owner: false, decision: true })).toBeTruthy();
+    }
+  });
+});
