@@ -207,6 +207,45 @@ export function verdict(checks: Checks | undefined, zone?: string): string {
   }
 }
 
+/**
+ * What GritShip made of the commands of the site that Beacon named for its change. null when it
+ * named none, and before they ran.
+ */
+export function sited(did: Forged | undefined): string | null {
+  const commands = did?.ok ? did.commands : undefined;
+  const end = commands?.end;
+  if (!commands || !end) return null;
+  const listed = (names: readonly string[]) => {
+    const all = names.map((name) => `"${name}"`).join(', ');
+    return names.length === 1 ? `the command ${all}` : `the commands ${all}`;
+  };
+  const count = (files: number) => (files === 1 ? 'one file' : `${files} files`);
+  if (!end.ok) {
+    return end.why === 'large'
+      ? `GritShip added no file of ${listed(commands.scripts)} of the site: they would be more than it adds to a change.`
+      : `GritShip added no file of ${listed(commands.scripts)} of the site, since it could not tell or keep what was written${quoted(end.detail)}.`;
+  }
+  const { files, left, alone = [] } = end;
+  const ran = commands.scripts.filter((name) => !alone.includes(name));
+  const said: string[] = [];
+  if (ran.length) {
+    said.push(
+      `GritShip ran ${listed(ran)} of the site for Beacon, and added ${files.length ? count(files.length) : 'no file'} to this change.`,
+    );
+  }
+  if (left) {
+    said.push(
+      `It left out ${count(left)}, such as a link, a file that git ignores or filters, one that names a folder of this Mac, or one that is written differently each time.`,
+    );
+  }
+  if (alone.length) {
+    said.push(
+      `GritShip did not run ${listed(alone)} of the site on this change, since ${alone.length === 1 ? 'it fails' : 'they fail'} on the repo without this change too.`,
+    );
+  }
+  return said.join(' ');
+}
+
 /** True when the checks say that something is wrong: one failed, or they could not be run. */
 export function amiss(checks: Checks | undefined): boolean {
   if (!checks) return false;

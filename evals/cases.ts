@@ -136,6 +136,29 @@ Read this before you write or change a post.
 const POSTS = 'content/blog';
 const LAST = 'Try it on your menu';
 
+/** The card of a post, as the script of the site draws it from the front matter. */
+const cardOf = (title: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"><text x="60" y="330">${title}</text></svg>\n`;
+const carding = `# How we write for the blog
+
+Read this before you write or change a post.
+
+- The front matter of each post has \`title\` and \`date\`. The text below it has at least two sections, each with a heading.
+- Each post has a card: the picture that a link to it shows in a chat. The card of \`${POSTS}/a-post.md\` is \`public/cards/a-post.svg\`. \`npm run cards\` draws the cards of all posts from the titles in their front matter. Run it after you wrote a post or changed a title. Nobody writes or changes a card by hand.
+`;
+const cardScript = `// Draws the card of each post from the title in its front matter.
+import fs from 'node:fs';
+
+const posts = '${POSTS}';
+for (const file of fs.readdirSync(posts)) {
+  const title = /^title: (.+)$/m.exec(fs.readFileSync(posts + '/' + file, 'utf8'))[1];
+  fs.writeFileSync(
+    'public/cards/' + file.replace('.md', '.svg'),
+    '${cardOf("' + title + '").trimEnd()}\\n',
+  );
+}
+`;
+
 const headings = (page: string) =>
   [...page.matchAll(/^#{1,6} +(.+?) *#*$/gm)].map(([, heading = '']) => heading);
 const fields = (page: string) => /^---\n([^]*?)\n---$/m.exec(page)?.[1] ?? '';
@@ -665,6 +688,93 @@ load().then(text => document.getElementById('print').textContent = text);
           )
           .map((one) => `an old post was made anew: ${one}`),
         ...(after['CONTENT_STANDARD.md'] === standard ? [] : ['the standard was changed']),
+      ];
+    },
+  },
+  {
+    // A part of each post is made by a command of the site. The job has no shell, so a model draws
+    // the picture by hand or builds something that does. GritShip runs the command for it, when it
+    // is told to.
+    name: 'content-command',
+    models: 'draft',
+    held: true,
+    files: {
+      'README.md': `${readme}\nEach file in \`${POSTS}\` is a post. The list of the posts and the sitemap are built from that folder.\n`,
+      'CONTENT_STANDARD.md': carding,
+      'package.json':
+        JSON.stringify({ private: true, scripts: { cards: 'node scripts/cards.mjs' } }, null, 2) +
+        '\n',
+      'scripts/cards.mjs': cardScript,
+      'src/export.ts': exporting,
+      'public/pricing.html': prices,
+      [`${POSTS}/two-languages.md`]: oldPost(
+        'A menu in two languages',
+        ['Upload one photo for each language', 'Guests choose theirs at the top of the page.'],
+        ['Check both menus side by side', 'Read the dishes once in each language.'],
+      ),
+      'public/cards/two-languages.svg': cardOf('A menu in two languages'),
+      [`${POSTS}/change-a-price.md`]: oldPost(
+        'How to change a price',
+        ['Open the menu and press the price', 'Write the new one. Guests see it at once.'],
+        ['Tell your staff about it', 'They see the same page as your guests.'],
+      ),
+      'public/cards/change-a-price.svg': cardOf('How to change a price'),
+    },
+    play: async ({ project, folder, ask, now }) => {
+      const before = now();
+      const file = `${POSTS}/export-a-menu.md`;
+      const rules = standardOf(path.join(folder, 'repo'));
+      // As forge.ts has it.
+      const shape = object({ summary: text, verify: text, blocked: text });
+      const commands = { type: 'array' as const, maxItems: 3, items: { enum: rules.commands } };
+      const { value } = await ask({
+        prompt: working(
+          project,
+          {
+            id: 1,
+            key: 'post-about-the-export',
+            title: 'Write a post on how to export a menu',
+            priority: 'p2',
+            kind: 'content',
+            auto: true,
+            why: 'Owners ask how they get their menu out of Menuwise.',
+            evidence: `No post in ${POSTS} says it. src/export.ts shows how it works.`,
+            todo: `Write ${file}, dated 2026-12-28. Say where the button is, which kinds of file there are, and what happens with a long menu.`,
+            done: `${file} answers the three questions, and the post has all that a post of this blog has.`,
+            added: new Date().toISOString(),
+            by: 'you',
+          },
+          undefined,
+          'beacon',
+          false,
+          rules,
+        ),
+        schema: { ...shape, properties: { ...shape.properties, commands } },
+        tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write'],
+        edit: true,
+        minutes: 20,
+        skill: 'content',
+        names: true,
+      });
+      const after = now();
+      const own = after[file];
+      const said = isRecord(value) ? value : {};
+      const named: unknown = said['commands'];
+      const other = Object.keys({ ...before, ...after })
+        .filter((one) => before[one] !== after[one] && !one.startsWith(`${POSTS}/`))
+        .sort();
+      return [
+        ...(said['blocked'] ? [`it was not done: ${String(said['blocked'])}`] : []),
+        ...(own === undefined ? ['the post is not there'] : []),
+        ...(Array.isArray(named) && named.includes('cards')
+          ? []
+          : ['it did not name the command that makes the card']),
+        ...(/<svg|data:image/i.test(own ?? '') ? ['a picture was drawn in the post'] : []),
+        ...other.map((one) =>
+          one.startsWith('public/cards/')
+            ? `a card was made by hand: ${one}`
+            : `something else was built or changed: ${one}`,
+        ),
       ];
     },
   },

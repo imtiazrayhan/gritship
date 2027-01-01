@@ -26,6 +26,7 @@ import {
   second,
   shipped,
   shown,
+  sited,
   switched,
   tally,
   unmade,
@@ -501,6 +502,7 @@ export function Work({
                     </p>
                   )}
                   <p className={amiss(checks) ? 'note problem' : 'note'}>{verdict(checks)}</p>
+                  {sited(did) && <p className="note">{sited(did)}</p>}
                   {did?.ok && did.regression && (
                     <p className="note">
                       The original suite passed. Adding {did.regression.file} reproduced the

@@ -427,6 +427,45 @@ export type Pictures =
   | { ok: true; at: string; pages: Pictured[]; more: number; away?: boolean }
   | { ok: false; at: string; why: Unpictured; detail: string | null };
 
+/** The commands of a site that Beacon named for a change, and what GritShip made of them. */
+export interface SiteCommands {
+  /** The scripts of package.json, each from the list that the documents of the owner name. */
+  scripts: string[];
+  /**
+   * How their last run ended. Not there before the checks of the change ran. A correction keeps
+   * it with the files that still have the bytes of the command: a command that writes only what
+   * is not up to date writes nothing when it runs again, and the files are its own all the same.
+   */
+  end?:
+    | {
+        ok: true;
+        at: string;
+        /**
+         * The files that they wrote because of the change, each with the name that git gives its
+         * staged bytes. At most 40, which is all that GritShip takes.
+         */
+        files: { path: string; blob: string }[];
+        /**
+         * How many files the commands wrote because of the change that GritShip did not take: a
+         * link, a file that git ignores or filters, one that names a folder of this Mac, one that
+         * a command writes differently each time, one that you changed by hand.
+         */
+        left?: number;
+        /** The scripts that fail on the repo without the change too. They were not run on the change. */
+        alone?: string[];
+      }
+    | {
+        ok: false;
+        at: string;
+        /**
+         * large: they wrote more than GritShip adds to a change. failed: GritShip could not tell
+         * what they wrote, or could not add it.
+         */
+        why: 'large' | 'failed';
+        detail: string | null;
+      };
+}
+
 /** What Forge or Beacon last did for a task. `at` is when, as an ISO date. */
 export type Forged =
   | {
@@ -442,6 +481,8 @@ export type Forged =
       files: Filed[];
       /** How many changed files the list leaves out. */
       more: number;
+      /** Not there unless Beacon named a command of the site for this change. */
+      commands?: SiteCommands;
       /** How the checks of the project ended on this change. Not there before they ran. */
       checks?: Checks;
       /** Not there when no check failed, and when the agent was not asked to work since. */

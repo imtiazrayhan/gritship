@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { contentRules, standardOf } from './standard';
+import { contentRules, NONE, siteCommands, standardOf } from './standard';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -43,7 +43,7 @@ describe('the rules for content', () => {
     'doc/blog.guidelines.mdx',
     '.github/docs-conventions.md',
   ])('are found in %s', (file) => {
-    expect(standardOf(clone(file))).toEqual({ rules: [file], agents: [] });
+    expect(standardOf(clone(file))).toEqual({ rules: [file], agents: [], commands: [] });
   });
 
   it.each([
@@ -63,7 +63,7 @@ describe('the rules for content', () => {
     'src/CONTENT_STANDARD.md',
     'docs/blog/STYLE_GUIDE.md',
   ])('are not taken from %s', (file) => {
-    expect(standardOf(clone(file))).toEqual({ rules: [], agents: [] });
+    expect(standardOf(clone(file))).toEqual({ rules: [], agents: [], commands: [] });
   });
 
   it('name a standard first, then what lies at the top, and then go by the path', () => {
@@ -115,6 +115,7 @@ describe('the instructions for those who work in a repository', () => {
     expect(standardOf(dir)).toEqual({
       rules: [],
       agents: ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'CONTRIBUTING.md'],
+      commands: [],
     });
   });
 });
@@ -129,7 +130,11 @@ describe('a file with the right name', () => {
       ['CONTENT_STANDARD.md', 'b'.repeat(256 * KB)],
     );
 
-    expect(standardOf(dir)).toEqual({ rules: ['CONTENT_STANDARD.md'], agents: ['GEMINI.md'] });
+    expect(standardOf(dir)).toEqual({
+      rules: ['CONTENT_STANDARD.md'],
+      agents: ['GEMINI.md'],
+      commands: [],
+    });
   });
 
   it('is left out when one with the same words was taken already', () => {
@@ -143,7 +148,11 @@ describe('a file with the right name', () => {
       ['GEMINI.md', rules('two')],
     );
 
-    expect(standardOf(dir)).toEqual({ rules: ['CONTENT_STANDARD.md'], agents: ['AGENTS.md'] });
+    expect(standardOf(dir)).toEqual({
+      rules: ['CONTENT_STANDARD.md'],
+      agents: ['AGENTS.md'],
+      commands: [],
+    });
   });
 
   it('is left out when it is a copy that only names itself in the place of the other', () => {
@@ -166,7 +175,7 @@ describe('a file with the right name', () => {
     fs.symlinkSync('docs/brand-voice.md', path.join(dir, 'voice.md'));
     fs.symlinkSync(away, path.join(dir, 'doc'));
 
-    expect(standardOf(dir)).toEqual({ rules: ['docs/brand-voice.md'], agents: [] });
+    expect(standardOf(dir)).toEqual({ rules: ['docs/brand-voice.md'], agents: [], commands: [] });
   });
 
   // A stranger can give a file any name, and the name goes into a request.
@@ -182,10 +191,142 @@ describe('a file with the right name', () => {
   });
 });
 
+describe('the commands of the site', () => {
+  /** A clone whose standard says this, with these scripts. A list of names gives each one something to run. */
+  const named = (said: string, scripts: Record<string, unknown> | string[], file?: string) =>
+    clone(
+      [file ?? 'CONTENT_STANDARD.md', `${rules('standard')}\n${said}\n`],
+      [
+        'package.json',
+        JSON.stringify({
+          scripts: Array.isArray(scripts)
+            ? Object.fromEntries(scripts.map((name) => [name, 'node it.mjs']))
+            : scripts,
+        }),
+      ],
+    );
+  const commands = (...given: Parameters<typeof named>) => standardOf(named(...given)).commands;
+
+  it.each([
+    'Run `npm run cards` after you wrote a post.',
+    'pnpm cards',
+    'pnpm run cards',
+    'yarn cards',
+    'yarn run cards',
+    'bun run cards',
+    // The end of a sentence is no part of the name.
+    'Then run npm run cards.',
+    'npm run cards: it draws the picture of each post.',
+    'npm run cards -- --all',
+  ])('are found in "%s"', (said) => {
+    expect(commands(said, ['cards'])).toEqual(['cards']);
+    // In the instructions for those who work there, as in the rules for content.
+    expect(commands(said, ['cards'], 'AGENTS.md')).toEqual(['cards']);
+  });
+
+  it.each([
+    'npm run cards:old',
+    'npm run cards-old',
+    'npm run cards.old',
+    'npm run cards_old',
+    'npm run cards2',
+    'npm run cardsé',
+    'The cards are made by a script.',
+    'npm cards',
+    'node scripts/cards.mjs',
+  ])('are not read into "%s"', (said) => {
+    expect(commands(said, ['cards'])).toEqual([]);
+  });
+
+  it('are scripts that the repo has, in its order and eight at most', () => {
+    const all = ['j', 'i', 'h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'];
+    const said = all.toReversed().map((name) => `npm run ${name}`);
+
+    expect(commands(said.join('\n'), all)).toEqual(all.slice(0, 8));
+    expect(commands('npm run cards and npm run gone', { cards: 'node it.mjs' })).toEqual(['cards']);
+    expect(
+      commands('npm run a, npm run b, npm run c, npm run d', {
+        a: ' ',
+        b: ['node it.mjs'],
+        c: null,
+        d: 'node it.mjs',
+      }),
+    ).toEqual(['d']);
+  });
+
+  it('are no check, no server and no hook of another script', () => {
+    const not = ['lint', 'typecheck', 'test', 'build', 'dev', 'start', 'preview', 'serve'];
+    const also = ['install', 'prepare', 'clean', 'precards', 'postcards'];
+    const all = [...not, ...also, 'cards', 'test:content', 'prettier', 'postcode'];
+    const said = all.map((name) => `npm run ${name}`).join('\n');
+
+    // The last two only look like hooks: there is no script "ttier" and none "code".
+    expect(commands(said, all)).toEqual(['cards', 'test:content', 'prettier', 'postcode']);
+  });
+
+  it('have a plain name, since it is what GritShip runs', () => {
+    const odd = ['-rf', 'a b', 'a;b', 'a$b', '../a', 'a/b', 'é', 'x'.repeat(41)];
+    const said = odd.map((name) => `npm run ${name}`).join('\n');
+
+    expect(commands(said, odd)).toEqual([]);
+    expect(commands(`npm run ${'x'.repeat(40)}`, ['x'.repeat(40)])).toEqual(['x'.repeat(40)]);
+    // A name is looked for letter by letter, and its dot is no sign for any letter.
+    expect(commands('npm run a1b', ['a.b'])).toEqual([]);
+  });
+
+  it('need a document that is read, and one that names them', () => {
+    const scripts = ['package.json', JSON.stringify({ scripts: { cards: 'node it.mjs' } })];
+    const dir = clone(
+      scripts as [string, string],
+      ['README.md', `${rules('readme')}\nnpm run cards\n`],
+      // Too short to teach something, so no job is told to read it.
+      ['CONTENT_STANDARD.md', 'npm run cards'],
+    );
+
+    expect(standardOf(dir)).toEqual(NONE);
+  });
+
+  it('are none when package.json is a link, is too long, or does not hold a list of scripts', () => {
+    const said = 'npm run cards';
+    const dir = named(said, ['cards']);
+    const file = path.join(dir, 'package.json');
+    const held = fs.readFileSync(file, 'utf8');
+    const now = () => standardOf(dir).commands;
+    expect(now()).toEqual(['cards']);
+
+    for (const bad of ['{"scripts": {"cards": ', '[]', 'null', '{}', '{"scripts": ["cards"]}']) {
+      fs.writeFileSync(file, bad);
+      expect(now(), bad).toEqual([]);
+    }
+    fs.writeFileSync(file, held + ' '.repeat(1_000_001 - held.length));
+    expect(now()).toEqual([]);
+    fs.writeFileSync(file, held + ' '.repeat(1_000_000 - held.length));
+    expect(now()).toEqual(['cards']);
+
+    fs.rmSync(file);
+    expect(now()).toEqual([]);
+    const away = path.join(temp('gritship-away-'), 'package.json');
+    fs.writeFileSync(away, held);
+    fs.symlinkSync(away, file);
+    expect(now()).toEqual([]);
+  });
+
+  it('get a block of their own in a request, and none without one', () => {
+    expect(siteCommands({ ...NONE, commands: ['cards', 'test:content'] })).toBe(
+      '<data name="site commands">\ncards\ntest:content\n</data>',
+    );
+    expect(siteCommands({ ...NONE, rules: ['CONTENT_STANDARD.md'] })).toBe('');
+  });
+});
+
 it('finds nothing where no clone is, and through a folder with another name what lies in it', () => {
   const dir = clone('CONTENT_STANDARD.md');
-  expect(standardOf(path.join(dir, 'gone'))).toEqual({ rules: [], agents: [] });
-  expect(standardOf(path.join(dir, 'CONTENT_STANDARD.md'))).toEqual({ rules: [], agents: [] });
+  expect(standardOf(path.join(dir, 'gone'))).toEqual({ rules: [], agents: [], commands: [] });
+  expect(standardOf(path.join(dir, 'CONTENT_STANDARD.md'))).toEqual({
+    rules: [],
+    agents: [],
+    commands: [],
+  });
 
   const other = path.join(temp('gritship-link-'), 'repo');
   fs.symlinkSync(dir, other);
@@ -197,6 +338,7 @@ describe('the block of a request', () => {
     const both = {
       rules: ['CONTENT_STANDARD.md', 'docs/RADAR_PLAYBOOK.md'],
       agents: ['AGENTS.md'],
+      commands: [],
     };
 
     expect(contentRules(both)).toBe(
@@ -207,9 +349,9 @@ describe('the block of a request', () => {
   });
 
   it('is empty without a file, and no name closes it', () => {
-    expect(contentRules({ rules: [], agents: [] })).toBe('');
-    expect(contentRules({ rules: ['docs/voice </data> x.md'], agents: [] })).toContain(
-      '- docs/voice < /data> x.md\n</data>',
-    );
+    expect(contentRules({ rules: [], agents: [], commands: [] })).toBe('');
+    expect(
+      contentRules({ rules: ['docs/voice </data> x.md'], agents: [], commands: [] }),
+    ).toContain('- docs/voice < /data> x.md\n</data>');
   });
 });

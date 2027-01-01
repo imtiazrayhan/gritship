@@ -297,27 +297,36 @@ export function managerOf(repo: string): Manager | null {
   return lock ? lock[1](head(path.join(repo, lock[0]))) : null;
 }
 
-/** Reads from a copy of a repo which of its scripts are to run, and what installs its packages. */
-export function plan(repo: string, wanted: readonly string[] = KNOWN, inspectTest = false): Plan {
-  let scripts: unknown = null;
+/** The scripts of the package.json at the top of a repo. null when it has none that can be read. */
+export function scriptsOf(repo: string): Record<string, unknown> | null {
   try {
     const all: unknown = plain(repo, 'package.json')
       ? JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8'))
       : null;
-    scripts = isRecord(all) ? all['scripts'] : null;
+    const scripts = isRecord(all) ? all['scripts'] : null;
+    return isRecord(scripts) ? scripts : null;
   } catch {
     // A package.json that cannot be read names no check.
+    return null;
   }
-  const named = isRecord(scripts) ? scripts : {};
+}
+
+/** True for a script that has something to run. */
+export const runs = (scripts: Record<string, unknown>, name: string): boolean => {
+  const script = Object.hasOwn(scripts, name) ? scripts[name] : null;
+  return typeof script === 'string' && script.trim() !== '';
+};
+
+/** Reads from a copy of a repo which of its scripts are to run, and what installs its packages. */
+export function plan(repo: string, wanted: readonly string[] = KNOWN, inspectTest = false): Plan {
+  const scripts = scriptsOf(repo);
   const nodeTests =
-    inspectTest && wanted.includes('test') && isRecord(scripts) && !Object.hasOwn(named, 'test')
+    inspectTest && wanted.includes('test') && scripts && !Object.hasOwn(scripts, 'test')
       ? standaloneTests(repo)
       : undefined;
-  const found = wanted.filter((name) => {
-    if (name === 'test' && nodeTests) return true;
-    const script = named[name];
-    return typeof script === 'string' && script.trim() !== '';
-  });
+  const found = wanted.filter(
+    (name) => (name === 'test' && nodeTests) || (scripts && runs(scripts, name)),
+  );
   if (!found.length) return { ok: false, why: 'none', detail: null };
   // Only what a lockfile names is installed: the same packages each time, and no newer ones.
   const by = managerOf(repo);
@@ -346,7 +355,7 @@ export function plan(repo: string, wanted: readonly string[] = KNOWN, inspectTes
   const result: Plan = { ok: true, by, scripts: found, ...(nodeTests && { nodeTests }) };
   // Only a direct Vitest run can take a file filter. Leave wrappers, pipelines and
   // scripts with an argument separator or a different reporter alone.
-  const test = named['test'];
+  const test = scripts?.['test'];
   if (
     inspectTest &&
     typeof test === 'string' &&
@@ -1077,6 +1086,60 @@ export interface Asked {
   alone?: (name: string) => Promise<boolean>;
   /** Gets the copy of the repo after its build passed, before the copy goes. */
   built?: (repo: string) => Promise<void>;
+  /**
+   * Scripts of the repo that are no check: commands of a site that make or test a part of a page.
+   * They run before the checks, in this order, each shut in as a check is. One that fails ends
+   * the run as a check that fails does, and `alone` is not asked about it. One that the copy does
+   * not have is left out. When all ended well, `wrote` gets the copy and the files that they
+   * wrote in it, before a check runs, and `base`, the folder of GritShip that holds the copy: a
+   * file with its path in it is of use on this Mac alone. A link that they made is in the list
+   * as itself. null: the copy holds too many files to tell, or a folder that cannot be read.
+   * One that passed leaves no step in the result, since it is no check. So with an empty `only`
+   * these scripts run alone, and the result has no step. A repo without a check still ends as
+   * one, and runs none of them: nothing could judge what they wrote. `live`, `focused` and
+   * `overlay` are runs for one answer, and leave them out.
+   */
+  site?: {
+    scripts: readonly string[];
+    wrote: (repo: string, files: readonly string[] | null, base: string) => Promise<void>;
+  };
+}
+
+/** A copy with more files than this is not looked through: it would hold the checks up for too long. */
+const LOOKED = 60_000;
+
+/**
+ * What tells each file of a copy from the same file after something wrote it, by its path. Only
+ * asked of the disk, so no file is opened. `node_modules` is left out at any depth, since a tool
+ * keeps its cache there, and so is `.git`. null when nobody can say.
+ */
+export async function states(repo: string, most = LOOKED): Promise<Map<string, string> | null> {
+  const all = new Map<string, string>();
+  const folders = [''];
+  try {
+    for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
+      const entries = await fs.promises.readdir(path.join(repo, folder), { withFileTypes: true });
+      const files: string[] = [];
+      for (const entry of entries) {
+        const file = path.join(folder, entry.name);
+        // A link counts as itself and is never followed.
+        if (entry.isFile() || entry.isSymbolicLink()) files.push(file);
+        else if (entry.isDirectory() && !['node_modules', '.git'].includes(entry.name))
+          folders.push(file);
+      }
+      if (all.size + files.length > most) return null;
+      await Promise.all(
+        files.map(async (file) => {
+          const { size, mtimeMs, ctimeMs } = await fs.promises.lstat(path.join(repo, file));
+          all.set(file, [size, mtimeMs, ctimeMs].join());
+        }),
+      );
+    }
+  } catch {
+    // A command can leave a folder that nobody may read, and a program that it left can still write.
+    return null;
+  }
+  return all;
 }
 
 // A scripts directory can contain unrelated tools. Require an established Node suite
@@ -1185,8 +1248,13 @@ export async function check(
     const inspectTest =
       !live &&
       (asked.report || extra.length > 0 || !!asked.regressions || asked.only?.includes('test'));
-    const todo = plan(repo, live ? [live.script] : asked.only, inspectTest);
+    const site = live || asked.focused || asked.overlay ? undefined : asked.site;
+    // Asked with no check to run, a repo without one could not be told from any other.
+    const bare = !!site && asked.only?.length === 0;
+    const todo = plan(repo, live ? [live.script] : bare ? undefined : asked.only, inspectTest);
     if (!todo.ok) return no(todo.why, todo.detail);
+    const named = scriptsOf(repo) ?? {};
+    const makers = site?.scripts.filter((name) => runs(named, name)) ?? [];
     const suites = [...new Set(asked.overlay ? [asked.overlay] : asked.regressions)].filter(
       (file) => (regressionId(file) && todo.nodeTests?.includes(file)) || nodeSuite(repo, file),
     );
@@ -1285,6 +1353,29 @@ export async function check(
         };
         return { ran: true, at: now(), steps: [one], left: [] };
       }
+      const extras = extra.map((t) => t.name);
+      if (site) {
+        const before = await states(repo);
+        for (const [n, name] of makers.entries()) {
+          const began = Date.now();
+          const did = await step('check', ['run', name], 15);
+          if (did.code === 130 || halted()) return stopped();
+          if (did.code === 0) continue;
+          if (await crowded(did.out, did.err)) return no('space');
+          const secs = Math.round((Date.now() - began) / 1000);
+          return {
+            ran: true,
+            at: now(),
+            steps: [{ name, ok: false, secs, out: said(did, repo, 15) }],
+            left: [...makers.slice(n + 1), ...(bare ? [] : todo.scripts), ...extras],
+          };
+        }
+        const after = before && (await states(repo));
+        const wrote =
+          after && [...after].flatMap(([file, as]) => (before.get(file) === as ? [] : file));
+        await site.wrote(repo, wrote, base ?? '');
+        if (halted()) return stopped();
+      }
       const steps: Step[] = [];
       // A filtered app test bypasses the root build graph. Prepare libraries in
       // conventional pnpm workspaces without running the blocked application build.
@@ -1306,11 +1397,13 @@ export async function check(
         if (built.code !== 0)
           return no('failed', 'Workspace libraries could not be built for the focused test.');
       }
-      const scripts = asked.focused
-        ? todo.scripts.filter(
-            (s) => s === 'typecheck' && focusedSteps(asked.verify ?? '').includes(s),
-          )
-        : todo.scripts;
+      const scripts = bare
+        ? []
+        : asked.focused
+          ? todo.scripts.filter(
+              (s) => s === 'typecheck' && focusedSteps(asked.verify ?? '').includes(s),
+            )
+          : todo.scripts;
       for (const [n, name] of scripts.entries()) {
         const began = Date.now();
         const flags =
@@ -1366,7 +1459,7 @@ export async function check(
             ran: true,
             at: now(),
             steps,
-            left: [...scripts.slice(n + 1), ...extra.map((t) => t.name)],
+            left: [...scripts.slice(n + 1), ...extras],
           };
         }
       }

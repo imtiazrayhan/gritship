@@ -5,6 +5,8 @@
 // GritShip finds them by their names alone, anew for each request. It keeps nothing and asks no AI.
 import fs from 'node:fs';
 import path from 'node:path';
+import { scriptName } from './board';
+import { KNOWN, runs, scriptsOf } from './check';
 import { data, nameable } from './fence';
 import { sourceBytes } from './places';
 
@@ -14,9 +16,11 @@ export interface Standard {
   rules: string[];
   /** They tell people and agents how to work in the repository: AGENTS.md and its kind. */
   agents: string[];
+  /** The scripts of package.json that those documents name as a command to run. Beacon may ask GritShip to run one. */
+  commands: string[];
 }
 
-export const NONE: Standard = { rules: [], agents: [] };
+export const NONE: Standard = { rules: [], agents: [], commands: [] };
 
 /** Where owners keep such documents. What lies deeper is mostly the content itself. */
 const FOLDERS = ['', 'docs', 'doc', '.github'];
@@ -45,6 +49,41 @@ const LEAST = 200;
 const MOST = 256 * 1024;
 const MOST_RULES = 12;
 
+/** The checks run on each change anyway. The others start a server or prepare the repository, and make no page. */
+const NEVER = new Set<string>([
+  ...KNOWN,
+  ...['dev', 'start', 'preview', 'serve', 'install', 'prepare', 'clean'],
+]);
+const MOST_COMMANDS = 8;
+
+/**
+ * The scripts that a document names the way somebody types them. The list is made here and not by
+ * an AI: what Beacon asks GritShip to run is compared with it, and each other name is dropped.
+ */
+function commandsIn(root: string, documents: readonly string[]): string[] {
+  const scripts = scriptsOf(root);
+  if (!scripts || !documents.length) return [];
+  const names = Object.keys(scripts).filter((name) => {
+    const hook = /^(?:pre|post)(.+)$/.exec(name)?.[1];
+    return (
+      scriptName(name) &&
+      runs(scripts, name) &&
+      !NEVER.has(name) &&
+      !(hook && Object.hasOwn(scripts, hook))
+    );
+  });
+  const said = (name: string) => {
+    // `cards` is not named by `npm run cards:old`. A full stop or a colon that ends the words is no
+    // part of a name.
+    const typed = new RegExp(
+      `(?:npm run|pnpm|pnpm run|yarn|yarn run|bun run) ${name.replaceAll('.', '\\.')}(?![:.-]*[\\p{L}\\p{N}_])`,
+      'u',
+    );
+    return documents.some((text) => typed.test(text));
+  };
+  return names.filter(said).slice(0, MOST_COMMANDS);
+}
+
 function ruling(file: string): boolean {
   const { name, ext } = path.parse(file.toLowerCase());
   const said = name.split(/[^\p{L}\p{N}]+/u);
@@ -67,7 +106,7 @@ const byPath = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const rank = (file: string) =>
   (/standard/i.test(path.basename(file)) ? 0 : 2) + (file.includes('/') ? 1 : 0);
 
-/** The documents of a clone, as paths from its top. Empty lists when it has none or is not there. */
+/** The documents of a clone, as paths from its top, and the commands that they name. Empty lists when it has none or is not there. */
 export function standardOf(clone: string): Standard {
   let root: string;
   try {
@@ -76,6 +115,7 @@ export function standardOf(clone: string): Standard {
     return NONE;
   }
   const taken: string[] = [];
+  const documents: string[] = [];
   const first = (files: string[], most = files.length) => {
     const kept: string[] = [];
     for (const file of files) {
@@ -85,15 +125,17 @@ export function standardOf(clone: string): Standard {
       if (!bytes || bytes.length < LEAST) continue;
       // CLAUDE.md is often a copy of AGENTS.md, and a job would read the same words twice. Such a
       // copy can name itself where the other one does.
-      const held = bytes.toString('utf8').replace(/\b(?:AGENTS|CLAUDE|GEMINI)\.md\b/g, '');
+      const text = bytes.toString('utf8');
+      const held = text.replace(/\b(?:AGENTS|CLAUDE|GEMINI)\.md\b/g, '');
       if (taken.includes(held)) continue;
       taken.push(held);
+      documents.push(text);
       kept.push(file);
     }
     return kept;
   };
   const top = within(root, '');
-  return {
+  const found = {
     rules: first(
       FOLDERS.flatMap((folder) => within(root, folder))
         .filter(ruling)
@@ -102,7 +144,12 @@ export function standardOf(clone: string): Standard {
     ),
     agents: first(AGENTS.filter((name) => top.includes(name))),
   };
+  return { ...found, commands: commandsIn(root, documents) };
 }
+
+/** The block of a request that names those commands. Empty when there are none. */
+export const siteCommands = ({ commands }: Standard): string =>
+  commands.length ? data('site commands', commands.join('\n')) : '';
 
 /** The block of a request that names the documents. Empty when there are none. */
 export function contentRules({ rules, agents }: Standard): string {

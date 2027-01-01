@@ -565,6 +565,29 @@ describe('weigh', () => {
     ]);
     expect(stops({ 'public/a.png': ['a\0b', null] })).toEqual([]);
   });
+
+  it('lets a picture go that a command of the site wrote, and nothing else about it', () => {
+    const files: Files = { 'public/a.png': [null, 'a\0b'], 'public/b.png': [null, 'c\0d'] };
+
+    expect(weigh(change(files, { made: ['public/a.png', 'public/b.png'] }))).toEqual([]);
+    // One that the command did not write, or that was changed since, waits as before.
+    expect(weigh(change(files, { made: ['public/a.png'] }))).toEqual([
+      {
+        stops: 'release',
+        said: 'It changes public/b.png, which is no text. The second reader was not shown it.',
+      },
+    ]);
+
+    // Every other rule still sees such a file.
+    for (const file of ['public/server.pem', '.github/a.png', '.npmrc', 'public/.env']) {
+      expect(stops({ [file]: [null, 'a\0b'] }, { made: [file] }), file).toContain('push');
+    }
+    const linked = change({ 'public/a.png': [null, 'a\0b'] }, { made: ['public/a.png'] });
+    const [one] = linked.touched;
+    expect(
+      weigh({ ...linked, touched: one ? [{ ...one, mode: '120000' }] : [] }).map((h) => h.stops),
+    ).toEqual(['push']);
+  });
 });
 
 describe('the kinds of files', () => {

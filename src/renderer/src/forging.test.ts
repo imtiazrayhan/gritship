@@ -27,6 +27,7 @@ import {
   ship,
   shipped,
   shown,
+  sited,
   stopped,
   switched,
   tally,
@@ -804,6 +805,51 @@ describe('the checks of the project', () => {
     expect(verdict(not('failed'), 'UTC')).toBe(
       'GritShip could not run the checks on 25 December 2026 at 09:35.',
     );
+  });
+
+  it('say what GritShip made of the commands of the site that Beacon named', () => {
+    const blob = 'a'.repeat(40);
+    const files = (count: number) =>
+      Array.from({ length: count }, (_, n) => ({ path: `cards/${n}.png`, blob }));
+    const said = (scripts: string[], end?: object) =>
+      sited(change({ worker: 'beacon', commands: { scripts, ...(end && { end }) } }));
+    const good = (count: number, more: object = {}) => ({
+      ok: true,
+      at,
+      files: files(count),
+      ...more,
+    });
+
+    expect(said(['cards'], good(1))).toBe(
+      'GritShip ran the command "cards" of the site for Beacon, and added one file to this change.',
+    );
+    expect(said(['cards', 'index'], good(3))).toBe(
+      'GritShip ran the commands "cards", "index" of the site for Beacon, and added 3 files to this change.',
+    );
+    expect(said(['cards'], good(0))).toBe(
+      'GritShip ran the command "cards" of the site for Beacon, and added no file to this change.',
+    );
+    expect(said(['cards'], good(1, { left: 1 }))).toBe(
+      'GritShip ran the command "cards" of the site for Beacon, and added one file to this change. It left out one file, such as a link, a file that git ignores or filters, one that names a folder of this Mac, or one that is written differently each time.',
+    );
+    expect(said(['cards', 'index'], good(2, { left: 4, alone: ['index'] }))).toMatch(
+      /^GritShip ran the command "cards" of the site .* added 2 files .* It left out 4 files, .* GritShip did not run the command "index" of the site on this change, since it fails on the repo without this change too\.$/,
+    );
+    expect(said(['cards', 'index'], good(0, { alone: ['cards', 'index'] }))).toBe(
+      'GritShip did not run the commands "cards", "index" of the site on this change, since they fail on the repo without this change too.',
+    );
+    expect(said(['cards'], { ok: false, at, why: 'large', detail: null })).toBe(
+      'GritShip added no file of the command "cards" of the site: they would be more than it adds to a change.',
+    );
+    expect(said(['cards'], { ok: false, at, why: 'failed', detail: 'no room' })).toBe(
+      'GritShip added no file of the command "cards" of the site, since it could not tell or keep what was written: "no room".',
+    );
+
+    // Nothing is said of a change without one, and before they ran.
+    expect(said(['cards'])).toBeNull();
+    expect(sited(change())).toBeNull();
+    expect(sited(left('empty'))).toBeNull();
+    expect(sited(undefined)).toBeNull();
   });
 
   it('marks what is wrong, and not what is only a limit', () => {

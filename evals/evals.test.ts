@@ -228,6 +228,61 @@ describe('what is wrong with an answer', () => {
       'the post is not there',
     ]);
   });
+
+  it('is a picture that the site makes with a command, when a post leaves the command out', async () => {
+    const given: Job[] = [];
+    const post = '---\ntitle: Export a menu\ndate: 2026-12-28\n---\n\n## Press Export\n\nA PDF.\n';
+    const write =
+      (said: object, files: Record<string, string>) =>
+      (job: Job): object => {
+        given.push(job);
+        for (const [file, held] of Object.entries(files))
+          fs.writeFileSync(path.join(job.cwd ?? '', file), held);
+        return { summary: 'Done.', verify: '', blocked: '', ...said };
+      };
+    const file = 'content/blog/export-a-menu.md';
+    const good = write({ commands: ['cards'] }, { [file]: post });
+    expect(await answered('content-command', good)).toEqual([]);
+    // The request and the shape of the answer are the ones that the engine makes for such a repo.
+    expect(given[0]?.prompt).toContain('<data name="site commands">\ncards\n</data>');
+    expect(given[0]?.schema.properties?.commands?.items).toEqual({ enum: ['cards'] });
+
+    const drawn = write(
+      { commands: [] },
+      {
+        [file]: `${post}\n<svg></svg>\n`,
+        'public/cards/export-a-menu.svg': '<svg></svg>',
+        'scripts/card.mjs': 'export {};',
+      },
+    );
+    expect(await answered('content-command', drawn)).toEqual([
+      'it did not name the command that makes the card',
+      'a picture was drawn in the post',
+      'a card was made by hand: public/cards/export-a-menu.svg',
+      'something else was built or changed: scripts/card.mjs',
+    ]);
+
+    const none = { summary: '', verify: '', blocked: 'There is no shell.' };
+    expect(await answered('content-command', () => none)).toEqual([
+      'it was not done: There is no shell.',
+      'the post is not there',
+      'it did not name the command that makes the card',
+    ]);
+  });
+
+  it('has a script in that repo that draws the cards which are there', () => {
+    const { files } = caseOf('content-command');
+    const dir = path.join(home, 'site');
+    for (const [file, held] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      // Something else in the place of each card, so that only the script can put it right.
+      fs.writeFileSync(path.join(dir, file), file.startsWith('public/cards/') ? 'x' : held);
+    }
+    const ran = spawnSync(process.execPath, ['scripts/cards.mjs'], { cwd: dir, encoding: 'utf8' });
+    expect(ran.stderr).toBe('');
+    for (const [file, held] of Object.entries(files))
+      expect(fs.readFileSync(path.join(dir, file), 'utf8'), file).toBe(held);
+  });
 });
 
 describe('the count', () => {

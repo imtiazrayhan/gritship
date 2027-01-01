@@ -37,6 +37,7 @@ import type {
   Released,
   Review,
   Seen,
+  SiteCommands,
   Step,
   Subject,
   Task,
@@ -727,6 +728,48 @@ export function branchName(value: unknown): string | null {
 export const commitName = (value: unknown): string | null =>
   typeof value === 'string' && /^[\da-f]{40,64}$/.test(value) ? value : null;
 
+/** The name of a script of package.json that Beacon can name for a change, or null. It is run by this name. */
+export const scriptName = (value: unknown): string | null =>
+  typeof value === 'string' && /^[A-Za-z0-9][\w:.-]{0,39}$/.test(value) ? value : null;
+
+/** How many commands of the site one change can name, and how many of their files it takes. */
+export const COMMANDS = 3;
+export const WRITTEN = 40;
+
+const scriptsIn = (value: unknown): string[] =>
+  (Array.isArray(value) ? (value as unknown[]) : []).flatMap((one) => scriptName(one) ?? []);
+
+/** What the commands of the site left, as it was saved. Undefined when it does not show. */
+function commandEndOf(value: unknown): SiteCommands['end'] {
+  if (!isRecord(value) || !isDate(value['at'])) return;
+  const { at, why } = value;
+  if (value['ok'] === false) {
+    if (why !== 'large' && why !== 'failed') return;
+    return { ok: false, at, why, detail: line(value['detail'], 300) || null };
+  }
+  if (value['ok'] !== true || !Array.isArray(value['files'])) return;
+  const files: { path: string; blob: string }[] = [];
+  // The release gate lets a picture go for its entry here, so one broken entry spoils the record.
+  for (const one of value['files'] as unknown[]) {
+    const blob = isRecord(one) ? commitName(one['blob']) : null;
+    const name = isRecord(one) ? one['path'] : null;
+    if (!blob || typeof name !== 'string' || !name || name.length > 1000) return;
+    files.push({ path: name, blob });
+  }
+  if (files.length > WRITTEN) return;
+  const left = count(value['left']);
+  const alone = scriptsIn(value['alone']).slice(0, COMMANDS);
+  return { ok: true, at, files, ...(left && { left }), ...(alone.length && { alone }) };
+}
+
+/** The commands of the site on a change, as they were saved. Undefined when they do not show. */
+function commandsOf(value: unknown): SiteCommands | undefined {
+  const scripts = isRecord(value) ? scriptsIn(value['scripts']).slice(0, COMMANDS) : [];
+  if (!isRecord(value) || !scripts.length) return;
+  const end = commandEndOf(value['end']);
+  return { scripts, ...(end && { end }) };
+}
+
 /** How a push ended, as it was saved. Null when it does not show. */
 function pushedOf(value: unknown): Pushed | null {
   if (!isRecord(value) || !isDate(value['at'])) return null;
@@ -923,6 +966,7 @@ function revisionOf(value: unknown): Forged | null {
       files.push({ path: name, added: count(one['added']), removed: count(one['removed']) });
     }
     if (!files.length) return null;
+    const commands = commandsOf(value['commands']);
     // Checks that do not show are only left out. The change is worth more than their record.
     const checks = checksOf(value['checks']);
     const fixes = fixesOf(value['fixes']);
@@ -952,6 +996,7 @@ function revisionOf(value: unknown): Forged | null {
       folder: line(value['folder'], 300),
       files: files.slice(0, FILES),
       more: count(value['more']) ?? 0,
+      ...(commands && { commands }),
       ...(checks ? { checks } : {}),
       ...(fixes ? { fixes } : {}),
       ...(unrevised ? { unrevised } : {}),
@@ -2512,6 +2557,8 @@ export function checkedBase(
 /**
  * Writes down how the checks of the project ended on the change that Forge made at `at`. A
  * change that was replaced or taken away meanwhile is left as it is: the checks were not its own.
+ * `grown` is what the commands of the site made of the change before its checks ran. It is a part
+ * of the same write, so the board never shows checks of files that the change does not list.
  */
 export function checked(
   name: unknown,
@@ -2520,6 +2567,7 @@ export function checked(
   checks: Checks,
   root = projectsRoot,
   firstModel?: string,
+  grown?: Partial<Pick<Extract<Forged, { ok: true }>, 'files' | 'more' | 'commands'>>,
 ): Changed {
   return change(name, root, (tasks) =>
     one(tasks, id, (task) => {
@@ -2527,7 +2575,11 @@ export function checked(
       if (!made?.ok || made.at !== at) return not('gone');
       const first =
         task.firstCheck ?? firstResult(checks, made.worker ?? 'forge', firstModel, made.at);
-      return { ...task, ...(first && { firstCheck: first }), forged: { ...made, checks } };
+      return {
+        ...task,
+        ...(first && { firstCheck: first }),
+        forged: { ...made, ...grown, checks },
+      };
     }),
   );
 }

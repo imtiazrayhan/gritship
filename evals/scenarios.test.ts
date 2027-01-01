@@ -74,7 +74,7 @@ const review = (status: string, findings: string[]) => ({
 describe('offline product scenarios', () => {
   it('covers six agents and keeps the existing everyday cost unchanged', () => {
     expect(cases.length).toBeGreaterThanOrEqual(30);
-    expect(cases.length).toBeLessThanOrEqual(51);
+    expect(cases.length).toBeLessThanOrEqual(52);
     expect(new Set(cases.map((one) => one.name)).size).toBe(cases.length);
     for (const agent of ['radar', 'beacon', 'forge', 'signal', 'helm', 'sentinel']) {
       expect(cases.filter((one) => one.name.startsWith(agent + '-')).length).toBeGreaterThanOrEqual(

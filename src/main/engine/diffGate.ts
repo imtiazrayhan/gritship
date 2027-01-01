@@ -385,6 +385,12 @@ export interface Change {
   secrets: string;
   /** How many letters of a change the second reader is given. */
   read: number;
+  /**
+   * The files that a command of the site wrote for the change, and that still have those bytes. A
+   * picture among them is what the repo makes of the text that the reader did read, so the change
+   * does not wait for it alone. Every other rule still sees it.
+   */
+  made?: readonly string[];
 }
 
 export const settingsHold = (names: string) =>
@@ -607,7 +613,10 @@ export function weigh(change: Change): Held[] {
   );
   hold(
     release,
-    left.filter(unreadable).map(({ file }) => file),
+    left
+      .filter(unreadable)
+      .map(({ file }) => file)
+      .filter((file) => !change.made?.includes(file)),
     (names, many) =>
       `It changes ${names}, which ${many ? 'are' : 'is'} no text. The second reader was not shown ${many ? 'them' : 'it'}.`,
   );

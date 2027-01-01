@@ -101,6 +101,25 @@ export const inClone = (
     ...how,
   });
 
+/**
+ * git on a work folder. It is told where its record of the folder is. Left to look for it, git
+ * would read the `.git` in the folder, and an AI wrote in that folder. A path is taken letter
+ * for letter, so a file with a star in its name names only itself.
+ */
+export const inWork = (
+  admin: string,
+  work: string,
+  args: string[],
+  timeout = 120_000,
+  how: How = {},
+) =>
+  git(
+    ['--literal-pathspecs', `--git-dir=${admin}`, `--work-tree=${work}`, ...args],
+    timeout,
+    // The record is in `.git/worktrees` of the clone, and the hooks are the ones of the clone.
+    { hooks: path.join(admin, '..', '..', 'hooks'), ...how },
+  );
+
 /** The end of the last piece of work on each clone. */
 const cloneLocks = new Map<string, Promise<unknown>>();
 

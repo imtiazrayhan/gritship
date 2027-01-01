@@ -2727,6 +2727,92 @@ describe('checked', () => {
     );
   });
 
+  describe('with commands of the site', () => {
+    const at = '2026-12-24T10:04:00.000Z';
+    const blob = 'a'.repeat(40);
+    const files = [{ path: 'public/a.png', blob }];
+
+    it('writes the files that they wrote into the change together with its checks', () => {
+      const root = projects();
+      const commands = { scripts: ['cards'] };
+      putBoard(root, { tasks: [old(1, { forged: change({ commands }) })], last: null });
+      const grown = {
+        files: [
+          { path: 'src/Footer.tsx', added: 1, removed: 1 },
+          { path: 'public/a.png', added: null, removed: null },
+        ],
+        more: 2,
+        commands: { scripts: ['cards'], end: { ok: true as const, at, files } },
+      };
+
+      const board = after(checked('thing', 1, change().at, passed, root, undefined, grown));
+
+      const whole = change({ ...grown, checks: passed });
+      expect(board.tasks[0]?.forged).toEqual(whole);
+      expect(known('thing', root).tasks[0]?.forged).toEqual(whole);
+      // Checks that ran again without them leave the record as it is.
+      expect(after(checked('thing', 1, change().at, none, root)).tasks[0]?.forged).toEqual({
+        ...whole,
+        checks: none,
+      });
+      expect(checked('thing', 1, at, passed, root, undefined, grown)).toMatchObject({
+        why: 'gone',
+      });
+    });
+
+    it('keeps their record, and leaves out one that was broken by hand', () => {
+      const root = projects();
+      const read = (commands: unknown) => reread(root, { commands })?.commands;
+      const scripts = ['cards', 'test:content'];
+      const good = { ok: true, at, files };
+
+      for (const end of [
+        undefined,
+        good,
+        { ...good, files: [] },
+        { ...good, left: 3, alone: ['cards'] },
+        { ok: false, at, why: 'large', detail: null },
+        { ok: false, at, why: 'failed', detail: 'no room' },
+      ]) {
+        const record = { scripts, ...(end && { end }) };
+        expect(read(record)).toEqual(record);
+      }
+
+      // No command that could run: there is no record.
+      for (const bad of ['cards', null, {}, { scripts: 'cards' }, { scripts: ['a;b', 5, ''] }]) {
+        expect(read(bad), JSON.stringify(bad)).toBeUndefined();
+      }
+      expect(read({ scripts: ['a', '-rf', 'b', 'c d', 'c', 'e'] })).toEqual({
+        scripts: ['a', 'b', 'c'],
+      });
+
+      // The gate takes the word of this record for a picture, so nothing in it is guessed.
+      for (const end of [
+        { ...good, at: 'today' },
+        { ...good, ok: 'yes' },
+        { ...good, files: undefined },
+        { ...good, files: ['public/a.png'] },
+        { ...good, files: [...files, { path: 'public/b.png' }] },
+        { ...good, files: [{ path: 'public/a.png', blob: 'HEAD' }] },
+        { ...good, files: [{ path: '', blob }] },
+        { ...good, files: [{ path: 'x'.repeat(1001), blob }] },
+        { ...good, files: Array.from({ length: 41 }, (_, n) => ({ path: `${n}.png`, blob })) },
+        { ok: false, at, why: 'other', detail: null },
+      ]) {
+        expect(read({ scripts, end }), JSON.stringify(end)).toEqual({ scripts });
+      }
+      expect(
+        read({ scripts, end: { ...good, left: -1, alone: ['a b', 'cards'], more: 1 } }),
+      ).toEqual({ scripts, end: { ...good, alone: ['cards'] } });
+      expect(
+        read({ scripts, end: { ok: false, at, why: 'failed', detail: `a\nb${'x'.repeat(400)}` } }),
+      ).toEqual({
+        scripts,
+        end: { ok: false, at, why: 'failed', detail: `a b${'x'.repeat(297)}` },
+      });
+    });
+  });
+
   it('keeps the mark of a check that fails without the change too, on a step that failed only', () => {
     const root = projects();
     const read = (steps: unknown[]) => {

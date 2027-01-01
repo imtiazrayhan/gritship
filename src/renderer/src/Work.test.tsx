@@ -56,6 +56,16 @@ describe('Next and Work', () => {
     };
     expect(drawn(change({ checks }))).toContain('Browser workflow failed at step 3.');
   });
+  it('says under the checks what the commands of the site added, and nothing without one', () => {
+    const files = [{ path: 'cards/new.png', blob: 'a'.repeat(40) }];
+    const commands = { scripts: ['cards'], end: { ok: true, at, files } };
+    const words = 'GritShip ran the command "cards" of the site for Beacon, and added one file';
+
+    expect(drawn(change({ worker: 'beacon', commands }))).toContain(
+      `<p class="note">${words} to this change.</p>`,
+    );
+    expect(drawn(change({ worker: 'beacon' }))).not.toContain('of the site for Beacon');
+  });
   it('links a related defect and distinguishes an unfinished search from a completed one', () => {
     const checks = {
       ran: true,

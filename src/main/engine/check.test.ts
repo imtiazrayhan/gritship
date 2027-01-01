@@ -17,6 +17,7 @@ import {
   plan,
   rules,
   shut,
+  states,
   switched,
   tidy,
   tools,
@@ -1129,6 +1130,230 @@ describe('check', () => {
     await check(full, runner({ build: { code: 1 } }).io, undefined, { built });
     await check(full, runner({}).io, undefined, { built, only: ['test'] });
     expect(built).toHaveBeenCalledTimes(1);
+  });
+
+  describe('with commands of the site', () => {
+    const scripts = { cards: 'node cards.mjs', index: 'node index.mjs', lint: 'eslint .' };
+    const site = repoOf({
+      'package.json': pack({ ...scripts, test: 'vitest run' }),
+      'package-lock.json': lock,
+      'posts/a.md': 'A',
+      'public/a.svg': 'old',
+      'public/b.svg': 'b',
+    });
+    /** Runs them on a copy of it. `does` is what a script does in the copy, by its name. */
+    async function run(
+      does: Record<string, (repo: string) => void>,
+      {
+        how = {},
+        names = ['cards', 'index'],
+        fill = site,
+        ...asked
+      }: {
+        how?: Parameters<typeof runner>[0];
+        names?: string[];
+        fill?: typeof site;
+        only?: string[];
+        focused?: boolean;
+        alone?: (name: string) => Promise<boolean>;
+        wrote?: () => Promise<void>;
+      } = {},
+      live?: Live,
+    ) {
+      const { steps, io } = runner(how);
+      const order: string[] = [];
+      let got: { repo: string; files: readonly string[] | null; base: string } | undefined;
+      const did = await check(
+        fill,
+        {
+          ...io,
+          shut: (step) => {
+            const name = step.cmd.at(-1) ?? '';
+            order.push(name);
+            does[name]?.(path.join(step.base, 'box', 'repo'));
+            return io.shut(step);
+          },
+        },
+        live,
+        {
+          ...asked,
+          site: {
+            scripts: names,
+            wrote: async (repo, files, base) => {
+              order.push('wrote');
+              got = { repo, files: files && [...files].sort(), base };
+              await asked.wrote?.();
+            },
+          },
+        },
+      );
+      return { did, got, order, steps };
+    }
+    const save = (repo: string, file: string, text = 'new') => {
+      fs.mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+      fs.writeFileSync(path.join(repo, file), text);
+    };
+
+    it('runs them before the checks and in their order, and says what they wrote', async () => {
+      const { did, got, order, steps } = await run({
+        ci: (repo) => save(repo, 'installed.txt'),
+        cards: (repo) => {
+          save(repo, 'public/a.svg');
+          save(repo, 'public/new/c.svg');
+          save(repo, 'gone.txt');
+        },
+        index: (repo) => {
+          // The same words once more are a write too: the bytes are compared by the one who asks.
+          save(repo, 'public/b.svg', 'b');
+          save(repo, 'public/index.json');
+          fs.rmSync(path.join(repo, 'gone.txt'));
+          fs.rmSync(path.join(repo, 'posts'), { recursive: true });
+        },
+        lint: (repo) => save(repo, 'linted.txt'),
+      });
+
+      expect(order).toEqual(['ci', 'cards', 'index', 'wrote', 'lint', 'test']);
+      expect(got?.files).toEqual([
+        'public/a.svg',
+        'public/b.svg',
+        'public/index.json',
+        'public/new/c.svg',
+      ]);
+      expect(got?.repo).toBe(path.join(got?.base ?? '', 'box', 'repo'));
+      // They are no checks, so one that passed leaves no step.
+      expect(did).toMatchObject({
+        ran: true,
+        steps: [
+          { name: 'lint', ok: true },
+          { name: 'test', ok: true },
+        ],
+        left: [],
+      });
+      // Shut in as a check is, with its time and nothing behind the name.
+      const [, cards, , lint] = steps;
+      expect({ ...cards, cmd: [] }).toEqual({ ...lint, cmd: [] });
+      expect(cards).toMatchObject({ phase: 'check', minutes: 15 });
+      expect(cards?.cmd.slice(-2)).toEqual(['run', 'cards']);
+    });
+
+    it('sees a file of the same length and date as written, and a link as itself', async () => {
+      const away = temp('gritship-away-');
+      save(away, 'deep/secret.txt');
+      const { got } = await run({
+        cards: (repo) => {
+          const file = path.join(repo, 'public', 'a.svg');
+          const { atime, mtime } = fs.statSync(file);
+          save(repo, 'public/a.svg', 'not');
+          fs.utimesSync(file, atime, mtime);
+          fs.symlinkSync(away, path.join(repo, 'away'));
+          fs.symlinkSync(path.join(away, 'deep', 'secret.txt'), path.join(repo, 'secret.txt'));
+        },
+      });
+
+      expect(got?.files).toEqual(['away', 'public/a.svg', 'secret.txt']);
+    });
+
+    it('leaves out what lies in node_modules and .git, at any depth', async () => {
+      const { got } = await run({
+        cards: (repo) => {
+          for (const folder of ['node_modules', 'packages/a/node_modules', '.git', 'posts/.git'])
+            save(repo, `${folder}/x/held.txt`);
+          save(repo, 'node_modules.txt');
+        },
+      });
+
+      expect(got?.files).toEqual(['node_modules.txt']);
+    });
+
+    it('ends at one that fails as at a check that fails, and asks nobody about it', async () => {
+      const alone = vi.fn(() => Promise.resolve(true));
+      const names = ['index', 'cards', 'more'];
+      const fill = repoOf({
+        'package.json': pack({ ...scripts, more: 'node more.mjs', test: 'vitest run' }),
+        'package-lock.json': lock,
+      });
+
+      const how = { cards: { code: 1, out: 'posts/a.md has no title' } };
+      const { did, got, order } = await run({}, { how, names, fill, alone });
+
+      expect(did).toEqual({
+        ran: true,
+        at: date,
+        steps: [
+          { name: 'cards', ok: false, secs: expect.any(Number), out: 'posts/a.md has no title' },
+        ],
+        left: ['more', 'lint', 'test'],
+      });
+      expect(order).toEqual(['ci', 'index', 'cards']);
+      expect(got).toBeUndefined();
+      expect(alone).not.toHaveBeenCalled();
+    });
+
+    it('writes no failure down for one that the owner stopped', async () => {
+      const { did, order } = await run({}, { how: { cards: { code: 130 } } });
+
+      expect(did).toEqual({ ran: false, at: date, why: 'failed', detail: 'They were stopped' });
+      expect(order).toEqual(['ci', 'cards']);
+    });
+
+    it('leaves out a name that the copy has no script for', async () => {
+      const names = ['gone', 'toString', 'index'];
+
+      const { did, order } = await run({}, { names });
+
+      expect(did).toMatchObject({ ran: true, left: [] });
+      expect(order).toEqual(['ci', 'index', 'wrote', 'lint', 'test']);
+    });
+
+    it('runs them alone when it is asked for no check', async () => {
+      const passed = await run({ cards: (repo) => save(repo, 'public/a.svg') }, { only: [] });
+      expect(passed.did).toEqual({ ran: true, at: date, steps: [], left: [] });
+      expect(passed.order).toEqual(['ci', 'cards', 'index', 'wrote']);
+      expect(passed.got?.files).toEqual(['public/a.svg']);
+
+      const failed = await run({}, { only: [], how: { cards: { code: 1 } } });
+      expect(failed.did).toMatchObject({ steps: [{ name: 'cards', ok: false }], left: ['index'] });
+    });
+
+    it('runs none of them in a repo without a check, or in a run for one answer', async () => {
+      const fill = repoOf({ 'package.json': pack({ cards: 'x' }), 'package-lock.json': lock });
+      for (const only of [undefined, []]) {
+        const { did, order } = await run({}, { fill, ...(only && { only }) });
+        expect(did).toEqual({ ran: false, at: date, why: 'none', detail: null });
+        expect(order).toEqual([]);
+      }
+
+      const live = { script: 'test', url: 'https://thing.example/', hosts: ['thing.example:443'] };
+      expect((await run({}, {}, live)).order).toEqual(['ci', 'test']);
+      expect((await run({}, { focused: true })).order).toEqual([]);
+    });
+
+    it('fails when what they wrote cannot be taken', async () => {
+      const wrote = () => Promise.reject(new Error('no room for a.svg'));
+
+      const { did, order } = await run({}, { wrote });
+
+      expect(did).toEqual({ ran: false, at: date, why: 'failed', detail: 'no room for a.svg' });
+      expect(order).toEqual(['ci', 'cards', 'index', 'wrote']);
+    });
+
+    it('does not guess what they wrote in a copy that it cannot look through', async () => {
+      const { did, got } = await run({
+        cards: (repo) => {
+          save(repo, 'shut/a.svg');
+          fs.chmodSync(path.join(repo, 'shut'), 0);
+        },
+        // The copy could not be removed otherwise.
+        lint: (repo) => fs.chmodSync(path.join(repo, 'shut'), 0o700),
+      });
+      expect(got?.files).toBeNull();
+      expect(did).toMatchObject({ ran: true, left: [] });
+
+      const dir = temp('gritship-many-');
+      for (const name of ['a', 'b', 'c/d', 'node_modules/e']) save(dir, name);
+      expect([...((await states(dir, 3))?.keys() ?? [])].sort()).toEqual(['a', 'b', 'c/d']);
+      expect(await states(dir, 2)).toBeNull();
+    });
   });
 
   it('takes a failure as one of the change when nobody can say whether it is', async () => {
@@ -3168,6 +3393,54 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     expect(did.ran && did.steps[1]?.out).toContain('no way out: EPERM');
     expect(fs.readdirSync(outside)).toEqual([]);
     expect(fs.readdirSync(io.temp)).toEqual([]);
+  }, 120_000);
+
+  it('runs a command of the site with the real npm, shut in, and says what it wrote', async () => {
+    const outside = path.join(temp('gritship-outside-'), 'x');
+    const cards = `
+      import fs from 'node:fs';
+      for (const post of fs.readdirSync('posts'))
+        fs.writeFileSync('public/' + post.replace('.md', '.svg'), fs.readFileSync('posts/' + post));
+      let out = 'open';
+      try { fs.writeFileSync(${JSON.stringify(outside)}, 'x') } catch (error) { out = error.code; }
+      fs.writeFileSync('public/out.txt', out + ' ' + process.cwd());
+    `;
+    const io = { temp: temp('gritship-temp-'), caches: temp('gritship-cache-') };
+    const got: Record<string, string> = {};
+    let box = '';
+
+    const did = await check(
+      repoOf({
+        'package.json': pack({ cards: 'node cards.mjs', lint: 'node -e 1' }),
+        'package-lock.json': lock,
+        'cards.mjs': cards,
+        'posts/a.md': 'A',
+        'posts/b.md': 'B',
+        'public/a.svg': 'old',
+        'public/other.svg': 'other',
+      }),
+      io,
+      undefined,
+      {
+        site: {
+          scripts: ['cards'],
+          wrote: (repo, files, base) => {
+            box = base;
+            for (const file of files ?? [])
+              got[file] = fs.readFileSync(path.join(repo, file), 'utf8');
+            return Promise.resolve();
+          },
+        },
+      },
+    );
+
+    expect(did).toMatchObject({ ran: true, steps: [{ name: 'lint', ok: true }], left: [] });
+    expect(got).toEqual({
+      'public/a.svg': 'A',
+      'public/b.svg': 'B',
+      'public/out.txt': `EPERM ${path.join(box, 'box', 'repo')}`,
+    });
+    expect(fs.existsSync(outside)).toBe(false);
   }, 120_000);
 
   // Stands in for a tool: it writes down what it was given, and tries to start a program. The

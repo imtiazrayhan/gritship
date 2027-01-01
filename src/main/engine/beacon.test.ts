@@ -1223,7 +1223,7 @@ describe('brief', () => {
   it('has Beacon read the rules of the owner for content before it files such a task', () => {
     const asks = (project: typeof code | typeof site, standard?: Standard) =>
       brief(project, profile(), [], 5, hosts, day, [], undefined, false, '', null, standard);
-    const files = { rules: ['CONTENT_STANDARD.md'], agents: ['AGENTS.md'] };
+    const files = { rules: ['CONTENT_STANDARD.md'], agents: ['AGENTS.md'], commands: [] };
     const prompt = asks(code, files);
 
     expect(prompt).toContain(
@@ -1240,7 +1240,7 @@ describe('brief', () => {
     );
 
     // Without such a file, and without a repository to open one in, nothing is said of them.
-    expect(asks(code, { rules: [], agents: [] })).toBe(asks(code));
+    expect(asks(code, { rules: [], agents: [], commands: [] })).toBe(asks(code));
     expect(asks(site, files)).toBe(asks(site));
   });
 
