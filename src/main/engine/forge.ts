@@ -74,7 +74,7 @@ import {
   weighed,
   workerOf,
 } from './board';
-import { check, focusedSteps, KNOWN, type Asked, type Live } from './check';
+import { check, focusedSteps, KNOWN, plan, type Asked, type Live } from './check';
 import { checklist, criterionFields, reviewRules, savedCriteria, supported } from './criteria';
 import {
   missingRegression,
@@ -991,12 +991,27 @@ function investigating(io: Io, folder: string, allowed: () => boolean): Io {
       let earlier: string[] = [];
       let retry = again;
       for (;;) {
+        // A command that the checks refuse would still use up a request.
+        const todo = plan(work, KNOWN, true);
+        const commands = [
+          'git diff --stat',
+          'git diff --check',
+          ...(todo.ok
+            ? [
+                ...todo.scripts.map((name) => (name === 'test' ? 'npm test' : 'npm run ' + name)),
+                ...(todo.by === 'npm' && todo.vitest ? ['npm test -- path/to/file.test.ts'] : []),
+                ...(todo.by === 'pnpm' ? ['pnpm --filter package test'] : []),
+              ]
+            : []),
+        ];
         const prompt = [
           job.prompt,
           ...earlier,
           ...evidence,
           left
-            ? 'For this repair you can ask GritShip to inspect your edits before finishing. Set diagnose to one exact command or leave it empty to finish. You may request git diff --stat, git diff --check, npm run lint, npm run typecheck, npm test, npm run build, npm test -- path/to/file.test.ts or pnpm --filter package test. GritShip uses the project package manager and an isolated copy. Choose the smallest useful check. Do not weaken tests or change checks to get a pass. Requests left: ' +
+            ? 'For this repair you can ask GritShip to inspect your edits before finishing. Set diagnose to one exact command or leave it empty to finish. You may request one of these: ' +
+              commands.join(', ') +
+              '. GritShip uses the project package manager and an isolated copy. Choose the smallest useful check. Do not weaken tests or change checks to get a pass. Requests left: ' +
               left
             : 'Finish the correction using the evidence. No more diagnostic requests are available.',
         ].join('\n\n');
