@@ -160,6 +160,9 @@ function current(remote: Remote, tasks: Task[], old?: RecordOfPull): RecordOfPul
     ...(old?.ownerMerge && { ownerMerge: true as const }),
     ...(old?.resumedBase && { resumedBase: old.resumedBase }),
     ...(sameHead && old.stopped && { stopped: old.stopped }),
+    // A new base leaves the worker's branch as it was. A change in intent is new
+    // input for the worker, so it still goes on without the delay.
+    ...(sameHead && old.context === context && old.retryAfter && { retryAfter: old.retryAfter }),
     ...(sameHead && old.confirmedBase && { confirmedBase: old.confirmedBase }),
     ...(sameHead && old.publishedFix && { publishedFix: old.publishedFix }),
     ...(sameHead && old.pr.base !== pr.base && { baseChanged: true as const }),
