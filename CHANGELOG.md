@@ -62,6 +62,12 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - A reference such as “PR #12” no longer counts as permission to start or comment on task 12.
 - After an in-app update, GritShip now clears the previous app's archive so the next update can download. Older versions could report a connection or verification error during cleanup.
 
+- In a fully autonomous project, each change on the default branch restarted a correction that was waiting for its retry. Sentinel now keeps the wait when only the base of a PR moves. A change to the task or to the PR still starts the correction at once.
+- Codex told a job that edits files that its sandbox permits only reading, and the draft model then wrote nothing. Such a job writes through GritShip’s file tools, so GritShip now leaves that note out for it. The sandbox stays read-only.
+- A worker that asked GritShip for a check during a correction could lose its work. The step after the check did not know that the edits in the folder were its own, took the findings for outdated and left the PR as it was. GritShip now tells it which files it edited before the check.
+- Workers were offered checks that the project cannot run, such as one test file in a project without a direct Vitest script, and a refusal used up one of their two requests. GritShip now offers only the checks that it can run in the project.
+- For a PR in conflict, Sentinel also asked the worker for evidence that only a run on the merge can give. The correction could not finish, and the resolved conflict was discarded. Sentinel now asks for the resolution alone.
+
 ## 0.14.0 - 2026-12-28
 
 ### Added
