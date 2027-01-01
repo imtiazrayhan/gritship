@@ -999,8 +999,11 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
                       'Repair the standalone regression test for this task. It must demonstrate the original defect with an isolated assertion failure on the unchanged base, then pass on the fix. Do not weaken existing tests.',
                     ]
                   : []),
+                // A conflict leaves no merge to check. Only GritShip can supply the missing
+                // run, and only once the conflict is resolved. A finding that the worker
+                // cannot close would discard the resolution as unfinished.
                 ...(item.review.criteria ?? [])
-                  .filter((row) => row.status === 'uncertain')
+                  .filter((row) => row.status === 'uncertain' && pr.merge !== 'conflicts')
                   .map(
                     (row) =>
                       'Supply a focused test or a verifiable fix for this requirement. If it needs a product decision, report the blocker. Do not weaken checks. Requirement: ' +
