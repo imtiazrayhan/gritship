@@ -611,18 +611,23 @@ export function weigh(change: Change): Held[] {
     hiding.map(({ file }) => file),
     (names) => `It takes a page out of search engines, in ${names}. The task does not name that.`,
   );
+  const made = new Set(change.made);
   hold(
     release,
     left
       .filter(unreadable)
       .map(({ file }) => file)
-      .filter((file) => !change.made?.includes(file)),
+      .filter((file) => !made.has(file)),
     (names, many) =>
       `It changes ${names}, which ${many ? 'are' : 'is'} no text. The second reader was not shown ${many ? 'them' : 'it'}.`,
   );
   // The tests are not counted. The reader gets them after the code, and the rules above are on them.
-  // No rule is on what a snapshot of a test says.
-  const long = code.filter(({ file }) => !testing(file) || generated(file));
+  // No rule is on what a snapshot of a test says. And the reader is never given a picture that
+  // a command of the site made, so its length takes no room from the rest.
+  const long = code.filter(
+    (one) =>
+      (!testing(one.file) || generated(one.file)) && !(made.has(one.file) && unreadable(one)),
+  );
   if (long.reduce((sum, { patch }) => sum + patch.length, 0) > change.read) {
     release.push('It is too long for the second reader, who was given a part of it.');
   }

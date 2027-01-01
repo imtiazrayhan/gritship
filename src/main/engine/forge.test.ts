@@ -8578,7 +8578,7 @@ describe('the rules of the owner for content', () => {
 
       expect(prompt).toContain('<data name="site commands">\ncards\ntest:content\n</data>');
       expect(prompt).toContain(
-        '- Where the site makes a part of a page with a command, such as a picture or a list that a script writes, do not write that part by hand, and build no other way to make it. The block named "site commands" lists the commands that the files above name and that GritShip can run for you. Where those files say that one of them makes or tests a part of a page that you wrote or changed, name it in commands. GritShip then runs it on your change after your job, in a closed copy without the internet, and adds the files that it wrote because of your change. Name none for another purpose, and none that sends, publishes, deploys or schedules something. A command that the block does not list, name in verify.\n',
+        '- Where the site makes a part of a page with a command, such as a picture or a list that a script writes, do not write that part by hand, and build no other way to make it. The block named "site commands" lists the commands that the files above name and that GritShip can run for you. Where those files say that one of them makes or tests a part of a page that you wrote or changed, name it in commands. GritShip then runs it on your change after your job, in a closed copy without the internet, and adds the files that it wrote because of your change. A command that needs the internet cannot do its work there: name it in verify and not in commands. Name none for another purpose, and none that sends, publishes, deploys or schedules something. A command that the block does not list, name in verify.\n',
       );
       expect(prompt).toContain(
         '- commands: the names from the block named "site commands" that GritShip is to run on your change, in the order to run them. An empty list when it needs none.\n',
@@ -8685,7 +8685,7 @@ describe('the rules of the owner for content', () => {
         .find((row) => row.startsWith('- GritShip itself ran'));
     const first = files(20).map((one) => one.path);
     expect(told(20, { alone: ['old'] })).toBe(
-      `- GritShip itself ran these commands of the site on the change, in a closed copy, and added the files that they wrote: cards, index. The files are: ${first.join(', ')}. They are a part of the change, and nobody wrote them by hand: they are no unrelated edit.`,
+      `- GritShip itself ran these commands of the site on the change, in a closed copy without the internet, and added what they wrote because of it: cards, index. The files are: ${first.join(', ')}. They are a part of the change, and nobody wrote them by hand: they are no unrelated edit. That a command ran there shows nothing that needs the internet, such as that a link answers.`,
     );
     expect(told(23)).toContain(`The files are: ${first.join(', ')} and 3 more. They are a part`);
     for (const none of [
@@ -9083,7 +9083,7 @@ describe('the commands of the site that Beacon names', () => {
   const picture = 'public/cards/new.png';
 
   /** A site whose standard names three commands, with one post and its card. */
-  async function blog(files: Record<string, string> = {}, more: Partial<Task> = {}) {
+  async function blog(files: Record<string, string | Buffer> = {}, more: Partial<Task> = {}) {
     const at = projects([post(more), old(2)]);
     const scripts = { cards: 'a', index: 'b', deploy: 'c', lint: 'eslint .', test: 'vitest run' };
     save(at.from, 'CONTENT_STANDARD.md', standard);
@@ -9113,7 +9113,8 @@ describe('the commands of the site that Beacon names', () => {
    * Stands in for the checks of such a site. `does` is what each command does in the copy, and a
    * text that it returns is what it printed when it failed. `also` are files that the list of what
    * they wrote holds beside what the copy shows. `ends` says how the checks of the change end, in
-   * turn, and `during` runs before they do.
+   * turn, and `during` runs before they do. As in the real one, no check runs in the copy of the
+   * commands.
    */
   function site(
     does: Record<string, (repo: string, run: Run) => string | void>,
@@ -9130,22 +9131,25 @@ describe('the commands of the site that Beacon names', () => {
       const change = asked.only === undefined;
       const run = { change, n: runs.length, base };
       runs.push({ change, scripts: asked.site?.scripts ?? null });
+      if (!asked.site) {
+        if (!change) return { ran: true, at: passed.at, steps: [], left: [] };
+        how.during?.(repo, run);
+        const ends = how.ends ?? [passed];
+        return ends[Math.min(ended++, ends.length - 1)] ?? passed;
+      }
       const before = await states(repo);
-      for (const [n, name] of (asked.site?.scripts ?? []).entries()) {
+      for (const [n, name] of asked.site.scripts.entries()) {
         const out = does[name]?.(repo, run);
         if (typeof out !== 'string') continue;
         if (change) blamed.push(await asked.alone?.(name));
-        const left = [...(asked.site?.scripts.slice(n + 1) ?? []), ...(change ? ['test'] : [])];
+        const left = [...asked.site.scripts.slice(n + 1), ...(change ? ['test'] : [])];
         const steps = [{ name, ok: false, secs: 1, out }];
         return { ran: true, at: passed.at, steps, left };
       }
       const after = [...((await states(repo)) ?? [])];
       const wrote = after.flatMap(([file, as]) => (before?.get(file) === as ? [] : file));
-      await asked.site?.wrote(repo, [...wrote, ...(change ? (how.also ?? []) : [])], base);
-      how.during?.(repo, run);
-      if (!change) return { ran: true, at: passed.at, steps: [], left: [] };
-      const ends = how.ends ?? [passed];
-      return ends[Math.min(ended++, ends.length - 1)] ?? passed;
+      await asked.site.wrote(repo, [...wrote, ...(change ? (how.also ?? []) : [])], base);
+      return { ran: true, at: passed.at, steps: [], left: [] };
     };
     return { runs, blamed, check };
   }
@@ -9167,6 +9171,11 @@ describe('the commands of the site that Beacon names', () => {
     { change: false, scripts },
     { change: false, scripts },
   ];
+  /** The commands on the change, and then its checks in a copy of their own. */
+  const then = (scripts: string[]) => [
+    { change: true, scripts },
+    { change: true, scripts: null },
+  ];
 
   it('run on the change, and what they wrote because of it goes out with it', async () => {
     const at = await blog();
@@ -9187,7 +9196,7 @@ describe('the commands of the site that Beacon names', () => {
     );
 
     // Twice on the repo without the change, each time in a copy of its own, and then on the change.
-    expect(run.runs).toEqual([...twice(['cards']), { change: true, scripts: ['cards'] }]);
+    expect(run.runs).toEqual([...twice(['cards']), ...then(['cards'])]);
     expect(change).toMatchObject({
       files: [
         { path: 'posts/new.md', added: 1, removed: 0 },
@@ -9211,7 +9220,7 @@ describe('the commands of the site that Beacon names', () => {
       card('New'),
     );
     expect(ai.jobs[1]?.prompt).toContain(
-      `- GritShip itself ran these commands of the site on the change, in a closed copy, and added the files that they wrote: cards. The files are: ${picture}. They are a part of the change, and nobody wrote them by hand: they are no unrelated edit.`,
+      `- GritShip itself ran these commands of the site on the change, in a closed copy without the internet, and added what they wrote because of it: cards. The files are: ${picture}. They are a part of the change, and nobody wrote them by hand: they are no unrelated edit. That a command ran there shows nothing that needs the internet, such as that a link answers.`,
     );
   });
 
@@ -9221,11 +9230,12 @@ describe('the commands of the site that Beacon names', () => {
     const { ai } = await beacon(at, site({}));
 
     const [job] = ai.jobs;
-    expect(job?.prompt).toContain('<data name="site commands">\ncards\nindex\ndeploy\n</data>');
+    // The standard names "deploy" too, which does its work outside the repo.
+    expect(job?.prompt).toContain('<data name="site commands">\ncards\nindex\n</data>');
     expect(job?.schema.properties?.commands).toEqual({
       type: 'array',
       maxItems: 3,
-      items: { enum: ['cards', 'index', 'deploy'] },
+      items: { enum: ['cards', 'index'] },
     });
     // An answer without the field is still an answer.
     expect(job?.schema.required).not.toContain('commands');
@@ -9253,6 +9263,70 @@ describe('the commands of the site that Beacon names', () => {
     expect(ai.jobs[0]?.schema.properties).not.toHaveProperty('commands');
     expect(run.runs).toEqual([{ change: true, scripts: null }]);
     expect(madeOf(at)).not.toHaveProperty('commands');
+  });
+
+  it('leave their copy behind: the checks judge the files that go out, and no other', async () => {
+    const at = await blog({ 'public/cards/old.png': 'as an older script drew it' });
+    const seen: Record<string, string | null> = {};
+    const run = site(
+      {
+        cards: (repo, { n }) => {
+          cards(repo);
+          save(repo, 'public/built.txt', `run ${n}`);
+          save(repo, '.gitignore', 'dist\n');
+          fs.rmSync(path.join(repo, 'posts', 'old.md'));
+        },
+      },
+      {
+        during: (repo) => {
+          for (const file of [picture, 'public/cards/old.png', 'public/built.txt', 'posts/old.md'])
+            seen[file] = fs.existsSync(path.join(repo, file))
+              ? fs.readFileSync(path.join(repo, file), 'utf8')
+              : null;
+        },
+      },
+    );
+
+    const { change } = await beacon(at, run);
+
+    expect(run.runs).toEqual([...twice(['cards']), ...then(['cards'])]);
+    expect(seen).toEqual({
+      [picture]: card('New').toString(),
+      // The command draws it anew in each run, and the change does not bring that.
+      'public/cards/old.png': 'as an older script drew it',
+      'public/built.txt': null,
+      'posts/old.md': 'Old',
+    });
+    expect(change.checks).toEqual(passed);
+  });
+
+  it('keep the checks from running when one fails, or when they could not run', async () => {
+    const at = await blog();
+    const run = site({ cards: (_, { change }) => (change ? 'no title' : undefined) });
+    const { change } = await beacon(
+      at,
+      run,
+      { edit: write('New'), value: names('cards') },
+      { value: said({ blocked: 'I cannot.' }) },
+    );
+    expect(run.runs.slice(0, 3)).toEqual([...twice(['cards']), then(['cards'])[0]]);
+    expect(run.runs).not.toContainEqual({ change: true, scripts: null });
+    expect(change.checks).toMatchObject({
+      steps: [{ name: 'cards', ok: false, out: 'no title' }],
+      left: ['test'],
+    });
+
+    const other = await blog();
+    const none: Checks = { ran: false, at: passed.at, why: 'failed', detail: 'They were stopped' };
+    const calls: unknown[] = [];
+    const { change: second } = await beacon(other, {
+      check: (fill, asked) => {
+        calls.push(asked?.site?.scripts ?? null);
+        return calls.length === 3 ? Promise.resolve(none) : site({ cards }).check(fill, asked);
+      },
+    });
+    expect(calls).toEqual([['cards'], ['cards'], ['cards']]);
+    expect(second.checks).toEqual(none);
   });
 
   it('go back to the writer when one fails because of the change, and stay named then', async () => {
@@ -9289,7 +9363,7 @@ describe('the commands of the site that Beacon names', () => {
       { change: true, scripts: ['cards'] },
       // The correction named one more, so both runs without the change are made with the two.
       ...twice(['cards', 'index']),
-      { change: true, scripts: ['cards', 'index'] },
+      ...then(['cards', 'index']),
     ]);
     expect(change.commands).toMatchObject({ scripts: ['cards', 'index'] });
     expect(at.task(1)?.notes?.length).toBeGreaterThan(0);
@@ -9356,7 +9430,14 @@ describe('the commands of the site that Beacon names', () => {
           save(repo, `public/cards/${name}.png`, card(name));
       }
     };
-    const run = site({ cards: late }, { ends: [failed, failed, passed] });
+    const there: boolean[] = [];
+    const run = site(
+      { cards: late },
+      {
+        ends: [failed, failed, passed],
+        during: (repo) => void there.push(fs.existsSync(path.join(repo, picture))),
+      },
+    );
     const other = 'public/cards/other.png';
 
     const { change } = await beacon(
@@ -9380,12 +9461,332 @@ describe('the commands of the site that Beacon names', () => {
       at: date,
       files: [{ path: picture, blob: blobOf(at, picture) }],
     });
+    // Each run began without the picture of the one before, so none took it for up to date.
+    expect(there).toEqual([true, true, true]);
     expect(change.held).toEqual([
       {
         stops: 'release',
         said: `It changes ${other}, which is no text. The second reader was not shown it.`,
       },
     ]);
+  });
+
+  describe('take back what a correction no longer causes', () => {
+    const old = 'public/cards/old.png';
+    const drawn = 'as an older script drew it';
+    const held = (at: At, file: string) => {
+      const place = path.join(at.folder(1), file);
+      return fs.existsSync(place) ? fs.readFileSync(place, 'utf8') : null;
+    };
+    const status = (at: At) => gitIn(at.folder(1), 'status', '--porcelain').split('\n');
+    /** An edit of the old post and a new one, so that two cards are taken. */
+    const both = (dir: string) => {
+      write('New')(dir);
+      save(dir, 'posts/old.md', 'Old, and wrong');
+    };
+    /** A correction that puts the old post back, and writes another one in place of the new one. */
+    const undone = (dir: string) => {
+      save(dir, 'posts/old.md', 'Old');
+      fs.rmSync(path.join(dir, 'posts', 'new.md'));
+      save(dir, 'posts/other.txt', 'Other\n');
+    };
+
+    it('to what the repo has: its bytes there, or no file', async () => {
+      const at = await blog({ [old]: drawn });
+      const before: (string | null)[] = [];
+      const seen: (string | null)[] = [];
+      const run = site(
+        { cards: (repo) => cards(repo) },
+        {
+          ends: [failed, passed],
+          during: (repo) => {
+            before.push(held(at, old), held(at, picture));
+            seen.push(fs.readFileSync(path.join(repo, old), 'utf8'));
+          },
+        },
+      );
+
+      // The command draws the card of "other.txt" too, under a name of its own.
+      const { change } = await beacon(
+        at,
+        run,
+        { edit: both, value: names('cards') },
+        { edit: undone },
+      );
+
+      expect(before.slice(0, 2)).toEqual([
+        card('Old, and wrong').toString(),
+        card('New').toString(),
+      ]);
+      expect(seen).toEqual([card('Old, and wrong').toString(), drawn]);
+      expect([held(at, old), held(at, picture)]).toEqual([drawn, null]);
+      const listed = change.files.map((one) => one.path);
+      expect(listed).toEqual(['posts/other.txt', 'public/cards/other.txt']);
+      expect(change.commands?.end).toMatchObject({
+        ok: true,
+        files: [{ path: 'public/cards/other.txt' }],
+      });
+      expect(status(at)).toEqual(listed.map((file) => `A  ${file}`));
+    });
+
+    it('and nothing is left of a change whose only edit was put back', async () => {
+      const at = await blog({ [old]: drawn });
+      const run = site({ cards: (repo) => cards(repo) }, { ends: [failed, passed] });
+      const ai = acts(
+        { edit: (dir) => save(dir, 'posts/old.md', 'Old, and wrong'), value: names('cards') },
+        { edit: (dir) => save(dir, 'posts/old.md', 'Old') },
+      );
+
+      await workBeacon('thing', 1, {
+        ...{ ...roomy, root: at.root, models, open: gh().open },
+        ...{ ask: ai.ask, check: run.check },
+      });
+
+      expect(at.task(1)?.forged).toMatchObject({ ok: false, why: 'empty' });
+      expect(fs.existsSync(at.folder(1))).toBe(false);
+    });
+
+    it('but not what the owner made of such a file by hand since', async () => {
+      const at = await blog({ [old]: drawn });
+      await beacon(at, site({ cards }), { edit: both, value: names('cards') });
+      expect(madeOf(at).commands?.end).toMatchObject({ files: [{}, {}] });
+      save(at.folder(1), old, 'by hand');
+      save(at.folder(1), picture, 'by hand too');
+
+      // The command draws nothing any more.
+      await recheck('thing', 1, { ...roomy, root: at.root, check: site({}).check });
+
+      expect([held(at, old), held(at, picture)]).toEqual(['by hand', 'by hand too']);
+      expect(status(at)).toEqual([
+        'A  posts/new.md',
+        'M  posts/old.md',
+        ` M ${old}`,
+        `?? ${picture}`,
+      ]);
+      expect(madeOf(at).commands?.end).toEqual({ ok: true, at: date, files: [] });
+    });
+
+    it('but not a text that the writer changed too', async () => {
+      const shared = 'src/list.txt';
+      const at = await blog({ [shared]: 'old, drawn\n' });
+      // The command fills in what a line of the list lacks, and the writer adds the lines.
+      const fill = (repo: string) => {
+        cards(repo);
+        const lines = fs.readFileSync(path.join(repo, shared), 'utf8').trim().split('\n');
+        const full = lines.map((line) => line.replace(/(?<!, drawn)$/, ', drawn'));
+        save(repo, shared, `${full.join('\n')}\n`);
+      };
+      const run = site({ cards: fill }, { ends: [failed, passed] });
+
+      const { change } = await beacon(
+        at,
+        run,
+        {
+          edit: (dir) => {
+            write('Draft')(dir);
+            fs.appendFileSync(path.join(dir, shared), 'new\n');
+          },
+          value: names('cards'),
+        },
+        { edit: write('New') },
+      );
+
+      expect(held(at, shared)).toBe('old, drawn\nnew, drawn\n');
+      expect(change.files).toContainEqual({ path: shared, added: 1, removed: 0 });
+      // The second reader is told of each file here that nobody wrote it by hand.
+      expect(change.commands?.end).toMatchObject({ files: [{ path: picture }] });
+    });
+
+    it('when none of the commands passes without the change any more', async () => {
+      const at = await blog({ [old]: drawn });
+      await beacon(at, site({ cards }), { edit: both, value: names('cards') });
+      // What they do without the change is known for an hour.
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61 * 60_000 });
+      const run = site({ cards: () => 'no network' });
+
+      await recheck('thing', 1, { ...roomy, root: at.root, check: run.check });
+      vi.useRealTimers();
+
+      expect(run.runs).toEqual([
+        { change: false, scripts: ['cards'] },
+        { change: true, scripts: null },
+      ]);
+      expect([held(at, old), held(at, picture)]).toEqual([drawn, null]);
+      expect(madeOf(at).commands?.end).toMatchObject({ ok: true, files: [], alone: ['cards'] });
+    });
+
+    it('or leave the folder as it was when one of them cannot be written', async () => {
+      const first = 'art/first.png';
+      const last = 'shut/last.png';
+      const at = await blog({ [first]: 'first', [last]: 'last' });
+      const shut = path.join(at.folder(1), 'shut');
+      const run = site(
+        {
+          cards: (repo, { change, n }) => {
+            if (n === 2) for (const file of [first, last]) save(repo, file, 'drawn');
+            else if (change) fs.chmodSync(shut, 0o555);
+          },
+        },
+        { ends: [failed, passed] },
+      );
+
+      const { change } = await beacon(
+        at,
+        run,
+        { edit: write('Draft'), value: names('cards') },
+        { edit: write('New') },
+      );
+      fs.chmodSync(shut, 0o755);
+
+      expect(change.commands?.end).toMatchObject({ ok: false, why: 'failed' });
+      expect([held(at, first), held(at, last)]).toEqual(['drawn', 'drawn']);
+      expect(status(at)).toEqual([`M  ${first}`, 'A  posts/new.md', `M  ${last}`]);
+      expect(change.files.map((one) => one.path)).toEqual([first, 'posts/new.md', last]);
+    });
+  });
+
+  describe('write a file that many pages share', () => {
+    const shared = 'src/list.ts';
+    /** The list of the pictures of a site, with an entry of some lines for each post. */
+    const list = (alts: Record<string, string>) =>
+      Object.entries(alts)
+        .map(([name, alt]) => `  "${name}": {\n    src: "${name}.png",\n    alt: "${alt}",\n  },\n`)
+        .join('');
+    /** What the repo holds, and what the command writes without the change. */
+    const behind = { a: 'A, old', b: 'B, old', c: 'C' };
+    const now = { a: 'A', b: 'B', c: 'C' };
+
+    /**
+     * What the change gets of a file from the command, when the repo holds `ours`, and the command
+     * writes `mid` without the change and `theirs` with it. null when it gets nothing from it.
+     */
+    async function got(
+      ours: string | Buffer | null,
+      mid: string | Buffer | null,
+      theirs: string | Buffer,
+      edit?: (dir: string) => void,
+    ) {
+      const at = await blog(ours === null ? {} : { [shared]: ours });
+      const run = site({
+        cards: (repo, { change }) => {
+          cards(repo);
+          const held = change ? theirs : mid;
+          if (held !== null) save(repo, shared, held);
+        },
+      });
+      const { change } = await beacon(at, run, {
+        edit: (dir) => {
+          write('New')(dir);
+          edit?.(dir);
+        },
+        value: names('cards'),
+      });
+      const end = change.commands?.end;
+      if (!end?.ok) throw new Error(`It took nothing: ${end?.why} ${end?.detail}`);
+      const taken = end.files.some((one) => one.path === shared);
+      if (!edit) expect(change.files.some((one) => one.path === shared)).toBe(taken);
+      const staged = taken
+        ? execFileSync('git', ['show', `:${shared}`], { cwd: at.folder(1) })
+        : null;
+      if (staged) expect(fs.readFileSync(path.join(at.folder(1), shared))).toEqual(staged);
+      return { at, run, staged, left: end.left ?? 0 };
+    }
+
+    it('and the change gets its own entry alone of one that the repo holds in an older state', async () => {
+      // The entry of "b" is another one in the repo too. There the command is right.
+      const altered = await got(list(behind), list(now), list({ ...now, b: 'B, new' }));
+      expect(altered.staged?.toString()).toBe(list({ ...behind, b: 'B, new' }));
+      expect(altered.left).toBe(0);
+
+      const added = await got(list(behind), list(now), list({ n: 'N', ...now }));
+      expect(added.staged?.toString()).toBe(list({ n: 'N', ...behind }));
+      const removed = await got(list(behind), list(now), list({ a: 'A', b: 'B' }));
+      expect(removed.staged?.toString()).toBe(list({ a: 'A, old', b: 'B, old' }));
+
+      // The same change once more: the file stands as it would be taken, and stays the command's.
+      const { at, run, staged } = altered;
+      await recheck('thing', 1, { ...roomy, root: at.root, check: run.check });
+      expect(madeOf(at).commands?.end).toMatchObject({
+        files: [{ path: picture }, { path: shared, blob: blobOf(at, shared) }],
+      });
+      expect(fs.readFileSync(path.join(at.folder(1), shared))).toEqual(staged);
+    });
+
+    it('and the state of the repo is the one that the work began from', async () => {
+      const theirs = list({ ...now, b: 'B, new' });
+      // The writer wrote into the list by hand, and the command makes it anew.
+      const own = (dir: string) =>
+        save(dir, shared, list({ ...behind, c: 'C, as the writer has it' }));
+
+      const { at, staged } = await got(list(behind), list(now), theirs, own);
+
+      // It is in the change, and not on the record of the command: the writer changed it too.
+      expect(staged).toBeNull();
+      expect(gitIn(at.folder(1), 'show', `:${shared}`)).toBe(
+        list({ ...behind, b: 'B, new' }).trim(),
+      );
+    });
+
+    it('and the whole file goes into the change where that is what the change did', async () => {
+      const theirs = list({ ...now, b: 'B, new' });
+      // The repo has none, the command leaves it alone without the change, or the repo is in step.
+      expect((await got(null, list(now), theirs)).staged?.toString()).toBe(theirs);
+      expect((await got(list(behind), null, theirs)).staged?.toString()).toBe(theirs);
+      expect((await got(list(now), list(now), theirs)).staged?.toString()).toBe(theirs);
+      // Then nothing has to be parted, so it need not be a text that can be.
+      const odd = Buffer.from('caf\xe9 1\n', 'latin1');
+      expect((await got('caf\n', 'caf\n', odd)).staged).toEqual(odd);
+      // A picture has no parts, whichever of the three is one.
+      const all = ['one\n\n\n\na\n', 'two\n\n\n\na\n', 'two\n\n\n\nb\n'];
+      for (const n of [0, 1, 2]) {
+        const [ours = '', mid = '', drawn = ''] = all.map((text, i) =>
+          i === n ? `${text}\0` : text,
+        );
+        expect((await got(ours, mid, drawn)).staged?.toString(), `${n}`).toBe(drawn);
+      }
+    });
+
+    it('and nothing of it when the repo has what the change would bring', async () => {
+      const ours = list({ ...behind, b: 'B, new' });
+
+      const { at, staged, left } = await got(ours, list(now), list({ ...now, b: 'B, new' }));
+
+      expect([staged, left]).toEqual([null, 0]);
+      expect(fs.readFileSync(path.join(at.folder(1), shared), 'utf8')).toBe(ours);
+
+      // So what the writer wrote there stays too.
+      const own = list({ ...behind, b: 'B, new', c: 'C, as the writer has it' });
+      const other = await got(ours, list(now), list({ ...now, b: 'B, new' }), (dir) =>
+        save(dir, shared, own),
+      );
+      expect(fs.readFileSync(path.join(other.at.folder(1), shared), 'utf8')).toBe(own);
+    });
+
+    it('and it is left out and counted when nobody can tell the part of the change', async () => {
+      const long = `${'x\n'.repeat(500_000)}`;
+      const latin = (text: string) => Buffer.from(`caf\xe9\n\n\n\n${text}\n`, 'latin1');
+      // One line for each page, and each of them is another one in the repo: git takes them for
+      // one place, and would bring the lines of all pages with the one that the change altered.
+      const rows = (state: string, last = state) =>
+        Array.from(
+          { length: 30 },
+          (_, n) => `{ page: ${n}, v: ${n === 20 ? last : state} }\n`,
+        ).join('');
+      const three: [string | Buffer, string | Buffer, string | Buffer][] = [
+        [`a\n\n\n${long}`, `b\n\n\n${long}`, `b\n\n\n${long}c\n`],
+        [latin('a'), latin('b'), latin('c')],
+        [rows('1'), rows('2'), rows('2', '3')],
+      ];
+      for (const [n, [ours, mid, theirs]] of three.entries()) {
+        const { at, staged, left } = await got(ours, mid, theirs);
+        expect([staged, left], `${n}`).toEqual([null, 1]);
+        expect(fs.readFileSync(path.join(at.folder(1), shared)), `${n}`).toEqual(Buffer.from(ours));
+      }
+      // The same list is taken where the repo is behind in a few lines that follow on each other.
+      const few = (state: string, last = state) => `${rows('1')}{ v: ${state} }\n{ v: ${last} }\n`;
+      const { staged } = await got(few('1'), few('2'), few('2', '3'));
+      expect(staged?.toString()).toBe(few('2', '3'));
+    });
   });
 
   describe('that fail on the repo without the change too', () => {
@@ -9408,7 +9809,7 @@ describe('the commands of the site that Beacon names', () => {
       expect(run.runs).toEqual([
         ...twice(['cards', 'index']),
         ...twice(['cards']),
-        { change: true, scripts: ['cards'] },
+        ...then(['cards']),
       ]);
       expect(change).toMatchObject({
         checks: passed,
@@ -9456,14 +9857,17 @@ describe('the commands of the site that Beacon names', () => {
     });
   });
 
-  it('say on the change that a background service was switched off in a run without it', async () => {
+  it.each([
+    ['the first run without it', 1],
+    ['the run on it', 3],
+  ])('say on the change that a background service was switched off in %s', async (_, which) => {
     const at = await blog();
     const marks = { changed: [{ name: 'com.me.sync', off: true, was: null }], more: 0 };
     const run = site({ cards });
     const check: Io['check'] = async (fill, asked) => {
       const end = await run.check(fill, asked);
       // The checks that follow find the service as that run left it.
-      return run.runs.length === 1 ? { ...end, marks } : end;
+      return run.runs.length === which ? { ...end, marks } : end;
     };
 
     expect((await beacon(at, { check })).change.checks).toEqual({ ...passed, marks });
@@ -9651,7 +10055,7 @@ describe('the commands of the site that Beacon names', () => {
 
     it('when the owner changed them by hand since, and no edit of the owner does', async () => {
       const at = await blog();
-      const { change: first } = await beacon(at, site({ cards }));
+      await beacon(at, site({ cards }));
       const hand = card('by hand');
       save(at.folder(1), picture, hand);
       save(at.folder(1), 'README.md', 'by hand');
@@ -9664,17 +10068,21 @@ describe('the commands of the site that Beacon names', () => {
 
       await recheck('thing', 1, { ...roomy, root: at.root, check: run.check });
 
-      // The one that nobody touched is added, and is the only file that is staged for it.
+      // The one that nobody touched is added, and is the only file that is staged for it. The
+      // picture of the first run is out of date, so it leaves the change, and the folder keeps
+      // what the owner made of it.
       const { commands, files } = madeOf(at);
-      expect(files).toEqual([...first.files, { path: 'public/list.txt', added: 1, removed: 0 }]);
-      expect(commands?.end).toMatchObject({
-        files: [{ path: picture, blob: blobOf(at, picture) }, { path: 'public/list.txt' }],
-        left: 1,
-      });
+      expect(files).toEqual([
+        { path: 'posts/new.md', added: 1, removed: 0 },
+        { path: 'public/list.txt', added: 1, removed: 0 },
+      ]);
+      expect(commands?.end).toMatchObject({ files: [{ path: 'public/list.txt' }], left: 1 });
       expect(fs.readFileSync(path.join(at.folder(1), picture))).toEqual(hand);
-      expect(gitIn(at.folder(1), 'diff', '--name-only').split('\n')).toEqual([
-        'README.md',
-        picture,
+      expect(gitIn(at.folder(1), 'status', '--porcelain').split('\n')).toEqual([
+        'M README.md',
+        'A  posts/new.md',
+        'A  public/list.txt',
+        '?? public/cards/new.png',
       ]);
     });
   });
@@ -9708,7 +10116,7 @@ describe('the commands of the site that Beacon names', () => {
       expect(await end(count, size)).toBe(how);
     });
 
-    it('over the corrections of a change together', async () => {
+    it('and what an earlier run added does not count, since it goes back', async () => {
       const at = await blog();
       const run = site(
         {
@@ -9729,8 +10137,11 @@ describe('the commands of the site that Beacon names', () => {
         { edit: write('New') },
       );
 
-      expect(change.commands?.end).toMatchObject({ ok: false, why: 'large' });
-      expect(fs.existsSync(path.join(at.folder(1), 'public', 'b'))).toBe(false);
+      const end = change.commands?.end;
+      const files = end?.ok ? end.files.map((one) => one.path) : [];
+      expect(files).toHaveLength(25);
+      expect(files.every((file) => file.startsWith('public/b/'))).toBe(true);
+      expect(change.files).toHaveLength(26);
     });
   });
 
@@ -9802,9 +10213,18 @@ describe('the commands of the site that Beacon names', () => {
   });
 
   it('are found again in a change that GritShip did not write down before it ended', async () => {
-    const at = await blog();
-    const run = site({ cards });
+    const shared = 'src/list.txt';
+    const at = await blog({ [shared]: 'a, old\n\n\n\nb\n' });
+    const run = site({
+      cards: (repo, { change }) => {
+        cards(repo);
+        save(repo, shared, `a\n\n\n\nb${change ? ', new' : ''}\n`);
+      },
+    });
     const { change } = await beacon(at, run);
+    expect(change.commands?.end).toMatchObject({ files: [{ path: picture }, { path: shared }] });
+    // The change gets a part of the list, and that part is what is looked for.
+    expect(gitIn(at.folder(1), 'show', `:${shared}`)).toBe('a, old\n\n\n\nb, new');
     // The picture is staged, and the board has the change as it was before its checks.
     const file = path.join(at.root, 'thing', 'board.json');
     const saved = JSON.parse(at.board()) as { tasks: Task[] };

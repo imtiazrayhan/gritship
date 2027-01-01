@@ -556,6 +556,23 @@ describe('weigh', () => {
     }
   });
 
+  it('counts no picture of a command as a part of what the second reader had to read', () => {
+    const big = `a\0${'b'.repeat(2000)}`;
+    const long = 'It is too long for the second reader, who was given a part of it.';
+    const said = (files: Files, more: Parameters<typeof change>[1]) =>
+      weigh(change(files, { read: 1000, ...more })).map((one) => one.said);
+    const file = 'public/a.png';
+
+    expect(said({ [file]: [null, big] }, { made: [file] })).toEqual([]);
+    expect(said({ [file]: [null, big] }, {})).toContain(long);
+    // The reader gets a text that a command wrote, and each other file of the change.
+    expect(said({ 'src/list.ts': [null, 'a\n'.repeat(600)] }, { made: ['src/list.ts'] })).toEqual([
+      long,
+    ]);
+    const both: Files = { [file]: [null, big], 'src/a.ts': [null, 'a\n'.repeat(600)] };
+    expect(said(both, { made: [file] })).toEqual([long]);
+  });
+
   it('releases no file by itself that the second reader cannot be shown', () => {
     expect(weigh(change({ 'public/a.bin': ['a', 'a\0b'] }))).toEqual([
       {

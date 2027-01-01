@@ -433,8 +433,8 @@ export interface SiteCommands {
   scripts: string[];
   /**
    * How their last run ended. Not there before the checks of the change ran. A correction keeps
-   * it with the files that still have the bytes of the command: a command that writes only what
-   * is not up to date writes nothing when it runs again, and the files are its own all the same.
+   * it with the files that still have the bytes of the command: the next run begins without them,
+   * and the ones that it does not give again go back to what the repo has.
    */
   end?:
     | {
@@ -442,13 +442,15 @@ export interface SiteCommands {
         at: string;
         /**
          * The files that they wrote because of the change, each with the name that git gives its
-         * staged bytes. At most 40, which is all that GritShip takes.
+         * staged bytes. At most 40, which is all that GritShip takes. A text that Beacon changed
+         * too is not among them: it is a part of the change, and it is Beacon's.
          */
         files: { path: string; blob: string }[];
         /**
          * How many files the commands wrote because of the change that GritShip did not take: a
          * link, a file that git ignores or filters, one that names a folder of this Mac, one that
-         * a command writes differently each time, one that you changed by hand.
+         * a command writes differently each time, one that you changed by hand, a text that the
+         * repo holds in another state and of which GritShip cannot tell the part of the change.
          */
         left?: number;
         /** The scripts that fail on the repo without the change too. They were not run on the change. */

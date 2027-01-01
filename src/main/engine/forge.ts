@@ -130,7 +130,7 @@ import {
   whatRules,
   type Standard,
 } from './standard';
-import { agreed, choose, hashesOf, put as putFile } from './written';
+import { agreed, byHand, choose, put as putFile, wroteIn, type Kept } from './written';
 
 /** The letters of the changes to one file that the screen gets. */
 export const SHOWN = 60_000;
@@ -457,7 +457,7 @@ const ruled = ({ rules, agents, commands }: Standard): string[] => [
       ]),
   '- Where the site makes a part of a page with a command, such as a picture or a list that a script writes, do not write that part by hand, and build no other way to make it. ' +
     (commands.length
-      ? 'The block named "site commands" lists the commands that the files above name and that GritShip can run for you. Where those files say that one of them makes or tests a part of a page that you wrote or changed, name it in commands. GritShip then runs it on your change after your job, in a closed copy without the internet, and adds the files that it wrote because of your change. Name none for another purpose, and none that sends, publishes, deploys or schedules something. A command that the block does not list, name in verify.'
+      ? 'The block named "site commands" lists the commands that the files above name and that GritShip can run for you. Where those files say that one of them makes or tests a part of a page that you wrote or changed, name it in commands. GritShip then runs it on your change after your job, in a closed copy without the internet, and adds the files that it wrote because of your change. A command that needs the internet cannot do its work there: name it in verify and not in commands. Name none for another purpose, and none that sends, publishes, deploys or schedules something. A command that the block does not list, name in verify.'
       : 'Do the rest of the task, and name the command in verify.'),
   '- Change none of the files that the block named "content rules" lists unless the task asks for exactly that.',
 ];
@@ -778,7 +778,7 @@ export function review(
         : []),
       ...(written.length
         ? [
-            `- GritShip itself ran these commands of the site on the change, in a closed copy, and added the files that they wrote: ${ran?.join(', ')}. The files are: ${written.slice(0, 20).join(', ')}${written.length > 20 ? ` and ${written.length - 20} more` : ''}. They are a part of the change, and nobody wrote them by hand: they are no unrelated edit.`,
+            `- GritShip itself ran these commands of the site on the change, in a closed copy without the internet, and added what they wrote because of it: ${ran?.join(', ')}. The files are: ${written.slice(0, 20).join(', ')}${written.length > 20 ? ` and ${written.length - 20} more` : ''}. They are a part of the change, and nobody wrote them by hand: they are no unrelated edit. That a command ran there shows nothing that needs the internet, such as that a link answers.`,
           ]
         : []),
       '- Use only the block named "checks" for check results. You cannot run them. Missing, empty or unfinished checks provide no evidence of a pass.',
@@ -1424,7 +1424,14 @@ async function correct(
     // The same files would fail the same check. What the AI says that it did is not kept then.
     // Asked before the next question, which removes the folder: these files are the change.
     if ((await tree(admin, work)) === before) return { stop: 'same', detail: null, words: '' };
-    if (!files.length) {
+    const had = task.forged?.ok ? task.forged.commands : undefined;
+    const end = had?.end?.ok
+      ? { ...had.end, files: await stillMade(admin, work, had, { files, more }) }
+      : had?.end;
+    // What the commands of the site made of an edit is no change without it. They run again after
+    // this and take it back, and nothing would be left then.
+    const theirs = !scratch && end?.ok ? end.files.map((one) => one.path) : [];
+    if (!more && files.every((one) => theirs.includes(one.path))) {
       const did: Forged = {
         ok: false,
         at,
@@ -1435,10 +1442,6 @@ async function correct(
       };
       return { did, words: '', left: [] };
     }
-    const had = task.forged?.ok ? task.forged.commands : undefined;
-    const end = had?.end?.ok
-      ? { ...had.end, files: await stillMade(admin, work, had, { files, more }) }
-      : had?.end;
     const found = 'found' in cause ? cause.found : [];
     const left = Array.isArray(said['left']) ? (said['left'] as unknown[]) : [];
     return {
@@ -1650,6 +1653,20 @@ async function stagedAt(
   });
 }
 
+/** The ones of these files that a change holds in another state than a commit does. */
+async function changedAmong(
+  admin: string,
+  work: string,
+  commit: string,
+  files: readonly string[],
+): Promise<string[]> {
+  if (!files.length) return [];
+  const args = ['diff', '--cached', '--name-only', '-z', ...PLAIN, commit, '--', ...files];
+  const did = await inWork(admin, work, args);
+  if (did.code !== 0) throw new Error(fault(did.err) ?? 'git diff failed in the folder.');
+  return did.out.split('\0').filter(Boolean);
+}
+
 /** False for a file that the list of a change does not name. A list that was cut can leave it out. */
 const covers = ({ files, more }: Pick<Made, 'files' | 'more'>, file: string): boolean =>
   more > 0 || files.some((one) => one.path === file);
@@ -1676,14 +1693,54 @@ async function stillMade(
   return made.filter((one) => now.some((it) => it.path === one.path && it.blob === one.blob));
 }
 
+/**
+ * The name that git gives to the files of a change when these are again as a commit has them: with
+ * its bytes, or not there.
+ */
+async function treeWithout(
+  admin: string,
+  work: string,
+  commit: string,
+  files: readonly string[],
+): Promise<string> {
+  const index = path.join(admin, 'gritship-index');
+  const run = async (...args: string[]) => {
+    const how = { env: { GIT_INDEX_FILE: index } };
+    const did = await inWork(admin, work, args, 120_000, how);
+    if (did.code !== 0) throw new Error(fault(did.err) ?? `git ${args[0]} failed in the folder.`);
+    return did.out.trim();
+  };
+  try {
+    await run('read-tree', await tree(admin, work));
+    // This list knows nothing of the files on the disk yet, and git would read each one for it.
+    await run('reset', '--quiet', '--no-refresh', commit, '--', ...files);
+    return await run('write-tree');
+  } finally {
+    fs.rmSync(index, { force: true });
+  }
+}
+
+/** Writes files of a work folder anew as git holds them, and removes the ones that it does not hold. */
+async function asStaged(admin: string, work: string, files: readonly string[]): Promise<void> {
+  const held = (await stagedAt(admin, work, files)).map((one) => one.path);
+  // First, and all of them: one that cannot be written or removed then keeps no other away.
+  const args = ['checkout-index', '--force', '--', ...held];
+  const did = held.length ? await inWork(admin, work, args, 120_000, { plain: true }) : null;
+  for (const file of files)
+    if (!held.includes(file)) fs.rmSync(path.join(work, file), { force: true });
+  if (did && did.code !== 0) throw new Error(fault(did.err) ?? 'git could not write a file back.');
+}
+
 /** What the commands of a site do on the repo without a change. */
 interface Without {
+  /** The commit that they ran on. */
+  from: string;
   /** The ones that pass there. */
   scripts: readonly string[];
   /** The ones that do not. They say nothing about a change, and write nothing for it. */
   alone: readonly string[];
   /** What they wrote there, as `agreed` has it. */
-  wrote: ReadonlyMap<string, string | null>;
+  wrote: ReadonlyMap<string, Kept | null>;
 }
 
 const TOO_MANY = 'The copy held too many files to tell which ones they wrote';
@@ -1710,9 +1767,9 @@ async function runWithout(
   if (known) return known;
   const alone: string[] = [];
   let left = scripts;
-  let runs: Map<string, string>[] = [];
+  let runs: Map<string, Kept>[] = [];
   while (left.length && runs.length < 2) {
-    let wrote: Map<string, string> | undefined;
+    let wrote: Map<string, Kept> | undefined;
     const end = await io.check(
       (to) => copy(adminOf(cloneOf(folder), id), workOf(folder, id), to, base),
       {
@@ -1720,7 +1777,7 @@ async function runWithout(
         site: {
           scripts: left,
           wrote: async (repo, files) => {
-            if (files) wrote = await hashesOf(repo, files);
+            if (files) wrote = await wroteIn(repo, files);
           },
         },
       },
@@ -1737,8 +1794,8 @@ async function runWithout(
     if (!wrote) throw new Error(end.ran ? TOO_MANY : (end.detail ?? 'They did not run'));
     runs.push(wrote);
   }
-  const [one = new Map<string, string>(), two = one] = runs;
-  const ended = { scripts: left, alone, wrote: agreed(one, two) };
+  const [one = new Map<string, Kept>(), two = one] = runs;
+  const ended = { from: base, scripts: left, alone, wrote: agreed(one, two) };
   without.set(key, { ...ended, until: Date.now() + ALONE });
   return ended;
 }
@@ -1748,7 +1805,9 @@ type Grown = Partial<Pick<Made, 'files' | 'more' | 'commands'>>;
 
 /**
  * Adds to a change what the commands of the site wrote in the copy `repo` because of it, and
- * stages it. When something goes wrong, the work folder is as it was before.
+ * stages it. What an earlier run added and this one does not give goes back to what the repo has:
+ * the change was corrected since, and no longer causes it. When something goes wrong, the work
+ * folder is as it was before.
  */
 async function take(
   folder: string,
@@ -1774,17 +1833,27 @@ async function take(
   const put: string[] = [];
   let was = '';
   try {
-    const chosen = await choose(repo, files, base, before.wrote, { admin, work });
+    const chosen = await choose(repo, files, base, before.wrote, {
+      admin,
+      work,
+      from: before.from,
+    });
     if (chosen === 'large') return not('large', null);
-    const earlier = await stillMade(admin, work, change.commands, change);
-    // The app can have ended after it staged such files and before it wrote that down. They are a
-    // part of the change then, and no list of its files names them.
-    const lost = chosen.same.filter((file) => !covers(change, file));
-    const own = [...chosen.fresh.map((one) => one.path), ...lost];
-    if (new Set([...own, ...earlier.map((one) => one.path)]).size > WRITTEN)
-      return not('large', null);
-    let made: typeof earlier = [];
-    if (own.length) {
+    const earlier = (await stillMade(admin, work, change.commands, change)).map((one) => one.path);
+    const own = [
+      ...chosen.fresh.map((one) => one.path),
+      // The app can have ended after it staged such files and before it wrote that down. They are a
+      // part of the change then, and no list of its files names them.
+      ...chosen.same.filter((file) => earlier.includes(file) || !covers(change, file)),
+    ];
+    if (own.length > WRITTEN) return not('large', null);
+    const back = earlier.filter((file) => !own.includes(file));
+    const texts = chosen.fresh
+      .filter((one) => !earlier.includes(one.path) && !one.bytes.includes(0))
+      .map((one) => one.path);
+    const edited = new Set(await changedAmong(admin, work, before.from, texts));
+    let made: Awaited<ReturnType<typeof stagedAt>> = [];
+    if (own.length || back.length) {
       was = await tree(admin, work);
       for (const one of chosen.fresh) {
         put.push(one.path);
@@ -1792,19 +1861,33 @@ async function take(
       }
       const planted = unsound(work, mark);
       if (planted) throw new Error(`The folder holds ${planted} after it`);
-      // These files alone: what the owner changed by hand is no part of what is checked.
-      const added = await inWork(admin, work, ['add', '--', ...own]);
-      if (added.code !== 0) throw new Error(fault(added.err) ?? 'git add failed in the folder.');
+      if (own.length) {
+        // These files alone: what the owner changed by hand is no part of what is checked.
+        const added = await inWork(admin, work, ['add', '--', ...own]);
+        if (added.code !== 0) throw new Error(fault(added.err) ?? 'git add failed in the folder.');
+      }
+      if (back.length) {
+        const hand = await byHand(admin, work);
+        const next = await treeWithout(admin, work, before.from, back);
+        const did = await inWork(admin, work, ['read-tree', next]);
+        if (did.code !== 0)
+          throw new Error(fault(did.err) ?? 'git read-tree failed in the folder.');
+        // An edit by hand on top of such a file is the owner's, and stays in the folder.
+        const plain = back.filter((file) => !hand.has(file));
+        put.push(...plain);
+        await asStaged(admin, work, plain);
+      }
       made = await stagedAt(admin, work, own);
       if (made.length !== own.length)
         throw new Error('git does not hold each file that they wrote');
     }
     const now = await changed(admin, work, true);
-    const all = new Map([...earlier, ...made].map((one) => [one.path, one]));
     const end: SiteCommands['end'] = {
       ok: true,
       at,
-      files: [...all.values()].filter((one) => covers(now, one.path)),
+      // A text that the writer changed too stays the writer's. The reader is told that nobody wrote
+      // these by hand, and the next run begins without them: its edit would be lost then.
+      files: made.filter((one) => covers(now, one.path) && !edited.has(one.path)),
       ...(chosen.left && { left: chosen.left }),
       ...(before.alone.length && { alone: [...before.alone] }),
     };
@@ -1814,15 +1897,17 @@ async function take(
       // The index first, so that git then writes what stood there. None of these files had an edit
       // by hand, so nothing of the owner is lost.
       await inWork(admin, work, ['read-tree', was]);
-      for (const file of put) fs.rmSync(path.join(work, file), { force: true });
-      const old = (await stagedAt(admin, work, put)).map((one) => one.path);
-      if (old.length)
-        await inWork(admin, work, ['checkout-index', '--force', '--', ...old], 120_000, {
-          plain: true,
-        });
+      await asStaged(admin, work, put).catch(() => {});
     }
     return not('failed', short(reason(error)));
   }
+}
+
+/** The run of the commands of a site on a change. */
+interface SiteRun {
+  /** Writes the copy for it. */
+  fill: (to: string) => Promise<void>;
+  site: NonNullable<Asked['site']>;
 }
 
 /**
@@ -1837,7 +1922,7 @@ async function siteFor(
   io: Io,
   saw: (end: Checks) => void,
   done: (grown: Grown) => void,
-): Promise<Asked['site']> {
+): Promise<SiteRun | undefined> {
   const scripts = change.commands?.scripts ?? [];
   const { id } = task;
   const base = await begunFrom(folder, task);
@@ -1858,18 +1943,27 @@ async function siteFor(
     if (!halted()) failed(short(reason(error)));
     return;
   }
-  if (before.scripts.length) {
-    return {
+  if (!before.scripts.length) {
+    done(await take(folder, id, change, before, '', [], ''));
+    return;
+  }
+  return {
+    // Without what an earlier run added. A command that writes only what is not up to date would
+    // find its own file there and write nothing, as if the change no longer caused it.
+    fill: async (to) => {
+      const earlier = await stillMade(admin, work, change.commands, change);
+      const files = earlier.map((one) => one.path);
+      const clean = files.length ? await treeWithout(admin, work, base, files) : undefined;
+      await copy(admin, work, to, clean);
+    },
+    site: {
       scripts: before.scripts,
       wrote: async (repo, files, box) => {
         if (files) done(await take(folder, id, change, before, repo, files, box));
         else failed(TOO_MANY);
       },
-    };
-  }
-  const files = await stillMade(admin, work, change.commands, change);
-  done({ commands: { scripts, end: { ok: true, at, files, alone: [...before.alone] } } });
-  return;
+    },
+  };
 }
 
 function suites(tasks: readonly Task[], task?: Task) {
@@ -1883,8 +1977,9 @@ function suites(tasks: readonly Task[], task?: Task) {
 
 /**
  * Runs the checks of the project on the change that a task got at `at`, and writes on the task how
- * they ended. The commands of the site that Beacon named run before them, and what these wrote
- * because of the change becomes a part of it. Not with `snapshot`, which judges exactly these
+ * they ended. The commands of the site that Beacon named run before them in a copy of their own,
+ * and what these wrote because of the change becomes a part of it. So the checks judge the files
+ * that go to GitHub, and no other that a command wrote. Not with `snapshot`, which judges exactly these
  * files, and not with `verifyTask`: the correction of an open pull request keeps the name of the
  * staged files that it began with, and they must not change under it.
  */
@@ -1913,7 +2008,7 @@ async function examine(
     const change = task?.forged?.ok && task.forged.at === at ? task.forged : undefined;
     const named = change?.commands?.scripts ?? [];
     const runs: Checks[] = [];
-    const site =
+    const first =
       task && change && named.length && !verifyTask && !snapshot
         ? await siteFor(
             folder,
@@ -1924,22 +2019,29 @@ async function examine(
             (now) => (grown = now),
           )
         : undefined;
-    checks = await io.check(fill, {
+    const asks: Asked = {
       report: verify || !!task?.defect || !!expected.regressions,
       ...expected,
       ...(verify && { verify: task?.done }),
-      ...(site && { site }),
       // `siteFor` learned already that a command of the site passes without the change.
       alone: async (script) =>
         !named.includes(script) && (await failsAlone(project, folder, id, script, io)),
-      ...(io.camera
-        ? {
-            built: async (repo) => {
-              built = await keepSite(repo, siteOf(folder, id));
-            },
-          }
-        : {}),
-    });
+    };
+    const ran = first && (await io.check(first.fill, { ...asks, site: first.site }));
+    if (ran) runs.push(ran);
+    checks =
+      ran && (!ran.ran || failedOf(ran))
+        ? ran
+        : await io.check(fill, {
+            ...asks,
+            ...(io.camera
+              ? {
+                  built: async (repo) => {
+                    built = await keepSite(repo, siteOf(folder, id));
+                  },
+                }
+              : {}),
+          });
     // A background service that such a run switched off is off already when the checks look first.
     const marks = [checks, ...runs].flatMap((end) => end.marks ?? []);
     if (runs.length && marks.length)

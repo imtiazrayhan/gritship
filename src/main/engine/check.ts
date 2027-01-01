@@ -1088,16 +1088,17 @@ export interface Asked {
   built?: (repo: string) => Promise<void>;
   /**
    * Scripts of the repo that are no check: commands of a site that make or test a part of a page.
-   * They run before the checks, in this order, each shut in as a check is. One that fails ends
-   * the run as a check that fails does, and `alone` is not asked about it. One that the copy does
-   * not have is left out. When all ended well, `wrote` gets the copy and the files that they
-   * wrote in it, before a check runs, and `base`, the folder of GritShip that holds the copy: a
-   * file with its path in it is of use on this Mac alone. A link that they made is in the list
-   * as itself. null: the copy holds too many files to tell, or a folder that cannot be read.
-   * One that passed leaves no step in the result, since it is no check. So with an empty `only`
-   * these scripts run alone, and the result has no step. A repo without a check still ends as
-   * one, and runs none of them: nothing could judge what they wrote. `live`, `focused` and
-   * `overlay` are runs for one answer, and leave them out.
+   * They run in this order, each shut in as a check is, and no check runs in their copy: it holds
+   * all that they wrote, and a change gets only a part of that. One that fails ends the run as a
+   * check that fails does, and `alone` is not asked about it. The checks that were asked for
+   * stand in `left` then, since none of them ran. One that the copy does not have is left out.
+   * When all ended well, `wrote` gets the copy and the files that they wrote in it, and `base`,
+   * the folder of GritShip that holds the copy: a file with its path in it is of use on this Mac
+   * alone. A link that they made is in the list as itself. null: the copy holds too many files to
+   * tell, or a folder that cannot be read. One that passed leaves no step in the result, since it
+   * is no check, so the result of such a run has none. A repo without a check still ends as one,
+   * whatever `only` says, and runs none of them: nothing could judge what they wrote. `live`,
+   * `focused` and `overlay` are runs for one answer, and leave them out.
    */
   site?: {
     scripts: readonly string[];
@@ -1249,9 +1250,9 @@ export async function check(
       !live &&
       (asked.report || extra.length > 0 || !!asked.regressions || asked.only?.includes('test'));
     const site = live || asked.focused || asked.overlay ? undefined : asked.site;
-    // Asked with no check to run, a repo without one could not be told from any other.
-    const bare = !!site && asked.only?.length === 0;
-    const todo = plan(repo, live ? [live.script] : bare ? undefined : asked.only, inspectTest);
+    // Of the checks that were asked for, such a run only says that they did not run. And asked with
+    // none of them, a repo without a check could not be told from any other.
+    const todo = plan(repo, live ? [live.script] : site ? undefined : asked.only, inspectTest);
     if (!todo.ok) return no(todo.why, todo.detail);
     const named = scriptsOf(repo) ?? {};
     const makers = site?.scripts.filter((name) => runs(named, name)) ?? [];
@@ -1367,14 +1368,18 @@ export async function check(
             ran: true,
             at: now(),
             steps: [{ name, ok: false, secs, out: said(did, repo, 15) }],
-            left: [...makers.slice(n + 1), ...(bare ? [] : todo.scripts), ...extras],
+            left: [
+              ...makers.slice(n + 1),
+              ...todo.scripts.filter((script) => asked.only?.includes(script) ?? true),
+              ...extras,
+            ],
           };
         }
         const after = before && (await states(repo));
         const wrote =
           after && [...after].flatMap(([file, as]) => (before.get(file) === as ? [] : file));
         await site.wrote(repo, wrote, base ?? '');
-        if (halted()) return stopped();
+        return halted() ? stopped() : { ran: true, at: now(), steps: [], left: [] };
       }
       const steps: Step[] = [];
       // A filtered app test bypasses the root build graph. Prepare libraries in
@@ -1397,13 +1402,11 @@ export async function check(
         if (built.code !== 0)
           return no('failed', 'Workspace libraries could not be built for the focused test.');
       }
-      const scripts = bare
-        ? []
-        : asked.focused
-          ? todo.scripts.filter(
-              (s) => s === 'typecheck' && focusedSteps(asked.verify ?? '').includes(s),
-            )
-          : todo.scripts;
+      const scripts = asked.focused
+        ? todo.scripts.filter(
+            (s) => s === 'typecheck' && focusedSteps(asked.verify ?? '').includes(s),
+          )
+        : todo.scripts;
       for (const [n, name] of scripts.entries()) {
         const began = Date.now();
         const flags =

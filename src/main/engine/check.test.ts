@@ -1194,7 +1194,7 @@ describe('check', () => {
       fs.writeFileSync(path.join(repo, file), text);
     };
 
-    it('runs them before the checks and in their order, and says what they wrote', async () => {
+    it('runs them in their order and no check after them, and says what they wrote', async () => {
       const { did, got, order, steps } = await run({
         ci: (repo) => save(repo, 'installed.txt'),
         cards: (repo) => {
@@ -1209,10 +1209,10 @@ describe('check', () => {
           fs.rmSync(path.join(repo, 'gone.txt'));
           fs.rmSync(path.join(repo, 'posts'), { recursive: true });
         },
-        lint: (repo) => save(repo, 'linted.txt'),
       });
 
-      expect(order).toEqual(['ci', 'cards', 'index', 'wrote', 'lint', 'test']);
+      // Their copy holds more than the change will, so no check may judge the change there.
+      expect(order).toEqual(['ci', 'cards', 'index', 'wrote']);
       expect(got?.files).toEqual([
         'public/a.svg',
         'public/b.svg',
@@ -1221,17 +1221,13 @@ describe('check', () => {
       ]);
       expect(got?.repo).toBe(path.join(got?.base ?? '', 'box', 'repo'));
       // They are no checks, so one that passed leaves no step.
-      expect(did).toMatchObject({
-        ran: true,
-        steps: [
-          { name: 'lint', ok: true },
-          { name: 'test', ok: true },
-        ],
-        left: [],
-      });
+      expect(did).toEqual({ ran: true, at: date, steps: [], left: [] });
       // Shut in as a check is, with its time and nothing behind the name.
-      const [, cards, , lint] = steps;
-      expect({ ...cards, cmd: [] }).toEqual({ ...lint, cmd: [] });
+      const [, cards] = steps;
+      const checks = runner({});
+      await check(site, checks.io);
+      const own = { base: '', cache: '', cmd: [] };
+      expect({ ...cards, ...own }).toEqual({ ...checks.steps[1], ...own });
       expect(cards).toMatchObject({ phase: 'check', minutes: 15 });
       expect(cards?.cmd.slice(-2)).toEqual(['run', 'cards']);
     });
@@ -1302,22 +1298,36 @@ describe('check', () => {
       const { did, order } = await run({}, { names });
 
       expect(did).toMatchObject({ ran: true, left: [] });
-      expect(order).toEqual(['ci', 'index', 'wrote', 'lint', 'test']);
+      expect(order).toEqual(['ci', 'index', 'wrote']);
     });
 
-    it('runs them alone when it is asked for no check', async () => {
-      const passed = await run({ cards: (repo) => save(repo, 'public/a.svg') }, { only: [] });
-      expect(passed.did).toEqual({ ran: true, at: date, steps: [], left: [] });
-      expect(passed.order).toEqual(['ci', 'cards', 'index', 'wrote']);
-      expect(passed.got?.files).toEqual(['public/a.svg']);
+    it.each([
+      [undefined, ['lint', 'test']],
+      [[], []],
+      [['test'], ['test']],
+      // The repo has no such script, so nothing was left out.
+      [['build'], []],
+    ])(
+      'runs no check beside them when it is asked for %j, and says so when one fails',
+      async (only, left) => {
+        const asks = only && { only };
+        const passed = await run({ cards: (repo) => save(repo, 'public/a.svg') }, asks);
+        expect(passed.did).toEqual({ ran: true, at: date, steps: [], left: [] });
+        expect(passed.order).toEqual(['ci', 'cards', 'index', 'wrote']);
+        expect(passed.got?.files).toEqual(['public/a.svg']);
 
-      const failed = await run({}, { only: [], how: { cards: { code: 1 } } });
-      expect(failed.did).toMatchObject({ steps: [{ name: 'cards', ok: false }], left: ['index'] });
-    });
+        const failed = await run({}, { ...asks, how: { cards: { code: 1 } } });
+        expect(failed.order).toEqual(['ci', 'cards']);
+        expect(failed.did).toMatchObject({
+          steps: [{ name: 'cards', ok: false }],
+          left: ['index', ...left],
+        });
+      },
+    );
 
     it('runs none of them in a repo without a check, or in a run for one answer', async () => {
       const fill = repoOf({ 'package.json': pack({ cards: 'x' }), 'package-lock.json': lock });
-      for (const only of [undefined, []]) {
+      for (const only of [undefined, [], ['test']]) {
         const { did, order } = await run({}, { fill, ...(only && { only }) });
         expect(did).toEqual({ ran: false, at: date, why: 'none', detail: null });
         expect(order).toEqual([]);
@@ -1338,14 +1348,18 @@ describe('check', () => {
     });
 
     it('does not guess what they wrote in a copy that it cannot look through', async () => {
-      const { did, got } = await run({
-        cards: (repo) => {
-          save(repo, 'shut/a.svg');
-          fs.chmodSync(path.join(repo, 'shut'), 0);
+      let shut = '';
+      const { did, got } = await run(
+        {
+          cards: (repo) => {
+            save(repo, 'shut/a.svg');
+            shut = path.join(repo, 'shut');
+            fs.chmodSync(shut, 0);
+          },
         },
         // The copy could not be removed otherwise.
-        lint: (repo) => fs.chmodSync(path.join(repo, 'shut'), 0o700),
-      });
+        { wrote: () => Promise.resolve(fs.chmodSync(shut, 0o700)) },
+      );
       expect(got?.files).toBeNull();
       expect(did).toMatchObject({ ran: true, left: [] });
 
@@ -3434,7 +3448,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       },
     );
 
-    expect(did).toMatchObject({ ran: true, steps: [{ name: 'lint', ok: true }], left: [] });
+    expect(did).toMatchObject({ ran: true, steps: [], left: [] });
     expect(got).toEqual({
       'public/a.svg': 'A',
       'public/b.svg': 'B',

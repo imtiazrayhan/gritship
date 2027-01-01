@@ -54,6 +54,14 @@ const NEVER = new Set<string>([
   ...KNOWN,
   ...['dev', 'start', 'preview', 'serve', 'install', 'prepare', 'clean'],
 ]);
+/**
+ * A script is left out for one of these words anywhere in its name, such as `wire:schedule:install`.
+ * A server or a watcher never ends, and GritShip would wait for the end of its time. The others do
+ * something outside the repository. `preview` is none of them: `og:preview` can draw a picture.
+ */
+const OUTWARD = words(
+  'dev start serve watch deploy publish release schedule send push install uninstall migrate',
+);
 const MOST_COMMANDS = 8;
 
 /**
@@ -69,6 +77,7 @@ function commandsIn(root: string, documents: readonly string[]): string[] {
       scriptName(name) &&
       runs(scripts, name) &&
       !NEVER.has(name) &&
+      !name.split(/[:._-]/).some((part) => OUTWARD.has(part)) &&
       !(hook && Object.hasOwn(scripts, hook))
     );
   });

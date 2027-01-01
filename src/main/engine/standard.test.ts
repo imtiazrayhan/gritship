@@ -264,6 +264,25 @@ describe('the commands of the site', () => {
     expect(commands(said, all)).toEqual(['cards', 'test:content', 'prettier', 'postcode']);
   });
 
+  it.each([
+    ...['dev', 'start', 'serve', 'watch', 'deploy', 'publish', 'release', 'schedule', 'send'],
+    ...['push', 'install', 'uninstall', 'migrate'],
+  ])('are none with "%s" as a part of the name', (part) => {
+    const not = [part, `wire:${part}`, `${part}-all`, `wire.${part}.now`, `wire_${part}`];
+    // A word that only begins with it says something else.
+    const all = [...not, `cards:${part}x`];
+    const said = all.map((name) => `npm run ${name}`).join('\n');
+
+    expect(commands(said, all)).toEqual([`cards:${part}x`]);
+  });
+
+  it('keep a picture that is called a preview, and the name of a real site out', () => {
+    const all = ['og:preview', 'cards:clean', 'cards:prepare', 'wire:schedule:install'];
+    const said = all.map((name) => `npm run ${name}`).join('\n');
+
+    expect(commands(said, all)).toEqual(['og:preview', 'cards:clean', 'cards:prepare']);
+  });
+
   it('have a plain name, since it is what GritShip runs', () => {
     const odd = ['-rf', 'a b', 'a;b', 'a$b', '../a', 'a/b', 'é', 'x'.repeat(41)];
     const said = odd.map((name) => `npm run ${name}`).join('\n');
