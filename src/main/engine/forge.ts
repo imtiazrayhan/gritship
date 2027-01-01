@@ -1345,7 +1345,8 @@ type Mended =
 /**
  * Has the AI correct the change of a task, in the folder that holds it, after a check failed or
  * the second reader found something, or revise it as the owner asks. `mark` is what the `.git` file of the folder held when the
- * folder was new.
+ * folder was new. `scratch` is another folder to do it in, with the record of the commands of the
+ * site that belongs to the files there.
  */
 async function correct(
   project: Project,
@@ -1356,16 +1357,13 @@ async function correct(
   mark: string,
   io: Io,
   worker: Worker,
-  scratch?: { work: string; admin: string },
+  scratch?: { work: string; admin: string; commands?: SiteCommands },
 ): Promise<Mended> {
   const work = scratch?.work ?? workOf(folder, task.id);
   const admin = scratch?.admin ?? adminOf(cloneOf(folder), task.id);
   const back = () => restore(admin, work, mark);
   const stamp = markWorker(worker);
-  const rules = worker === 'beacon' ? standardOf(cloneOf(folder)) : NONE;
-  // The checks of a correction of an open pull request run no command of the site, as `examine`
-  // says. So its request must not promise one.
-  const standard = scratch ? { ...rules, commands: [] } : rules;
+  const standard = worker === 'beacon' ? standardOf(cloneOf(folder)) : NONE;
   // Before git looks at the folder: the owner can have worked in it since.
   const strange = unsound(work, mark);
   if (strange) {
@@ -1424,13 +1422,13 @@ async function correct(
     // The same files would fail the same check. What the AI says that it did is not kept then.
     // Asked before the next question, which removes the folder: these files are the change.
     if ((await tree(admin, work)) === before) return { stop: 'same', detail: null, words: '' };
-    const had = task.forged?.ok ? task.forged.commands : undefined;
+    const had = scratch ? scratch.commands : task.forged?.ok ? task.forged.commands : undefined;
     const end = had?.end?.ok
       ? { ...had.end, files: await stillMade(admin, work, had, { files, more }) }
       : had?.end;
     // What the commands of the site made of an edit is no change without it. They run again after
     // this and take it back, and nothing would be left then.
-    const theirs = !scratch && end?.ok ? end.files.map((one) => one.path) : [];
+    const theirs = end?.ok ? end.files.map((one) => one.path) : [];
     if (!more && files.every((one) => theirs.includes(one.path))) {
       const did: Forged = {
         ok: false,
@@ -1801,7 +1799,7 @@ async function runWithout(
 }
 
 /** What the commands of the site made of a change, as the board gets it with the checks. */
-type Grown = Partial<Pick<Made, 'files' | 'more' | 'commands'>>;
+type Grown = Partial<Pick<Made, 'files' | 'more' | 'commands' | 'repair'>>;
 
 /**
  * Adds to a change what the commands of the site wrote in the copy `repo` because of it, and
@@ -1891,7 +1889,15 @@ async function take(
       ...(chosen.left && { left: chosen.left }),
       ...(before.alone.length && { alone: [...before.alone] }),
     };
-    return { ...now, commands: { scripts, end } };
+    const { repair } = change;
+    return {
+      ...now,
+      commands: { scripts, end },
+      // The correction of an open pull request is pushed, and corrected once more, only while its
+      // record names what is staged. What somebody else staged meanwhile must not pass for it.
+      ...(repair &&
+        repair.tree === was && { repair: { ...repair, tree: await tree(admin, work) } }),
+    };
   } catch (error) {
     if (was) {
       // The index first, so that git then writes what stood there. None of these files had an edit
@@ -1980,8 +1986,7 @@ function suites(tasks: readonly Task[], task?: Task) {
  * they ended. The commands of the site that Beacon named run before them in a copy of their own,
  * and what these wrote because of the change becomes a part of it. So the checks judge the files
  * that go to GitHub, and no other that a command wrote. Not with `snapshot`, which judges exactly these
- * files, and not with `verifyTask`: the correction of an open pull request keeps the name of the
- * staged files that it began with, and they must not change under it.
+ * files.
  */
 async function examine(
   project: Project,
@@ -2009,14 +2014,24 @@ async function examine(
     const named = change?.commands?.scripts ?? [];
     const runs: Checks[] = [];
     const first =
-      task && change && named.length && !verifyTask && !snapshot
+      task && change && named.length && !snapshot
         ? await siteFor(
             folder,
             task,
             change,
             io,
             (end) => runs.push(end),
-            (now) => (grown = now),
+            (now) => {
+              grown = now;
+              // The checks take minutes, and GritShip can end meanwhile. No later correction goes on
+              // from a folder that holds something else than its record names. An older result of the
+              // checks is not of these files. The record is read anew: the runs of the commands took
+              // minutes too, and what was written on it meanwhile must stay.
+              const standing = boardOf(project.name, io.root).tasks.find((one) => one.id === id);
+              const made = standing?.forged;
+              if (now.repair && made?.ok && made.at === at)
+                forged(project.name, id, { ...made, ...now, checks: undefined }, '', io.root);
+            },
           )
         : undefined;
     const asks: Asked = {
@@ -2610,7 +2625,13 @@ async function correctPull(
   const admin = adminOf(clone, id);
   const stop = (detail: string): Mended => ({ stop: 'failed', detail, words: '' });
   const dir = fs.realpathSync(await fs.promises.mkdtemp(path.join(os.tmpdir(), 'gritship-job-')));
-  const scratch = { work: dir, admin: path.join(clone, '.git', 'worktrees', path.basename(dir)) };
+  // It begins from what GitHub has, and not from a correction that came after that and failed.
+  const sent = publication(task);
+  const scratch = {
+    work: dir,
+    admin: path.join(clone, '.git', 'worktrees', path.basename(dir)),
+    commands: sent?.commands,
+  };
   const run = (args: string[]) => inWork(scratch.admin, dir, args, 120_000, { plain: true });
   try {
     const previous = await inClone(clone, ['rev-parse', '--verify', baseOf(id)]);
@@ -2714,15 +2735,29 @@ async function correctPull(
       ),
     );
     const mark = made.code === 0 && ours(scratch.admin, dir) && markOf(scratch.admin, dir);
-    if (!mark || (await run(['read-tree', start])).code)
-      return stop('Could not prepare a clean copy for correction.');
+    const stage = async (files: string) => (await run(['read-tree', files])).code === 0;
+    const unready = 'Could not prepare a clean copy for correction.';
+    if (!mark) return stop(unready);
+    const end = sent?.commands?.end;
+    if (sent?.commands && end?.ok && start !== head) {
+      if (!(await stage(head))) return stop(unready);
+      const files = (await stillMade(scratch.admin, dir, sent.commands, sent)).map((f) => f.path);
+      if (!(await stage(start))) return stop(unready);
+      // A clean merge gives a text that many pages share other bytes than the command did. Taken for
+      // an edit of Beacon, it would stay when the change no longer causes it.
+      const merged = await stagedAt(scratch.admin, dir, files);
+      scratch.commands = { ...sent.commands, end: { ...end, files: merged } };
+    } else if (!(await stage(start))) return stop(unready);
     await copy(scratch.admin, dir, dir + path.sep);
     if (!allowed() || halted()) return stop('Sentinel paused.');
     let result: Mended;
     if (correction.update) {
       if (!task.forged?.ok) return stop('The original change is missing.');
       const files = await changed(scratch.admin, dir, true);
-      if (!files.files.length) return stop('The change is already on the default branch.');
+      // What a command of the site made of the change is none without it.
+      const made = await stillMade(scratch.admin, dir, scratch.commands, files);
+      if (files.files.length === made.length)
+        return stop('The change is already on the default branch.');
       result = {
         did: {
           ok: true,
@@ -2732,7 +2767,7 @@ async function correctPull(
           branch: branchOf(id),
           folder: shown(work),
           ...files,
-          ...(task.forged.commands && { commands: task.forged.commands }),
+          ...(scratch.commands && { commands: scratch.commands }),
         },
         words: 'Updated the change against the repaired default branch.',
         left: [],
@@ -2755,6 +2790,8 @@ async function correctPull(
             lines(redact(remaining.out), 4000),
         );
       }
+      // The draft stays in the folder, and so does each command that was named for it.
+      scratch.commands = result.did.commands;
       result = await correct(
         project,
         folder,
@@ -2818,6 +2855,9 @@ async function correctPull(
       const checkout = (from: string, to: string) =>
         inWork(admin, work, ['read-tree', '-m', '-u', from, to], 120_000, { plain: true });
       const previousTree = pending?.tree ?? head;
+      // git forgets when it last saw each file where the staged files were put back by their tree,
+      // and takes every one for a local edit then. A real edit still stops the checkout after this.
+      await inWork(admin, work, ['update-index', '-q', '--refresh'], 120_000, { plain: true });
       if ((await checkout(previousTree, resolved)).code)
         return stop('Could not apply the correction safely.');
       const refs = await inClone(clone, ['update-ref', '--stdin'], 60_000, {

@@ -14,7 +14,16 @@ import { known as activityOf } from './activity';
 import { exchange } from './agentNotes';
 import { fits, Later, type Answer, type Job } from './ask';
 import { known as beaconOf } from './beacon';
-import { close, comment, FILES, known as boardOf, released, reopen } from './board';
+import {
+  close,
+  comment,
+  FILES,
+  forged as record,
+  known as boardOf,
+  pictured,
+  released,
+  reopen,
+} from './board';
 import { check as shipped, states, tools as nodeTools } from './check';
 import { aim, keep as tell } from './direct';
 import { Stopped, stopScope } from './exec';
@@ -26,6 +35,7 @@ import {
   ended,
   LASTS,
   follow,
+  incompleteCorrection,
   repairPull,
   checkBase,
   checkPull,
@@ -46,6 +56,7 @@ import {
   confirmLate,
   SHOWN,
   unsound,
+  verifiedCorrection,
   work as begin,
   workContent as workBeacon,
   type Io,
@@ -55,7 +66,7 @@ import type { Camera } from './pictures';
 import { ENDS, round, setLimit, turn, turnForge, turnRadar } from './helm';
 import { refresh } from './project';
 import { refresh as patrol } from './sentinel';
-import type { Remote } from './sentinelGit';
+import type { github, Remote } from './sentinelGit';
 import type { Form } from './pull';
 import { AWAY, LOOKS, PACE, prepareRelease, STRIKES, turn as turnRelease } from './release';
 
@@ -5268,6 +5279,36 @@ describe('the push', () => {
       });
     });
 
+    it('goes on with the next correction after one that the worker could not finish', async () => {
+      const at = projects();
+      signed();
+      on(at, 'merge');
+      route(at);
+      await releasing(at, live(true));
+      const head = there(at)!;
+      const write = (text: string) => (dir: string) =>
+        fs.writeFileSync(path.join(dir, 'README.md'), text);
+      const attempt = (check: Io['check'], ...list: Act[]) =>
+        repairPull(
+          'thing',
+          1,
+          { head, found: ['Correct the link.'], allowed: () => true },
+          {
+            ...{ ...roomy, root: at.root, models: readers },
+            ...{ ask: acts(...list).ask, check, open: gh().open },
+          },
+        );
+      const cannot = { value: said({ blocked: 'I cannot.' }) };
+      await attempt(checks(failed).check, { edit: write('See /a.\n') }, cannot);
+      expect(there(at)).toBe(head);
+      expect(at.task(1)?.forged).toMatchObject({ repair: {}, fixes: { stop: 'blocked' } });
+
+      await attempt(checks().check, { edit: write('See /b.\n') }, { value: fine });
+
+      expect(at.task(1)?.forged).not.toHaveProperty('unrevised');
+      expect(gitIn(at.from, 'show', `${there(at)}:README.md`)).toBe('See /b.');
+    });
+
     it.each(['routed', 'existing'] as const)(
       'keeps the %s PR with its worker after a confirmed repair without creating a new PR',
       async (source) => {
@@ -10261,40 +10302,579 @@ describe('the commands of the site that Beacon names', () => {
     expect(madeOf(at)).toMatchObject({ files: change.files, commands: change.commands });
   });
 
-  it('do not run on the correction of an open pull request, and are not promised to it', async () => {
-    const at = await blog();
-    signed();
-    const run = site({ cards });
-    const list: Act[] = [{ edit: write('New'), value: names('cards') }, { value: fine }];
-    const { change } = await beacon(at, run, ...list);
-    const head = change.pushed?.ok ? change.pushed.commit : '';
-    const before = run.runs.length;
-    const ai = acts(
-      { edit: write('New, and right'), value: said({ left: [], commands: ['index'] }) },
-      { value: fine },
-    );
+  describe('on the correction of an open pull request', () => {
+    const old = 'public/cards/old.png';
+    const drawn = 'as an older script drew it';
+    /** The commit that the pull request stands at. */
+    const there = (at: At) => gitIn(at.from, 'rev-parse', `refs/heads/${branchOf(1)}`);
+    const sentAs = (at: At, file: string) =>
+      execFileSync('git', ['show', `${there(at)}:${file}`], { cwd: at.from }).toString();
+    const sentFiles = (at: At) =>
+      gitIn(at.from, 'diff', '--name-only', `${there(at)}^`, there(at)).split('\n');
+    /** The name that git gives to what is staged in the work folder. */
+    const staged = (at: At) => gitIn(at.folder(1), 'write-tree');
+    const files = (at: At) => {
+      const end = madeOf(at).commands?.end;
+      return end?.ok ? end.files : end?.why;
+    };
+    const cannot: Act = { value: said({ blocked: 'I cannot.' }) };
 
-    await repairPull(
-      'thing',
-      1,
-      { head, found: ['A word is wrong.'], allowed: () => true },
-      {
-        ...{ ...roomy, root: at.root, models: readers },
-        ...{ ask: ai.ask, check: run.check, open: gh().open },
+    /** A pull request of Beacon with a new post and its card. */
+    async function open(
+      run: Pick<ReturnType<typeof site>, 'check'>,
+      edit: (dir: string) => void = write('1 of 3'),
+      held: Record<string, string | Buffer> = {},
+    ) {
+      const at = await blog(held);
+      signed();
+      await beacon(at, run, { edit, value: names('cards') }, { value: fine });
+      expect(madeOf(at)).toMatchObject({ pushed: { ok: true }, opened: { ok: true } });
+      return { at, head: there(at) };
+    }
+    /** Has Beacon correct it, with these acts. */
+    async function correct(
+      at: At,
+      run: Pick<ReturnType<typeof site>, 'check'>,
+      list: Act[],
+      more: Partial<Parameters<typeof repairPull>[2]> = {},
+    ) {
+      const ai = acts(...list);
+      const { change } = publishedOf(at);
+      const head = change.pushed?.ok ? change.pushed.commit : '';
+      const how = { head, found: ['The number is wrong.'], allowed: () => true, ...more };
+      const team = { root: at.root, models: readers, open: gh().open };
+      const result = await repairPull('thing', 1, how, {
+        ...{ ...roomy, ...team, ask: ai.ask, check: run.check },
+      });
+      return { ai, result };
+    }
+    const publishedOf = (at: At) => {
+      const made = madeOf(at);
+      return { change: made.repair?.published ?? made };
+    };
+    /** A commit of somebody else on the main branch. Returns its name. */
+    const lands = (at: At, held: Record<string, string | Buffer>) => {
+      for (const [file, bytes] of Object.entries(held)) save(at.from, file, bytes);
+      gitIn(at.from, 'add', '-A');
+      gitIn(at.from, 'commit', '--quiet', '-m', 'of somebody else');
+      return gitIn(at.from, 'rev-parse', 'HEAD');
+    };
+
+    it('run again, and the file that they write for it goes out with it', async () => {
+      const run = site({ cards });
+      const { at, head } = await open(run);
+      const before = run.runs.length;
+
+      const { ai } = await correct(at, run, [{ edit: write('2 of 3') }, { value: fine }]);
+
+      // What they write without the change is known from the first work on it.
+      expect(run.runs.slice(before)).toEqual(then(['cards']));
+      const made = madeOf(at);
+      expect(there(at)).not.toBe(head);
+      expect(sentAs(at, picture)).toBe(card('2 of 3').toString());
+      expect(made.commands).toEqual({
+        scripts: ['cards'],
+        end: { ok: true, at: date, files: [{ path: picture, blob: blobOf(at, picture) }] },
+      });
+      expect(made.repair?.tree).toBe(staged(at));
+      expect(gitIn(at.from, 'rev-parse', `${there(at)}^{tree}`)).toBe(staged(at));
+      expect(verifiedCorrection(at.task(1)!)).toBe(true);
+      expect(made).not.toHaveProperty('held');
+      expect(ai.jobs[1]?.prompt).toContain(
+        `because of it: cards. The files are: ${picture}. They are a part of the change`,
+      );
+    });
+
+    it('are offered to the writer, and one that it names now runs too', async () => {
+      const run = site({ cards, index: (repo) => save(repo, 'public/index.txt', 'one\n') });
+      const { at } = await open(run);
+
+      const { ai } = await correct(at, run, [
+        // The first draft names it and is not complete. The second one does not name it again.
+        { edit: write('2 of 3'), value: said({ left: [1], commands: ['index'] }) },
+        { edit: write('3 of 3'), value: said({ left: [] }) },
+        { value: fine },
+      ]);
+
+      for (const job of ai.jobs.slice(0, 2)) {
+        expect(job.prompt).toContain('<data name="site commands">\ncards\nindex\n</data>');
+        expect(job.schema.properties?.commands).toMatchObject({
+          items: { enum: ['cards', 'index'] },
+        });
+      }
+      expect(madeOf(at).commands).toMatchObject({ scripts: ['cards', 'index'], end: { ok: true } });
+      expect(sentAs(at, picture)).toBe(card('3 of 3').toString());
+    });
+
+    it('run again after each correction that a failed check or the second reader asks for', async () => {
+      const run = site({ cards }, { ends: [passed, failed, passed] });
+      const { at } = await open(run);
+
+      await correct(at, run, [
+        { edit: write('2 of 3') },
+        { edit: write('2 of 4') },
+        { value: { right: false, found: ['There are 5.'] } },
+        { edit: write('2 of 5') },
+        { value: fine },
+      ]);
+
+      expect(sentAs(at, picture)).toBe(card('2 of 5').toString());
+      expect(madeOf(at)).toMatchObject({ pushed: { ok: true }, repair: { tree: staged(at) } });
+      expect(files(at)).toEqual([{ path: picture, blob: blobOf(at, picture) }]);
+    });
+
+    it('have a file that the correction no longer causes go back to what the repo has', async () => {
+      const run = site({ cards });
+      const both = (dir: string) => {
+        write('New')(dir);
+        save(dir, 'posts/old.md', 'Old, and wrong');
+      };
+      const { at } = await open(run, both, { [old]: drawn });
+      expect(sentFiles(at)).toContain(old);
+
+      await correct(at, run, [
+        { edit: (dir) => save(dir, 'posts/old.md', 'Old') },
+        { value: fine },
+      ]);
+
+      expect(sentFiles(at)).toEqual(['posts/new.md', picture]);
+      expect(sentAs(at, old)).toBe(drawn);
+      expect(files(at)).toEqual([{ path: picture, blob: blobOf(at, picture) }]);
+      expect(madeOf(at).repair?.tree).toBe(staged(at));
+    });
+
+    it('send it back to the writer when one fails on it, and nothing is pushed until it passes', async () => {
+      const words = (repo: string) => fs.readFileSync(path.join(repo, 'posts', 'new.md'), 'utf8');
+      const run = site({
+        cards: (repo, { change }) => {
+          if (change && words(repo) === 'Draft') return 'no number';
+          cards(repo);
+        },
+      });
+      const { at, head } = await open(run);
+
+      const { ai } = await correct(at, run, [{ edit: write('Draft') }, cannot]);
+
+      expect(ai.jobs).toHaveLength(2);
+      expect(ai.jobs[1]?.prompt).toContain(
+        '<data name="failed check">\nScript: cards\nWhat it printed:\nno number\n</data>',
+      );
+      expect(there(at)).toBe(head);
+      expect(madeOf(at)).toMatchObject({ checks: { steps: [{ name: 'cards', ok: false }] } });
+      expect(madeOf(at)).not.toHaveProperty('pushed');
+
+      await correct(at, run, [
+        { edit: write('Draft') },
+        { edit: write('2 of 3') },
+        { value: fine },
+      ]);
+      expect(sentAs(at, picture)).toBe(card('2 of 3').toString());
+    });
+
+    it('leave a correction whose checks failed in a state from which the next one goes on', async () => {
+      const both = (dir: string) => {
+        write('New')(dir);
+        save(dir, 'posts/old.md', 'Old, and wrong');
+      };
+      const first = site({ cards });
+      const { at, head } = await open(first, both, { [old]: drawn });
+      const run = site({ cards }, { ends: [failed, failed, passed] });
+
+      await correct(at, run, [
+        {
+          edit: (dir) => {
+            write('Newer')(dir);
+            save(dir, 'posts/old.md', 'Old, and wrong again');
+          },
+        },
+        cannot,
+      ]);
+
+      // The folder has both cards of the correction, and its record knows them.
+      expect(there(at)).toBe(head);
+      expect(files(at)).toHaveLength(2);
+      expect(blobOf(at, old)).not.toBe(gitIn(at.from, 'rev-parse', `${head}:${old}`));
+      expect(madeOf(at).repair?.tree).toBe(staged(at));
+
+      // The next one begins from the pull request. What a command wrote there is still known, so
+      // the card that it no longer causes goes back.
+      const { result } = await correct(at, run, [
+        { edit: (dir) => save(dir, 'posts/old.md', 'Old') },
+        { value: fine },
+      ]);
+      expect(result).toMatchObject({ ok: true });
+      expect(sentFiles(at)).toEqual(['posts/new.md', picture]);
+      expect(sentAs(at, picture)).toBe(card('New').toString());
+      expect(files(at)).toEqual([{ path: picture, blob: blobOf(at, picture) }]);
+    });
+
+    it('do not keep the next correction away when GritShip ends during the checks', async () => {
+      const first = site({ cards });
+      const { at, head } = await open(first);
+      const file = path.join(at.root, 'thing', 'board.json');
+      let then = '';
+      const run = site(
+        { cards },
+        { ends: [failed, failed, passed], during: () => void (then ||= at.board()) },
+      );
+      await correct(at, run, [{ edit: write('2 of 3') }, cannot]);
+      expect(there(at)).toBe(head);
+
+      // The folder as it stands, and the board as it was while the checks ran.
+      fs.writeFileSync(file, then);
+      expect(madeOf(at)).not.toHaveProperty('checks');
+      expect(madeOf(at).files.map((one) => one.path)).toEqual(['posts/new.md', picture]);
+
+      const { result } = await correct(at, run, [{ edit: write('2 of 3') }, { value: fine }]);
+      expect(result).toMatchObject({ ok: true });
+      expect(sentAs(at, picture)).toBe(card('2 of 3').toString());
+    });
+
+    /**
+     * Corrects a pull request, and does `act` while the commands run on the correction.
+     * Returns what the record was when they had ended and the checks began.
+     */
+    async function meanwhile(act: (at: At) => void) {
+      const { at, head } = await open(site({ cards }));
+      let then: Forged | undefined;
+      const run = site(
+        {
+          cards: (repo, { change }) => {
+            cards(repo);
+            if (change) act(at);
+          },
+        },
+        { during: () => void (then = at.task(1)?.forged) },
+      );
+      const { result } = await correct(at, run, [{ edit: write('2 of 3') }, { value: fine }]);
+      return { at, head, result, then };
+    }
+
+    it('leave on the record what was written there while they ran', async () => {
+      const pictures = { ok: false, at: passed.at, why: 'pages', detail: null } as const;
+      const { at, then } = await meanwhile(({ root }) => {
+        const change = boardOf('thing', root).tasks[0]?.forged;
+        expect(pictured('thing', 1, change?.at ?? '', pictures, root).ok).toBe(true);
+      });
+
+      // Of the early save, so what the commands made stands there too.
+      expect(then).toMatchObject({
+        pictures,
+        commands: { end: { files: [{ path: picture, blob: blobOf(at, picture) }] } },
+      });
+      expect(then).not.toHaveProperty('checks');
+      expect(madeOf(at)).toMatchObject({ pictures, checks: passed });
+    });
+
+    it.each(['was taken away', 'gave way to another one'])(
+      'do not bring back a change that %s while they ran',
+      async (how) => {
+        let other: Forged | null = null;
+        const { at, head, result, then } = await meanwhile((place) => {
+          if (how !== 'was taken away')
+            other = { ...madeOf(place), at: '2026-12-30T10:00:00.000Z' };
+          expect(record('thing', 1, other, '', place.root).ok).toBe(true);
+        });
+
+        expect(then ?? null).toEqual(other);
+        expect(at.task(1)?.forged ?? null).toEqual(other);
+        expect(result).toMatchObject({ ok: false, why: 'gone' });
+        expect(there(at)).toBe(head);
       },
     );
 
-    expect(ai.jobs).toHaveLength(2);
-    expect(ai.jobs[0]?.prompt).not.toContain('site commands');
-    expect(ai.jobs[0]?.prompt).toContain(
-      'Do the rest of the task, and name the command in verify.',
-    );
-    expect(ai.jobs[0]?.schema.properties).not.toHaveProperty('commands');
-    expect(run.runs.slice(before)).toEqual([{ change: true, scripts: null }]);
-    // The picture is still the one that the command made, and the gate knows it.
-    const after = madeOf(at);
-    expect(after.commands).toEqual(change.commands);
-    expect(after).not.toHaveProperty('held');
+    it('bring nothing out when the writer takes back all that it wrote', async () => {
+      const run = site({ cards });
+      const { at, head } = await open(run);
+      const { files: listed, commands } = madeOf(at);
+      const before = run.runs.length;
+
+      await correct(at, run, [{ edit: (dir) => fs.rmSync(path.join(dir, 'posts', 'new.md')) }]);
+
+      expect(run.runs).toHaveLength(before);
+      expect(there(at)).toBe(head);
+      expect(gitIn(at.folder(1), 'rev-parse', 'HEAD')).toBe(head);
+      expect(gitIn(at.folder(1), 'status', '--porcelain')).toBe('');
+      expect(madeOf(at)).toMatchObject({
+        files: listed,
+        commands,
+        unrevised: { stop: 'failed', detail: incompleteCorrection },
+      });
+      // It can still be corrected.
+      await correct(at, run, [{ edit: write('2 of 3') }, { value: fine }]);
+      expect(sentAs(at, picture)).toBe(card('2 of 3').toString());
+    });
+
+    it('push no picture when nobody can say what they write without the change', async () => {
+      const run = site({ cards });
+      const { at, head } = await open(run);
+      const base = lands(at, { 'posts/z.md': 'Z' });
+      const check: Io['check'] = async (fill, asked) =>
+        asked?.only
+          ? { ran: false, at: passed.at, why: 'install', detail: 'the registry is away' }
+          : run.check(fill, asked);
+      const list = [{ edit: write('2 of 3') }, { value: fine }];
+
+      await correct(at, { check }, list, { base, integrate: true });
+
+      // It is the one of the pull request still, and its number can be wrong.
+      expect(there(at)).toBe(head);
+      expect(madeOf(at)).toMatchObject({
+        checks: passed,
+        commands: { end: { ok: false, detail: 'the registry is away' } },
+        held: [{ stops: 'release', said: expect.stringContaining(picture) }],
+      });
+
+      await correct(at, run, list, { base, integrate: true });
+      expect(sentAs(at, picture)).toBe(card('2 of 3').toString());
+    });
+
+    describe('on a new state of the main branch, which altered a list of many pages too', () => {
+      const shared = 'src/list.txt';
+      const words = (repo: string, post: string) =>
+        fs.readFileSync(path.join(repo, 'posts', post), 'utf8');
+      const entry = (post: string, text: string) => `# ${post}\n\n\n\n${text}\n\n\n\n`;
+      /** Draws the cards, and writes the list anew with an entry for each post that is no draft. */
+      const whole = (repo: string) => {
+        cards(repo);
+        const posts = fs.readdirSync(path.join(repo, 'posts')).sort();
+        const shown = posts.filter((post) => !words(repo, post).startsWith('draft'));
+        save(repo, shared, shown.map((post) => entry(post, words(repo, post))).join(''));
+      };
+      /** Draws the cards, and adds to the list the entries that it lacks. */
+      const lacking = (repo: string) => {
+        cards(repo);
+        const had = fs.readFileSync(path.join(repo, shared), 'utf8');
+        const posts = fs.readdirSync(path.join(repo, 'posts')).sort();
+        const more = posts.filter((post) => !had.includes(`# ${post}`));
+        save(repo, shared, more.map((post) => entry(post, words(repo, post))).join('') + had);
+      };
+      const theirs = entry('old.md', 'Old') + entry('z.md', 'Z');
+      /** Corrects a pull request with a new post after another one brought the post "z". */
+      async function moved(does: (repo: string) => void, edit: (dir: string) => void) {
+        const run = site({ cards: does });
+        const { at, head } = await open(run, write('1 of 3'), { [shared]: entry('old.md', 'Old') });
+        expect(sentAs(at, shared)).toBe(entry('new.md', '1 of 3') + entry('old.md', 'Old'));
+        const base = lands(at, {
+          'posts/z.md': 'Z',
+          'public/cards/z.png': card('Z'),
+          [shared]: theirs,
+        });
+        await correct(at, run, [{ edit }, { value: fine }], { base, integrate: true });
+        return { at, head };
+      }
+
+      it.each([
+        ['writes it anew', whole],
+        ['adds what it lacks', lacking],
+      ])('keep their entry in it up to date when the command %s', async (_, does) => {
+        const { at } = await moved(does, write('2 of 3'));
+        expect(sentAs(at, shared)).toBe(entry('new.md', '2 of 3') + theirs);
+        expect(files(at)).toEqual([
+          { path: picture, blob: blobOf(at, picture) },
+          { path: shared, blob: blobOf(at, shared) },
+        ]);
+      });
+
+      it('take their entry out of it when the correction no longer causes it', async () => {
+        const { at, head } = await moved(whole, write('draft'));
+        expect(there(at)).not.toBe(head);
+        expect(sentAs(at, shared)).toBe(theirs);
+        expect(sentFiles(at)).toEqual(['posts/new.md', picture]);
+      });
+
+      it('bring nothing out when the writer takes back all that it wrote', async () => {
+        const { at, head } = await moved(whole, (dir) =>
+          fs.rmSync(path.join(dir, 'posts', 'new.md')),
+        );
+        expect(there(at)).toBe(head);
+        expect(madeOf(at)).toMatchObject({ unrevised: { detail: incompleteCorrection } });
+      });
+    });
+
+    describe('that only brings it up to a new state of the main branch', () => {
+      /** The card of each post in the style of the site, which a file of the repo says. */
+      const styled = (repo: string) => {
+        const style = fs.readFileSync(path.join(repo, 'style.txt'), 'utf8');
+        for (const post of fs.readdirSync(path.join(repo, 'posts')))
+          save(
+            repo,
+            `public/cards/${post.replace('.md', '.png')}`,
+            card(style + fs.readFileSync(path.join(repo, 'posts', post), 'utf8')),
+          );
+      };
+      const update = (base: string) => ({ base, update: true as const, found: [] });
+
+      it('run on that state without the change, and then on the change', async () => {
+        const run = site({ cards: styled });
+        const { at, head } = await open(run, write('1 of 3'), { 'style.txt': 'red ' });
+        const base = lands(at, { 'style.txt': 'blue ' });
+        const before = run.runs.length;
+
+        const { ai } = await correct(at, run, [{ value: fine }], update(base));
+
+        expect(ai.jobs.map(({ skill }) => skill)).toEqual(['review']);
+        expect(run.runs.slice(before)).toEqual([...twice(['cards']), ...then(['cards'])]);
+        expect(there(at)).not.toBe(head);
+        expect(gitIn(at.from, 'rev-parse', `${there(at)}^`)).toBe(base);
+        expect(sentFiles(at)).toEqual(['posts/new.md', picture]);
+        expect(sentAs(at, picture)).toBe(card('blue 1 of 3').toString());
+      });
+
+      it('push nothing when one fails there', async () => {
+        const run = site({
+          cards: (repo, { change }) => {
+            const style = fs.readFileSync(path.join(repo, 'style.txt'), 'utf8');
+            return change && style === 'blue ' ? 'no such colour' : styled(repo);
+          },
+        });
+        const { at, head } = await open(run, write('1 of 3'), { 'style.txt': 'red ' });
+        const base = lands(at, { 'style.txt': 'blue ' });
+
+        const { ai } = await correct(at, run, [], update(base));
+
+        expect(ai.jobs).toHaveLength(0);
+        expect(there(at)).toBe(head);
+        expect(madeOf(at)).toMatchObject({ checks: { steps: [{ name: 'cards', ok: false }] } });
+      });
+
+      it('and nothing goes out when only the file of a command is left of the change', async () => {
+        const run = site({ cards: styled });
+        const { at, head } = await open(run, write('1 of 3'), { 'style.txt': 'red ' });
+        const base = lands(at, { 'posts/new.md': '1 of 3' });
+
+        await correct(at, run, [{ value: fine }], update(base));
+
+        expect(there(at)).toBe(head);
+        expect(madeOf(at)).toMatchObject({
+          pushed: { commit: head },
+          unrevised: { detail: 'The change is already on the default branch.' },
+        });
+      });
+    });
+
+    it('are known to Sentinel by the bytes that the corrected pull request holds', async () => {
+      const run = site({ cards });
+      const { at, head } = await open(run);
+      // Sentinel reads the clone only when its address is the one of the project.
+      const repo = 'https://github.com/owner/thing';
+      gitIn(at.clone, 'remote', 'set-url', 'origin', repo);
+      gitIn(at.clone, 'config', `url.${at.from}.insteadOf`, repo);
+      const put = (file: string, data: unknown) =>
+        fs.writeFileSync(path.join(at.root, 'thing', `${file}.json`), JSON.stringify(data));
+      put('autonomy', { mode: 'full' });
+      put('services', { github: true });
+      put('release', { on: true, approved: 'merge', url: 'https://thing.example/' });
+      put('sentinel-policy', { mode: 'autonomous', requirePull: true });
+      const change = madeOf(at);
+      if (!change.pushed?.ok) throw new Error('It was not pushed');
+      change.opened = { ok: true, at: change.pushed.at, number: 12 };
+      put('board', { tasks: [{ ...at.task(1), forged: change }] });
+      const main = gitIn(at.from, 'branch', '--show-current');
+      const view = async (): Promise<Remote> => ({
+        ...{ number: 12, title: 'A post', body: '', author: 'dev', branch: branchOf(1) },
+        ...{ head: there(at), base: gitIn(at.from, 'rev-parse', main), target: main },
+        tree: gitIn(at.from, 'rev-parse', `${there(at)}^{tree}`),
+        ...{ state: 'OPEN', main: true, fork: false, draft: false, approval: 'none' },
+        ...{ files: 2, additions: 1, deletions: 0 },
+        ...{ ci: 'passed', merge: 'clean', method: 'merge' },
+      });
+      const first = blobOf(at, picture);
+      const diff = vi.fn<ReturnType<typeof github>['diff']>(async () => ({
+        patch: 'Fix',
+        owner: false,
+      }));
+      const ai = acts({ edit: write('2 of 3') }, { value: fine });
+
+      const result = await patrol('thing', {
+        root: at.root,
+        automatic: () => true,
+        remote: { view, list: async () => [await view()], diff, merge: async () => head },
+        review: async (_folder, pr) => ({
+          ...{ at: new Date().toISOString(), by: 'codex', summary: 'A post', owner: false },
+          findings: pr.head === head ? ['The number is wrong.'] : [],
+        }),
+        repair: (name, id, correction) =>
+          repairPull(name, id, correction, {
+            ...{ ...roomy, root: at.root, models: readers },
+            ...{ ask: ai.ask, check: run.check, open: gh().open },
+          }),
+      });
+
+      expect(result.error).toBeNull();
+      expect(there(at)).not.toBe(head);
+      // Sentinel took the corrected pull request for the publication.
+      expect(madeOf(at)).not.toHaveProperty('repair');
+      expect(blobOf(at, picture)).not.toBe(first);
+      expect(diff.mock.calls.map((call) => call[3])).toEqual([
+        new Map([[picture, first]]),
+        new Map([[picture, blobOf(at, picture)]]),
+      ]);
+    });
+
+    it('do not run again where a push has committed it, and its record stays', async () => {
+      const run = site({ cards });
+      const { at, head } = await open(run);
+      await correct(at, run, [{ edit: write('2 of 3') }, { value: fine }], {
+        verify: async () => false,
+      });
+      const made = { ...madeOf(at), checks: expect.anything() };
+      expect(made).toMatchObject({ pushed: { ok: false, why: 'moved' } });
+      expect(there(at)).toBe(head);
+      expect(gitIn(at.folder(1), 'rev-parse', 'HEAD^{tree}')).toBe(made.repair?.tree);
+      const before = run.runs.length;
+
+      await recheck('thing', 1, { ...roomy, root: at.root, check: run.check });
+      expect(run.runs.slice(before)).toEqual([{ change: true, scripts: null }]);
+      expect(madeOf(at)).toMatchObject(made);
+
+      // The next correction begins anew from the pull request, and they run on it.
+      await correct(at, run, [{ edit: write('3 of 3') }, { value: fine }]);
+      expect(run.runs.slice(before + 1)).toEqual(then(['cards']));
+      expect(sentAs(at, picture)).toBe(card('3 of 3').toString());
+    });
+
+    it('keep the record in step when the owner has the checks of one run again', async () => {
+      const { at } = await open(site({ cards }));
+      const run = site({ cards }, { ends: [failed] });
+      await correct(at, run, [{ edit: write('2 of 3') }, cannot]);
+      const during: unknown[] = [];
+      const other = site(
+        { cards: (repo) => save(repo, picture, card('another one')) },
+        // The result of the checks before these was not of this card.
+        { during: () => void during.push(madeOf(at).checks, madeOf(at).repair?.tree) },
+      );
+
+      await recheck('thing', 1, { ...roomy, root: at.root, check: other.check });
+
+      expect(during).toEqual([undefined, staged(at)]);
+      expect(blobOf(at, picture)).toBe(
+        execFileSync('git', ['hash-object', '--stdin'], { input: card('another one') })
+          .toString()
+          .trim(),
+      );
+      expect(madeOf(at).repair?.tree).toBe(staged(at));
+      await correct(at, site({ cards }), [{ edit: write('3 of 3') }, { value: fine }]);
+      expect(sentAs(at, picture)).toBe(card('3 of 3').toString());
+    });
+
+    it('do not make the record name what somebody else staged meanwhile', async () => {
+      const { at, head } = await open(site({ cards }));
+      const run = site({
+        cards: (repo, { change }) => {
+          cards(repo);
+          if (!change) return;
+          save(at.folder(1), 'own.txt', 'of the owner\n');
+          gitIn(at.folder(1), 'add', 'own.txt');
+        },
+      });
+
+      await correct(at, run, [{ edit: write('2 of 3') }, { value: fine }]);
+
+      expect(there(at)).toBe(head);
+      expect(madeOf(at).repair?.tree).not.toBe(staged(at));
+      expect(fs.readFileSync(path.join(at.folder(1), 'own.txt'), 'utf8')).toBe('of the owner\n');
+    });
   });
 
   it('do not run where only the staged files are read again', async () => {

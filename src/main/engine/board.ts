@@ -2567,7 +2567,7 @@ export function checked(
   checks: Checks,
   root = projectsRoot,
   firstModel?: string,
-  grown?: Partial<Pick<Extract<Forged, { ok: true }>, 'files' | 'more' | 'commands'>>,
+  grown?: Partial<Pick<Extract<Forged, { ok: true }>, 'files' | 'more' | 'commands' | 'repair'>>,
 ): Changed {
   return change(name, root, (tasks) =>
     one(tasks, id, (task) => {
