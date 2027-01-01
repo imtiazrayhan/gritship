@@ -15,12 +15,12 @@
         }
       ],
       "destination": "https://www.gritship.com/$1",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/docs/run-from-source",
       "destination": "/docs/download",
-      "permanent": false
+      "permanent": true
     }
   ]
 }
