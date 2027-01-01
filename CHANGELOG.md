@@ -29,6 +29,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - Project updates include dated board totals, recent activity and work in progress. Agents can recall relevant earlier exchanges and look across this project’s chats when asked.
 - Search saved chats by message or agent, jump to a match, copy a reply and open linked PRs, tasks and conversations.
 - Beacon follows the content rules a site keeps in its repository. GritShip finds files such as `CONTENT_STANDARD.md`, a style guide, a playbook and `AGENTS.md` by name on the main branch. Beacon reads the ones that cover its page before writing, the second reader checks new text against them, and page checks skip tasks they rule out. The files govern content only and grant a job no tool.
+- Beacon can ask GritShip to run a command of the site that its content rules name, such as the script that draws the picture of a post. GritShip runs it in the sandbox of the checks, without the internet, and adds to the change what the command wrote because of it: a picture whole, and of a shared text only the changed lines. The checks then run on the change as it is pushed, and each correction runs the commands again, also the correction of an open pull request. The task shows which commands ran and how many files they added. Sentinel accepts such a file in GritShip's own pull request when its bytes match the record, so in a fully autonomous project the pull request does not wait for the owner.
 
 ### Changed
 
@@ -70,6 +71,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - A worker that asked GritShip for a check during a correction could lose its work. The step after the check did not know that the edits in the folder were its own, took the findings for outdated and left the PR as it was. GritShip now tells it which files it edited before the check.
 - Workers were offered checks that the project cannot run, such as one test file in a project without a direct Vitest script, and a refusal used up one of their two requests. GritShip now offers only the checks that it can run in the project.
 - For a PR in conflict, Sentinel also asked the worker for evidence that only a run on the merge can give. The correction could not finish, and the resolved conflict was discarded. Sentinel now asks for the resolution alone.
+- After a correction of an open PR that the worker could not finish, the next correction stopped with “Could not apply the correction safely.” Git took every file in the task folder for a local edit. GritShip now has git look at the files again before it applies a correction, and a real edit by hand still stops it.
 
 ## 0.14.0 - 2026-12-28
 
