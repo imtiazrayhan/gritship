@@ -28,6 +28,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - Team Chat and direct chats can check GitHub for PR counts and individual PR status. Ask “How many PRs merged today?” and follow up with “Which ones?” or “What about yesterday?”
 - Project updates include dated board totals, recent activity and work in progress. Agents can recall relevant earlier exchanges and look across this project’s chats when asked.
 - Search saved chats by message or agent, jump to a match, copy a reply and open linked PRs, tasks and conversations.
+- Beacon follows the content rules a site keeps in its repository. GritShip finds files such as `CONTENT_STANDARD.md`, a style guide, a playbook and `AGENTS.md` by name on the main branch. Beacon reads the ones that cover its page before writing, the second reader checks new text against them, and page checks skip tasks they rule out. The files govern content only and grant a job no tool.
 
 ### Changed
 

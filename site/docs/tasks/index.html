@@ -1099,6 +1099,19 @@ if (!page.ok || !text.includes('Add to cart')) {
         <li><strong>When there are no phrases.</strong> When no seed was named, or no search engine answered, Claude Code searches from what it knows of the product, and the screen says why it got no phrases.</li>
       </ul>
 
+      <h3 id="standard">Your own rules for content</h3>
+      <p>Many sites keep their rules for content in the repository: a content standard, a style guide, a playbook. GritShip finds these files by their names, with no AI, each time Beacon works. It takes them from the main branch, so a change cannot write its own rules. A repository without such a file gets nothing of this.</p>
+      <ul>
+        <li><strong>Rules for content.</strong> A text file in the root of the repo or in <code>docs</code>, <code>doc</code> or <code>.github</code> whose name says what it rules: <code>CONTENT_STANDARD.md</code>, <code>STYLE_GUIDE.md</code>, <code>docs/CONTENT_FORMATS.md</code>, <code>docs/brand-voice.md</code> or <code>docs/RADAR_PLAYBOOK.md</code>, for example. Twelve at most, and a file that is named a standard comes first. A roadmap, a plan and the README do not count.</li>
+        <li><strong>Instructions for those who work in the repo.</strong> <code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>GEMINI.md</code> and <code>CONTRIBUTING.md</code> in the root. Beacon is told to take from them only what they say about content: where a page goes, which fields, lists and pictures it needs, and what checks it.</li>
+        <li><strong>What is left out.</strong> A link, a file that is no text, a file of more than 256 KB, a file of less than 200 bytes, which only points to another one, and a second file with the same words.</li>
+        <li><strong>Beacon writes by them.</strong> On <a href="#give-content">a content task</a>, Beacon is told to read each file that covers its page before it writes, and to follow it, also where an older page does not. Where your rules and the guide of GritShip differ on the form, the length or the parts of a page, yours win. What the guide says about facts and sources holds in every case.</li>
+        <li><strong>The second reader judges by them.</strong> In <a href="#second">the second reading</a> of a change of Beacon, words or a part that the change added against a rule of yours are a finding, with the file and the rule. What stood on the page before is left alone. A change to one of these files that the task does not ask for is a finding too.</li>
+        <li><strong>The check of the pages knows them.</strong> Beacon is told to file no content task that your rules rule out, and none only because an old page falls short of them in form.</li>
+        <li><strong>They rule the content, and nothing else.</strong> These files give a job no tool and no task, and they lift <a href="/docs/what-a-job-can-touch#outside">no limit of a job</a>. Where one asks for a package, a script from another site or a statement without a source, Beacon is told to keep to its request and to say so under the task. Forge gets none of this.</li>
+      </ul>
+      <p>These are instructions to an AI, and an AI can miss a rule. The second reading is there for that, and so are you.</p>
+
       <h3 id="beacon-limits">What Beacon does not do</h3>
       <ul>
         <li><strong>The check looks nothing up outside the product.</strong> It does no search on the web and reads no page of another site. Only <a href="#new-pages">the look for new pages</a> searches, and that job reads nothing of the repo. What <a href="#live-site">GritShip saw on the live site</a> is about your own site alone. Neither knows how many people search for a phrase, or where your product stands in a search engine. Both are told never to name a number of searches or a rank, and the check is told never to name a competitor.</li>
