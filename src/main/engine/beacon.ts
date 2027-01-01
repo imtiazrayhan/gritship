@@ -41,6 +41,7 @@ import { knownFor } from './forge';
 import { pageMap } from './pageMap';
 import { find, live, load as profileOf, readers, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
+import { contentRules, NONE, standardOf, whatRules } from './standard';
 import type { Suggest } from './suggest';
 import { brief as seeking, PER_RUN, phrases, WAITING, researchBrief, citation } from './topics';
 
@@ -61,8 +62,10 @@ export function brief(
   pages = false,
   map = '',
   editorial?: Editorial | null,
+  standard = NONE,
 ): string {
   const code = project.repo !== null;
+  const named = code ? contentRules(standard) : '';
   const given = found.filter(({ text }) => text);
   return [
     'You are Beacon, an agent of GritShip, a Mac app that gives a product a team of AI agents. You help the product to be found through search engines. You look at the pages that the product has now, find what keeps a search engine from finding them or from understanding them, and write each thing down as a task. The owner of the product reads your tasks as you write them.',
@@ -97,6 +100,11 @@ export function brief(
       ...(editorial
         ? [
             '- Use the editorial plan to choose what to inspect. It is a partial static inventory. Verify the route, generated navigation and reader need in the repository. Never infer a missing link from this sample, rewrite an article just because of age, or treat a change in clicks as proof of cause. Verify dated facts and avoid duplicating an existing answer. Prioritize one shared template fix when it solves several problems.',
+          ]
+        : []),
+      ...(named
+        ? [
+            `- ${whatRules(standard)} Read what they say about a kind of page before you file a content task for it. File no task that they rule out, and none only because an old page falls short of them in form.`,
           ]
         : []),
       ...(target
@@ -163,6 +171,7 @@ export function brief(
         ]
       : []),
     ...material(profile, board),
+    ...(named ? [named] : []),
     ...(code && map ? [data('page map', map)] : []),
     ...(editorial
       ? [
@@ -318,6 +327,7 @@ async function both(
           ? pageMap(path.join(folder, 'repo'), target?.page, plan?.pages)
           : '',
         found?.some((item) => item.strangers && item.text) ? null : plan,
+        standardOf(path.join(folder, 'repo')),
       ),
   };
   const last = await once(project, folder, { ...at, looks }, filer);

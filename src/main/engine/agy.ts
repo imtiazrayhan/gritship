@@ -23,7 +23,7 @@ import {
 } from './ask';
 import { write } from './atomic';
 import { exec } from './exec';
-import { data } from './fence';
+import { data, nameable } from './fence';
 import { redact } from './redact';
 
 /** Where agy's own installer puts the program. */
@@ -69,9 +69,6 @@ export const LIST = 12_000;
 
 /** The most files that are looked at for one list. A folder with more is not walked to its end. */
 const WALK = 20_000;
-
-/** The most letters of a path in the list. A longer one is a text more than a name. */
-const NAME = 200;
 
 /**
  * The files that agy refuses to open by itself when they lie at the top of the folder of a job,
@@ -133,9 +130,7 @@ export function listed(dir: string, most = LIST): Listed {
         // ends the job.
         if (!entry.isFile()) continue;
         if (!folder && SHUT.includes(entry.name)) shut.push(at);
-        // A name is outside text. One that holds a line break would pass for more names, and
-        // a sign that is not seen can hide what a name says.
-        else if (at.length > NAME || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(at)) cut = true;
+        else if (!nameable(at)) cut = true;
         else found.push(at);
         if (found.length >= WALK) {
           cut = true;

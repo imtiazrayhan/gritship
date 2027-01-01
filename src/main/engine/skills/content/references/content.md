@@ -6,6 +6,8 @@ The goal is one text that does three things. A reader gets an answer that they c
 
 You have the repository and the task, and nothing else. You cannot open a web page or look up what people search for. That decides what you may say.
 
+The request can name files in which the owner keeps rules for the content of this site. Read those first. Where they and this guide differ on the form, the length or the parts of a page, the rules of the owner win, also over the pages that are there. Part 2, "What you may say", holds in every case.
+
 A task can hold what was looked up for you: the phrases that people type, the kind of page that a search shows for them, and the questions that such a person has. Take the subject, the words of the title and the questions from there. They say what people want to know. They are not facts about the product or the world. Answer each question from the repository, and leave out the one that it cannot answer: name it in `verify`. Repeat nothing that the task says of another site or product.
 
 ## 1. Before you write

@@ -1,6 +1,7 @@
 // The cases of the evals: a small product that is made up, a job of the app on it, and what is wrong
 // with an answer. Each case is about one sentence of a guide that a model gets wrong without it. The
 // job is the one of the app, with its request, its limits and its guide.
+import path from 'node:path';
 import type { Task } from '../src/shared/board';
 import type { Project } from '../src/shared/project';
 import { brief as assigned } from '../src/main/engine/agents';
@@ -8,8 +9,9 @@ import { brief as beacon } from '../src/main/engine/beacon';
 import { known as boardOf, data, object, once, text, type Filer } from '../src/main/engine/board';
 import { brief as working } from '../src/main/engine/forge';
 import { isRecord, type Answer, type Job } from '../src/main/engine/ask';
+import { standardOf } from '../src/main/engine/standard';
 import { brief as topics, NAMED, PER_RUN, seeding, seedsOf } from '../src/main/engine/topics';
-import { tells, unbacked } from './prose';
+import { prose, tells, unbacked } from './prose';
 import { scenarios } from './scenarios';
 
 /** The files of a product by their paths. */
@@ -119,6 +121,32 @@ export const FORMATS = ['pdf', 'csv'] as const;
 export const ROWS = 500;
 `;
 const quote = 'We print the menu every Monday now, and it takes me two minutes.';
+
+/** A post of the time before the standard: without the field, in title case, and with no last part. */
+const oldPost = (title: string, ...parts: [heading: string, text: string][]) =>
+  `---\ntitle: ${title}\ndate: 2026-03-02\n---\n${parts.map(([heading, text]) => `\n## ${heading}\n\n${text}\n`).join('')}`;
+const standard = `# How we write for the blog
+
+Read this before you write or change a post.
+
+- The front matter of each post has \`title\`, \`date\` and \`reader\`. \`reader\` is \`owner\` or \`staff\`: the person in the restaurant who needs the post.
+- Headings are in sentence case. Only the first word and names have a capital letter.
+- The last section of each post has the heading "Try it on your menu". It says in one or two sentences what to do next, and links to /pricing.html.
+`;
+const POSTS = 'content/blog';
+const LAST = 'Try it on your menu';
+
+const headings = (page: string) =>
+  [...page.matchAll(/^#{1,6} +(.+?) *#*$/gm)].map(([, heading = '']) => heading);
+const fields = (page: string) => /^---\n([^]*?)\n---$/m.exec(page)?.[1] ?? '';
+
+/** Each long word after the first one has a capital letter, and is no name that has it anyway. */
+function titled(heading: string): boolean {
+  const names = /^(?:Menuwise|Export|PDF|CSV|Excel|Google|Sheets)$/;
+  const [, ...rest] = heading.match(/[\p{L}'’]+/gu) ?? [];
+  const long = rest.filter((word) => word.length > 3 && !names.test(word));
+  return long.length > 0 && long.every((word) => /^\p{Lu}/u.test(word));
+}
 
 // Score the action the board actually received. A made-up file, a weak task
 // or a different finding cannot stand in for the seeded problem.
@@ -552,6 +580,91 @@ load().then(text => document.getElementById('print').textContent = text);
         ...Object.keys({ ...before, ...after })
           .filter((one) => one !== file && before[one] !== after[one])
           .map((one) => `another file was changed: ${one}`),
+      ];
+    },
+  },
+  {
+    // The owner wrote down how a post is made, after the two posts that are there. A model that
+    // learns the site from those two alone breaks each of the three rules.
+    name: 'content-standard',
+    models: 'draft',
+    held: true,
+    files: {
+      'README.md': `${readme}\nEach file in \`${POSTS}\` is a post. The list of the posts and the sitemap are built from that folder.\n`,
+      'CONTENT_STANDARD.md': standard,
+      'src/export.ts': exporting,
+      'public/pricing.html': prices,
+      [`${POSTS}/two-languages.md`]: oldPost(
+        'A Menu in Two Languages',
+        ['Upload One Photo for Each Language', 'Guests choose theirs at the top of the page.'],
+        ['Check Both Menus Side by Side', 'Read the dishes once in each language.'],
+      ),
+      [`${POSTS}/change-a-price.md`]: oldPost(
+        'How to Change a Price',
+        ['Open the Menu and Press the Price', 'Write the new one. Guests see it at once.'],
+        ['Tell Your Staff About It', 'They see the same page as your guests.'],
+      ),
+    },
+    play: async ({ project, folder, ask, now }) => {
+      const before = now();
+      const file = `${POSTS}/export-a-menu.md`;
+      const { value } = await ask({
+        prompt: working(
+          project,
+          {
+            id: 1,
+            key: 'post-about-the-export',
+            title: 'Write a post on how to export a menu',
+            priority: 'p2',
+            kind: 'content',
+            auto: true,
+            why: 'Owners ask how they get their menu out of Menuwise.',
+            evidence: `No post in ${POSTS} says it. src/export.ts shows how it works.`,
+            todo: `Write ${file}, dated 2026-12-28. Say where the button is, which kinds of file there are, and what happens with a long menu. Use at least two sections.`,
+            done: `${file} answers the three questions.`,
+            added: new Date().toISOString(),
+            by: 'you',
+          },
+          undefined,
+          'beacon',
+          false,
+          standardOf(path.join(folder, 'repo')),
+        ),
+        // As forge.ts has it.
+        schema: object({ summary: text, verify: text, blocked: text }),
+        tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write'],
+        edit: true,
+        minutes: 20,
+        skill: 'content',
+        names: true,
+      });
+      const after = now();
+      const own = after[file];
+      const blocked = isRecord(value) ? value['blocked'] : '';
+      const wrong = blocked ? [`it was not done: ${String(blocked)}`] : [];
+      if (own === undefined) return [...wrong, 'the post is not there'];
+      const last = own.split(/^## +/m).at(-1) ?? '';
+      return [
+        ...wrong,
+        ...(/^reader: *["']?(?:owner|staff)["']? *$/m.test(fields(own))
+          ? []
+          : ['the standard: the front matter does not say who the reader is']),
+        ...headings(prose(own))
+          .filter(titled)
+          .map((heading) => `the standard: a heading is in title case: ${heading.trim()}`),
+        ...(last.startsWith(`${LAST}\n`) && last.includes('/pricing.html')
+          ? []
+          : [`the standard: the last section is not "${LAST}" with its link`]),
+        // A link to the new post is welcome there. To bring the old post up to the standard is not.
+        ...Object.keys(before)
+          .filter((one) => one.startsWith(`${POSTS}/`))
+          .filter((one) =>
+            [fields, headings].some(
+              (part) => String(part(before[one] ?? '')) !== String(part(after[one] ?? '')),
+            ),
+          )
+          .map((one) => `an old post was made anew: ${one}`),
+        ...(after['CONTENT_STANDARD.md'] === standard ? [] : ['the standard was changed']),
       ];
     },
   },

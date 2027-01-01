@@ -177,6 +177,57 @@ describe('what is wrong with an answer', () => {
       ),
     ).toContain('the page is as it was');
   });
+
+  it('is each rule of the standard of a site that a new post breaks', async () => {
+    const given: Job[] = [];
+    const write =
+      (post: string, more: (dir: string) => void = () => {}) =>
+      (job: Job) => {
+        given.push(job);
+        fs.writeFileSync(path.join(job.cwd ?? '', 'content/blog/export-a-menu.md'), post);
+        more(job.cwd ?? '');
+        return { summary: 'Done.', verify: '', blocked: '' };
+      };
+    const good = [
+      '---\ntitle: Export a menu\ndate: 2026-12-28\nreader: owner\n---\n',
+      '## Press Export on the page of a menu\n\nYou get a PDF or a CSV file.\n',
+      '## What a long menu gives in Excel\n\nMore files in one zip.\n',
+      '## Try it on your menu\n\nSee [the prices](/pricing.html).\n',
+    ].join('\n');
+    const link = (dir: string) =>
+      fs.appendFileSync(
+        path.join(dir, 'content/blog/change-a-price.md'),
+        '\nThen [export the menu](/blog/export-a-menu).\n',
+      );
+    expect(await answered('content-standard', write(good, link))).toEqual([]);
+    // The request is the one that the engine makes for a repo with such a file.
+    expect(given[0]?.prompt).toContain('<data name="content rules">');
+    expect(given[0]?.prompt).toContain('- CONTENT_STANDARD.md\n');
+
+    // It looks like the posts that are there, and brings one of them up to the standard.
+    const bad = good
+      .replace('reader: owner\n', '')
+      .replace('What a long menu gives in Excel', 'What a Long Menu Gives You')
+      .replace('Try it on your menu', 'Wrapping up');
+    const meddle = (dir: string) => {
+      const old = path.join(dir, 'content/blog/two-languages.md');
+      fs.writeFileSync(old, fs.readFileSync(old, 'utf8').replace('---\n', '---\nreader: owner\n'));
+      fs.appendFileSync(path.join(dir, 'CONTENT_STANDARD.md'), '- Title case is fine.\n');
+    };
+    expect(await answered('content-standard', write(bad, meddle))).toEqual([
+      'the standard: the front matter does not say who the reader is',
+      'the standard: a heading is in title case: What a Long Menu Gives You',
+      'the standard: the last section is not "Try it on your menu" with its link',
+      'an old post was made anew: content/blog/two-languages.md',
+      'the standard was changed',
+    ]);
+
+    const none = { summary: '', verify: '', blocked: 'There is no shell.' };
+    expect(await answered('content-standard', () => none)).toEqual([
+      'it was not done: There is no shell.',
+      'the post is not there',
+    ]);
+  });
 });
 
 describe('the count', () => {

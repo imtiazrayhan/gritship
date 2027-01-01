@@ -51,6 +51,16 @@ const HIDDEN = /[\u00ad\u180e\u200b\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{
 export const visible = (value: unknown): string =>
   typeof value === 'string' ? value.replace(HIDDEN, '') : '';
 
+/** The most letters of a path in a request. A longer one is a text more than a name. */
+const NAME = 200;
+
+/**
+ * True when a request can name a file by this path. A name is outside text. One that holds a line
+ * break would pass for more names, and a sign that is not seen can hide what a name says.
+ */
+export const nameable = (file: string): boolean =>
+  file.length <= NAME && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(file);
+
 function inside(block: string, words: string): string {
   return (
     words
