@@ -19,10 +19,11 @@ export function originFromFolder(folder: string): string | null {
       continue;
     }
     if (!inOrigin) continue;
-    const match = /^url\s*=\s*(.+)$/i.exec(line);
-    if (!match?.[1]) continue;
+    // The closing quote must match the opening one, if present.
+    const match = /^url\s*=\s*("?)([^\s"\\]+)\1$/i.exec(line);
+    if (!match?.[2]) continue;
     // `target` takes no address with a sign-in in it, and git can keep one there.
-    const parsed = target(match[1].trim().replace(/^(https?:\/\/)[^/@]*@/i, '$1'));
+    const parsed = target(match[2].replace(/^(https?:\/\/)[^/@]*@/i, '$1'));
     if (parsed.kind === 'repo') {
       return `https://github.com/${parsed.owner}/${parsed.repo}`;
     }

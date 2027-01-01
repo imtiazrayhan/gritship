@@ -49,6 +49,34 @@ describe('originFromFolder', () => {
     }
   });
 
+  it('reads quoted GitHub origins and removes sign-in information', () => {
+    const at = temp();
+    fs.mkdirSync(path.join(at, '.git'));
+    for (const url of [
+      'https://github.com/acme/web.git',
+      'git@github.com:acme/web.git',
+      'ssh://git@github.com/acme/web.git',
+      'https://ada@github.com/acme/web.git',
+    ]) {
+      fs.writeFileSync(path.join(at, '.git', 'config'), `[remote "origin"]\n\turl = "${url}"\n`);
+      expect(originFromFolder(at), url).toBe('https://github.com/acme/web');
+    }
+  });
+
+  it('rejects malformed quotes and quoted non-GitHub origins', () => {
+    const at = temp();
+    fs.mkdirSync(path.join(at, '.git'));
+    for (const value of [
+      '"https://github.com/acme/web.git',
+      'https://github.com/acme/web.git/"',
+      '"https://ad"a@github.com/acme/web.git"',
+      '"https://gitlab.com/acme/web.git"',
+    ]) {
+      fs.writeFileSync(path.join(at, '.git', 'config'), `[remote "origin"]\n\turl = ${value}\n`);
+      expect(originFromFolder(at), value).toBeNull();
+    }
+  });
+
   it('returns null when the folder is not a git repo or uses a non-GitHub host', () => {
     const plain = temp();
     expect(originFromFolder(plain)).toBeNull();
