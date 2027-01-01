@@ -8,7 +8,8 @@ import type { Task } from '../../shared/board';
 import type { Mode, Revision, Verdict } from '../../shared/sentinel';
 import { known as activity } from './activity';
 import { known as board } from './board';
-import { stopScope } from './exec';
+import * as command from './exec';
+import * as forge from './forge';
 import {
   type checkPull,
   type checkRepair,
@@ -23,7 +24,7 @@ import {
 import { apart } from './diffGate';
 import { known as helm, workerStarted } from './helm';
 import { act, configure, known, pullPage, refresh } from './sentinel';
-import type { github, Remote } from './sentinelGit';
+import { github, type Remote } from './sentinelGit';
 import { policy } from './sentinelPolicy';
 import { addsAssertions } from './sentinelRecovery';
 import { request, type review } from './sentinelReview';
@@ -318,6 +319,93 @@ function testGap(kind = 'match') {
   const request = (action: string, tree: string) =>
     act('demo', { ...revision(other), action, tree }, run);
   return { ...p, tick, request, check, prepare, publish };
+}
+
+/** A PR of Beacon with a post, its new picture, and an earlier picture that the command of the
+ * site drew anew. GitHub's answer comes from the commits themselves. */
+function picturePull(autonomy: unknown = { mode: 'full' }) {
+  const p = archived();
+  const { git, clone, row, made, put, remote } = p;
+  const write = (file: string, bytes: string | Buffer) => {
+    fs.mkdirSync(path.dirname(path.join(clone, file)), { recursive: true });
+    fs.writeFileSync(path.join(clone, file), bytes);
+  };
+  const commit = (...args: string[]) => {
+    git('add', '.');
+    git('commit', '-qm', 'change', ...args);
+    return git('rev-parse', 'HEAD');
+  };
+  const old = 'public/images/old.webp',
+    fresh = 'public/images/new.webp';
+  git('switch', '-q', 'main');
+  write(old, Buffer.from([0, 1]));
+  row.base = commit();
+  git('update-ref', 'refs/gritship/base/task-1', row.base);
+  git('switch', '-qC', pr.branch);
+  write('posts/new.md', 'A new post\n');
+  write(old, Buffer.from([0, 2]));
+  write(fresh, Buffer.from([0, 3]));
+  const publish = (...args: string[]) => {
+    row.head = commit(...args);
+    row.tree = git('rev-parse', 'HEAD^{tree}');
+    git('update-ref', 'refs/gritship/pushed/task-1', row.head);
+  };
+  publish();
+  Object.assign(row, { files: 3, additions: 1, deletions: 0 });
+  const blobs = () =>
+    [old, fresh].flatMap((file) => {
+      const [, blob] = git('ls-files', '--stage', '--', file).split(' ');
+      return blob ? [{ path: file, blob }] : [];
+    });
+  const change = () => ({
+    ...made,
+    worker: 'beacon',
+    review: { ...made.review, tree: row.tree },
+    pushed: { ...made.pushed, commit: row.head },
+    opened: { ...made.opened, routed: row.head },
+    files: [
+      { path: 'posts/new.md', added: 1, removed: 0 },
+      { path: fresh, added: null, removed: null },
+      { path: old, added: null, removed: null },
+    ],
+    commands: { scripts: ['images'], end: { ok: true, at, files: blobs() } },
+  });
+  const record = (edit: object = {}) =>
+    put('board', {
+      tasks: [{ ...task, area: 'seo', kind: 'content', forged: { ...change(), ...edit } }],
+    });
+  record();
+  put('autonomy', autonomy);
+  const exec = command.exec;
+  vi.spyOn(command, 'exec').mockImplementation(async (bin, ...rest) => {
+    if (bin !== '/test/gh') return exec(bin, ...rest);
+    const range = /compare\/(\w+)\.\.\.(\w+)/.exec(rest[0].join(' '))!;
+    const diff = (...args: string[]) => git('diff', '--no-renames', range[0].slice(8), ...args);
+    const files = diff('--raw', '--no-abbrev')
+      .split('\n')
+      .map((line) => {
+        const [, , , sha, how, filename = ''] = line.split(/\s/);
+        const [added, removed] = diff('--numstat', '--', filename).split('\t');
+        const patch = diff('--', filename);
+        return {
+          filename,
+          sha,
+          status: { A: 'added', M: 'modified', D: 'removed' }[how!],
+          additions: Number(added) || 0,
+          deletions: Number(removed) || 0,
+          ...(added !== '-' && { patch: patch.slice(patch.indexOf('@@')) }),
+        };
+      });
+    const behind = git('rev-list', '--count', range[2] + '..' + range[1]);
+    const out = { base_commit: { sha: range[1] }, behind_by: Number(behind), files };
+    return { code: 0, err: '', out: JSON.stringify(out) };
+  });
+  // Each answer is a copy, so a later push cannot change one that Sentinel holds.
+  remote.list.mockImplementation(async () => [{ ...row }]);
+  remote.view.mockImplementation(async () => ({ ...row }));
+  const real = github('https://github.com/owner/demo', '/test/gh');
+  remote.diff.mockImplementation((...args) => real.diff(...args));
+  return { ...p, write, commit, publish, record, change, old, fresh };
 }
 
 describe('verified repair merges', () => {
@@ -3843,7 +3931,7 @@ describe('Sentinel', () => {
       });
     if (kind === 'stopped')
       remote.view.mockImplementation(async () => {
-        stopScope('demo');
+        command.stopScope('demo');
         return pr;
       });
     put('board', { tasks: [t] });
@@ -5794,5 +5882,208 @@ describe('Sentinel in a fully autonomous project', () => {
         }
       },
     );
+  });
+});
+
+describe('a PR with files that a command of the site wrote', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  const byArea = { mode: 'custom', automatic: ['seo', 'releases'] };
+  const flagged = 'Sensitive change or uncertain review. Check the diff before merging.';
+  const options = {
+    mode: 'autonomous',
+    requirePull: true,
+    repairForReview: true,
+    finishRepairs: true,
+    finishVerified: true,
+  };
+  const supported: Verdict = {
+    ...good,
+    criteria: [{ criterion: task.done, status: 'supported', evidence: 'posts/new.md' }],
+  };
+  const said = (p: ReturnType<typeof picturePull>) => p.get().history.map((row) => row.what);
+  /** Rounds of the scheduler until the PR is merged, or until nothing can change any more. */
+  const rounds = async (p: ReturnType<typeof picturePull>, count = 6) => {
+    const checks = p.made.checks!;
+    for (let n = 0; n < count && !p.remote.merge.mock.calls.length; n++)
+      await refresh('demo', {
+        ...p.io,
+        automatic: () => true,
+        workerStarted,
+        recheck: p.recheck,
+        checkRepair: async () => checks,
+      });
+  };
+
+  it('reviews the text and merges without the owner in a project with full autonomy', async () => {
+    const p = picturePull();
+    await rounds(p);
+    expect(p.io.review).toHaveBeenCalledOnce();
+    const [, , patch] = p.io.review.mock.calls[0]!;
+    const by = 'Written by a command of the site that GritShip ran';
+    expect(patch).toContain('+A new post');
+    expect(patch).toContain(JSON.stringify(['added', p.fresh, by]));
+    expect(patch).toContain(JSON.stringify(['modified', p.old, by]));
+    expect(p.io.review.mock.calls[0]?.[9]).toBe(true);
+    expect(p.remote.merge).toHaveBeenCalledExactlyOnceWith(p.row, 'merge');
+    expect(said(p).join(' ')).not.toMatch(/owner/i);
+  });
+
+  it.each([true, false])(
+    'asks for the look of the owner in a project without full autonomy (repairs %s)',
+    async (repairs) => {
+      const p = picturePull(byArea);
+      configure('demo', { ...options, repairForReview: repairs }, p.root);
+      await rounds(p, 3);
+      expect(p.io.review).toHaveBeenCalled();
+      expect(p.get().pulls[0]).toMatchObject({ next: 'owner', review: { owner: true } });
+      expect(p.get().pulls[0]?.manual).toContain(flagged);
+      expect(p.remote.merge).not.toHaveBeenCalled();
+      // Without that permission no check can spare the owner the look, so none is run for it.
+      if (!repairs) expect(p.recheck).not.toHaveBeenCalled();
+    },
+  );
+
+  it('asks for the owner after the project leaves full autonomy', async () => {
+    const p = picturePull();
+    p.row.ci = 'pending';
+    await rounds(p, 1);
+    expect(p.get().pulls[0]?.review?.owner).toBe(false);
+    p.put('autonomy', byArea);
+    p.row.ci = 'passed';
+    await rounds(p, 3);
+    expect(p.get().pulls[0]?.next).toBe('owner');
+    expect(p.remote.merge).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'no record',
+    'failed command',
+    'picture missing from the record',
+    'other bytes',
+    'other mode',
+    'removed picture',
+    'other parent',
+    'task at work',
+    'fork',
+    'other branch',
+    'later push',
+  ])('refuses the PR as before when nothing proves each file (%s)', async (kind) => {
+    const p = picturePull();
+    const { git, row, record, change, write, fresh, old } = p;
+    const end = change().commands.end;
+    const files = (edit: (file: (typeof end.files)[number]) => (typeof end.files)[number][]) =>
+      record({
+        commands: { scripts: ['images'], end: { ...end, files: end.files.flatMap(edit) } },
+      });
+    if (kind === 'no record') record({ commands: undefined });
+    if (kind === 'failed command')
+      record({
+        commands: { scripts: ['images'], end: { ok: false, at, why: 'failed', detail: null } },
+      });
+    if (kind === 'picture missing from the record')
+      files((file) => (file.path === old ? [] : [file]));
+    if (kind === 'other bytes')
+      files((file) => [
+        file.path === fresh ? { ...file, blob: git('rev-parse', ':' + old) } : file,
+      ]);
+    if (kind === 'other mode') {
+      git('update-index', '--chmod=+x', fresh);
+      fs.chmodSync(path.join(p.clone, fresh), 0o755);
+      p.publish('--amend');
+      record();
+    }
+    if (kind === 'removed picture') {
+      git('rm', '-q', old);
+      p.publish('--amend');
+      record();
+    }
+    if (kind === 'other parent') git('update-ref', 'refs/gritship/base/task-1', row.head);
+    if (kind === 'task at work') vi.spyOn(forge, 'atWork').mockReturnValue(true);
+    if (kind === 'fork') row.fork = true;
+    if (kind === 'other branch') row.branch = 'someone/else';
+    if (kind === 'later push') {
+      const sent = row.head;
+      write('posts/new.md', 'Not from GritShip\n');
+      p.publish('--amend');
+      record({ pushed: { ok: true, at, commit: sent, base: 'main' } });
+    }
+    await rounds(p, 2);
+    expect(p.remote.diff.mock.calls[0]).toHaveLength(1);
+    expect(p.get().pulls[0]?.problem).toBe(
+      'GitHub did not provide a complete text diff. Review this PR on GitHub.',
+    );
+    expect(p.io.review).not.toHaveBeenCalled();
+    expect(p.remote.merge).not.toHaveBeenCalled();
+  });
+
+  it.each(['full', 'by area'])('takes them after another PR landed first (%s)', async (kind) => {
+    const p = picturePull(kind === 'full' ? undefined : byArea);
+    const { git, row } = p;
+    row.earlier = { base: row.base, tree: row.tree! };
+    delete row.tree;
+    git('switch', '-q', 'main');
+    p.write('other.md', 'Another change\n');
+    row.base = p.commit();
+    git('switch', '-q', pr.branch);
+    p.recheck.mockResolvedValue({
+      ...p.made.checks!,
+      samePatch: true,
+      checkedTree: git('merge-tree', '--write-tree', row.base, row.head),
+    });
+    await rounds(p, 3);
+    expect(p.recheck).toHaveBeenCalled();
+    expect(p.io.review).toHaveBeenCalled();
+    if (kind === 'full') expect(p.remote.merge).toHaveBeenCalledExactlyOnceWith(row, 'merge');
+    else {
+      // The passed checks on the new base clear the lag, and never the look at the pictures.
+      expect(p.get().pulls[0]?.next).toBe('owner');
+      expect(p.get().pulls[0]?.manual).toContain(flagged);
+      expect(p.remote.merge).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each(['full', 'by area'])('comes to an end after a correction (%s)', async (kind) => {
+    const p = picturePull(kind === 'full' ? undefined : byArea);
+    configure('demo', options, p.root);
+    p.io.review.mockResolvedValue(supported);
+    p.io.review.mockResolvedValueOnce({ ...good, findings: ['The post has a wrong date.'] });
+    p.io.repair.mockImplementation(async () => {
+      p.write('posts/new.md', 'A better post\n');
+      p.publish('--amend');
+      p.record();
+      return { ok: true, board: board('demo', p.root) };
+    });
+    await rounds(p);
+    expect(p.io.repair).toHaveBeenCalledOnce();
+    expect(said(p).join(' ')).not.toContain('Could not match');
+    if (kind === 'full') {
+      expect(p.remote.merge).toHaveBeenCalledExactlyOnceWith(p.row, 'merge');
+      // The reviewer of the complete repair hears of the command too.
+      expect(p.io.review.mock.lastCall?.[7]).toMatchObject({ assets: 0 });
+      expect(p.io.review.mock.lastCall?.[9]).toBe(true);
+      return;
+    }
+    expect(p.remote.merge).not.toHaveBeenCalled();
+    expect(p.get().pulls[0]?.next).toBe('owner');
+    expect(said(p)[0]).toBe('The complete repair needs owner review before merging.');
+    const reviews = p.io.review.mock.calls.length;
+    await rounds(p, 3);
+    expect(p.io.review).toHaveBeenCalledTimes(reviews);
+    expect(p.io.repair).toHaveBeenCalledOnce();
+  });
+
+  it.each(['full', 'by area'])('checks the whole PR itself without CI (%s)', async (kind) => {
+    const p = picturePull(kind === 'full' ? undefined : byArea);
+    Object.assign(p.row, { ci: 'missing', ciUnavailable: 'absent' });
+    configure('demo', { ...options, localChecks: true }, p.root);
+    p.io.review.mockResolvedValue(supported);
+    await rounds(p);
+    if (kind === 'full') expect(p.remote.merge).toHaveBeenCalledExactlyOnceWith(p.row, 'merge');
+    else {
+      expect(p.remote.merge).not.toHaveBeenCalled();
+      expect(p.get().pulls[0]?.next).toBe('owner');
+    }
   });
 });

@@ -319,6 +319,7 @@ function comparison(
   pr: PullRequest,
   pins?: ReadonlyMap<string, string>,
   verified?: ReadonlyMap<string, string>,
+  written?: ReadonlyMap<string, string>,
 ) {
   const partial = () => new Error(incompleteDiff);
   if (
@@ -340,6 +341,7 @@ function comparison(
     [...verified.keys()].some((path) => path === 'turbo.json' || /^vitest\.config\./.test(path));
   let disabled = false;
   const remaining = new Map(pins);
+  const commanded = new Map(written);
   for (const file of result.files as unknown[]) {
     if (
       isRecord(file) &&
@@ -354,6 +356,29 @@ function comparison(
       remaining.delete(file.filename);
       changes.push(file.filename);
       parts.push(JSON.stringify(['added', file.filename, 'Verified binary and license']));
+      continue;
+    }
+    // A command of the site also writes the picture of an earlier page anew.
+    if (
+      isRecord(file) &&
+      typeof file.filename === 'string' &&
+      oid(file.sha) &&
+      commanded.get(file.filename) === file.sha &&
+      (file.status === 'added' || file.status === 'modified') &&
+      file.additions === 0 &&
+      file.deletions === 0 &&
+      file.patch === undefined
+    ) {
+      commanded.delete(file.filename);
+      paths.push(file.filename);
+      changes.push(file.filename);
+      parts.push(
+        JSON.stringify([
+          file.status,
+          file.filename,
+          'Written by a command of the site that GritShip ran',
+        ]),
+      );
       continue;
     }
     if (
@@ -426,7 +451,8 @@ function comparison(
     }
     parts.push(JSON.stringify([file.status, file.previous_filename, file.filename]) + '\n' + patch);
   }
-  if (remaining.size || plus !== pr.additions || minus !== pr.deletions) throw partial();
+  if (remaining.size || commanded.size || plus !== pr.additions || minus !== pr.deletions)
+    throw partial();
   const patch = parts.join('\n\n');
   if (patch.length > 60_000)
     throw new Error('This diff exceeds the 60,000 character review limit. Review it on GitHub.');
@@ -577,6 +603,7 @@ export function github(repo: string, bin = find(), localChecks = false) {
       pr: PullRequest,
       pins?: ReadonlyMap<string, string>,
       verified?: ReadonlyMap<string, string>,
+      written?: ReadonlyMap<string, string>,
     ) {
       if (!oid(pr.head) || !oid(pr.base)) throw invalid();
       const result = await api([
@@ -585,7 +612,7 @@ export function github(repo: string, bin = find(), localChecks = false) {
         'GET',
         `repos/${owner}/${name}/compare/${pr.base}...${pr.head}?per_page=1`,
       ]);
-      return comparison(result, pr, pins, verified);
+      return comparison(result, pr, pins, verified, written);
     },
     async merge(pr: Revision, method: PullRequest['method']) {
       if (

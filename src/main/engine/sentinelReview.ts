@@ -135,6 +135,7 @@ export function request(
   candidate?: Candidate,
   verified?: Verification,
   unattended = false,
+  written = false,
 ): Job {
   const coverage = verified?.coverage || checkCoverage(pr, task);
   return {
@@ -192,6 +193,8 @@ export function request(
               .filter(Boolean)
               .join(' ')
           : (pr.ciUnavailable ? 'GitHub CI is unavailable. ' : '') + evidence(pr, task, focused),
+      written &&
+        "GritShip itself ran the site's own command on this change in a closed copy, the files that the diff marks as written by it are what it wrote and nobody wrote them by hand, so judge the text that they were made from.",
       productContext(load(folder)),
       told(folder, 'all', false),
       task
@@ -236,6 +239,7 @@ export async function review(
   candidate?: Candidate,
   verified?: Verification,
   unattended?: boolean,
+  written?: boolean,
 ): Promise<Verdict> {
   const models = await modelsNow();
   if (!models?.reviewer.length) throw new Error('Connect an AI tool to review this PR.');
@@ -251,6 +255,7 @@ export async function review(
       candidate,
       verified,
       unattended,
+      written,
     ),
   );
   const read = answer(result.value, task, verified?.coverage || checkCoverage(pr, task));

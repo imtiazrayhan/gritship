@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Task } from '../../shared/board';
 import { waitingForStep } from '../../shared/initiative';
-import { passedScripts } from '../../shared/repairs';
+import { passedScripts, publication } from '../../shared/repairs';
 import type { Decision } from '../../shared/sentinel';
 import { isRecord } from './ask';
 import { isDate } from './board';
@@ -435,6 +435,30 @@ export async function verifyAssets(folder: string, repo: string, pr: Remote, tas
   return (await assets(folder, repo, pr, task))?.pins;
 }
 
+/** Only for the task of an exact publication matched by linked(). Nobody can read these
+ * files, so all of them have to be in the record of the site's commands and in the tree. */
+export async function verifyWritten(folder: string, repo: string, pr: Remote, task: Task) {
+  const made = publication(task);
+  const end = made?.commands?.end;
+  const { tree } = pr;
+  if (!made || !end?.ok || !oid(tree) || atWork(folder, task.id)) return;
+  const blobs = new Map(end.files.map((f) => [f.path, f.blob]));
+  const pins = new Map<string, string>();
+  for (const file of made.files) {
+    if (file.added !== null || file.removed !== null) continue;
+    const blob = blobs.get(file.path);
+    if (!blob) return;
+    pins.set(file.path, blob);
+  }
+  if (!pins.size) return;
+  return inspect(folder, repo, async (read) => {
+    if ((await read('rev-parse', '--verify', baseOf(task.id))) !== pr.base) return;
+    const entries = new Set((await read('ls-tree', '-z', tree, '--', ...pins.keys())).split('\0'));
+    for (const [name, blob] of pins) if (!entries.has('100644 blob ' + blob + '\t' + name)) return;
+    return pins;
+  });
+}
+
 /** The remote only supplies a tree for a single-commit PR. Recover the original
  * one from Git and prove that just the test addition separates it from the tip. */
 async function publishedRepair(
@@ -536,9 +560,12 @@ export async function verifyRepair(
     (pr.method !== 'merge' || (!localChecks && (pr.merge !== 'clean' || pr.ci !== 'passed')))
   )
     return;
-  const approved = binary
-    ? await assets(folder, repo, { ...pr, base: originalBase, tree: original }, task)
-    : { pins: undefined, blobs: new Map<string, string>() };
+  const source = { ...pr, base: originalBase, tree: original };
+  const written = binary && linked ? await verifyWritten(folder, repo, source, linked) : undefined;
+  const approved =
+    binary && !written
+      ? await assets(folder, repo, source, task)
+      : { pins: undefined, blobs: new Map<string, string>() };
   if (!approved) return;
   return inspect(folder, repo, async (read) => {
     if ((await read('rev-parse', '--verify', baseOf(task.id))) !== originalBase) return;
@@ -621,6 +648,7 @@ export async function verifyRepair(
       moved,
       regression,
       ...approved,
+      written,
       settings,
       coverage: !!settings || made.files.some((f) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(f.path)),
       steps,

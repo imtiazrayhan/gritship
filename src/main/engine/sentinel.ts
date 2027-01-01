@@ -51,6 +51,7 @@ import {
   verifyAssets,
   verifyRepair,
   verifyRoutine,
+  verifyWritten,
 } from './sentinelRecovery';
 import { autonomyOf } from './autonomy';
 import { fallback, policy, savePolicy, useLocalChecks } from './sentinelPolicy';
@@ -372,8 +373,15 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         const match = matchingRepair(original, tasks());
         if (match) pins = await verifyAssets(folder, repo, original, match);
       }
+      const own = pins ? undefined : linked(pr, tasks());
+      // Another PR can land first. The files are proven against the original parent then.
+      const written = own && (await verifyWritten(folder, repo, { ...pr, ...pr.earlier }, own));
       check();
-      const diff = pins ? await remote.diff(pr, pins) : await remote.diff(pr);
+      const diff = pins
+        ? await remote.diff(pr, pins)
+        : written
+          ? await remote.diff(pr, undefined, undefined, written)
+          : await remote.diff(pr);
       check();
       if (
         pins &&
@@ -431,6 +439,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
           undefined,
           undefined,
           lone,
+          !!written,
         ),
         lone,
       );
@@ -442,13 +451,15 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         preview.patch = diff.patch;
       }
       if (retryingRead || !item.retried) resumed(item);
-      item.review = { ...result, owner: owner || diff.owner || !!pins };
+      // Nobody can read these files. Only full autonomy does without the look of the owner.
+      const unseen = !!written && !lone;
+      item.review = { ...result, owner: owner || diff.owner || !!pins || unseen };
       if (focused) item.focused = 'reviewed';
-      if (diff.owner && !diff.behindOnly) item.sensitive = true;
+      if ((diff.owner && !diff.behindOnly) || unseen) item.sensitive = true;
       const proof = task && publication(task)?.checks;
       if (proof && proof.ran && proof.against?.head === pr.head && proof.against.base === pr.base)
         item.reviewedChecks = proof.at;
-      if (diff.behindOnly && !owner) item.behindOnly = true;
+      if (diff.behindOnly && !owner && !unseen) item.behindOnly = true;
       const verdict = item.behindOnly ? describe(item).review! : item.review;
       const next = scheduled && verdict.owner && !item.sensitive && candidate(item);
       log(
@@ -714,7 +725,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
           ? 'Could not prove that this repair only changes worker limits or adds build prerequisites. Review the PR and check settings.'
           : 'Could not match the complete PR to the reviewed repair. Owner review needed.',
       );
-    const { task, tree, steps, coverage, blobs, pins } = proof;
+    const { task, tree, steps, coverage, blobs, pins, written } = proof;
     const worker = (task.forged?.ok && task.forged.worker) || 'forge';
     const allowed = () =>
       active(worker) &&
@@ -724,9 +735,9 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       describe(item).next === 'verify' &&
       JSON.stringify(tasks().find((t) => t.id === task.id)) === JSON.stringify(task);
     if (!allowed()) return;
-    const diff = await remote.diff(pr, pins, blobs);
+    const diff = await remote.diff(pr, pins, blobs, written);
     if (!allowed()) return;
-    if (diff.owner && !(proof.moved && diff.behindOnly))
+    if ((diff.owner && !(proof.moved && diff.behindOnly)) || (written && !lone))
       return stop('The complete repair needs owner review before merging.');
     const preview = previews.get(old);
     if (preview && (preview.tree !== tree || JSON.stringify(preview.task) !== JSON.stringify(task)))
@@ -788,6 +799,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
               }),
           },
           lone,
+          !!written,
         ),
         lone,
       );

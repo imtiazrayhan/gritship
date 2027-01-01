@@ -201,6 +201,70 @@ describe('the GitHub requests of Sentinel', () => {
     await expect(api.diff(pr, new Map([[file.filename, base]]))).rejects.toThrow(/complete/);
     await expect(api.diff(pr, pins)).rejects.toThrow(/complete/);
   });
+  it.each(['added', 'modified'])(
+    'takes a file that a command of the site wrote for its bytes alone (%s)',
+    async (status) => {
+      const file = {
+        filename: 'public/images/a.webp',
+        sha: head,
+        status,
+        additions: 0,
+        deletions: 0,
+      };
+      const pins = new Map([[file.filename, file.sha]]);
+      let files: object[] = [...diff.files, file];
+      response(page([{ ...row, changedFiles: 2 }]));
+      const pr = (await api.list())[0]!;
+      const read = (
+        ...args: [Map<string, string>?, Map<string, string>?, Map<string, string>?]
+      ) => {
+        vi.restoreAllMocks();
+        response({ ...diff, files });
+        return api.diff({ ...pr, files: files.length }, ...args);
+      };
+      const taken = await read(undefined, undefined, pins);
+      // The caller decides who looks at it. The text beside it is read as before.
+      expect(taken.owner).toBe(false);
+      expect(taken.patch).toContain('+new');
+      expect(taken.patch).toContain(
+        JSON.stringify([
+          status,
+          file.filename,
+          'Written by a command of the site that GritShip ran',
+        ]),
+      );
+      const refused = (...args: Parameters<typeof read>) =>
+        expect(read(...args)).rejects.toThrow('GitHub did not provide a complete text diff.');
+      await refused();
+      await refused(undefined, undefined, new Map([[file.filename, base]]));
+      await refused(undefined, undefined, new Map([...pins, ['public/images/b.webp', base]]));
+      // An approved asset is only ever a new file.
+      if (status === 'modified') await refused(pins);
+      else expect((await read(pins)).patch).toContain('Verified binary and license');
+      for (const edit of [
+        { patch: '@@ -0,0 +1 @@\n+new', additions: 1 },
+        { additions: 1 },
+        { deletions: 1 },
+        { status: 'removed' },
+        { status: 'renamed', previous_filename: 'public/images/b.webp' },
+      ]) {
+        files = [...diff.files, { ...file, ...edit }];
+        await refused(undefined, undefined, pins);
+      }
+      files = [...diff.files, file, { ...file, filename: 'public/images/b.webp' }];
+      await refused(undefined, undefined, pins);
+    },
+  );
+  it('still tests the path of a file that a command of the site wrote', async () => {
+    const file = { filename: 'data/schema.db', sha: head, status: 'added' };
+    response(page([{ ...row, changedFiles: 2 }]), {
+      ...diff,
+      files: [...diff.files, { ...file, additions: 0, deletions: 0 }],
+    });
+    const pr = (await api.list())[0]!;
+    const pins = new Map([[file.filename, file.sha]]);
+    expect((await api.diff(pr, undefined, undefined, pins)).owner).toBe(true);
+  });
   it('checks the live target on both list and view when an open PR reports an older base', async () => {
     const latest = 'e'.repeat(40);
     const tree = 'c'.repeat(40);

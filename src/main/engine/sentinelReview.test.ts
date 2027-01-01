@@ -114,6 +114,35 @@ describe('the review request', () => {
     expect(about(true)).not.toMatch(/owner to true (?:for|\.)|requires? owner/i);
   });
 
+  it.each([undefined, { steps: ['test'], coverage: false, assets: 0 }])(
+    'says in one sentence what wrote the files that nobody can read',
+    (verified) => {
+      const about = (written?: boolean) =>
+        request(
+          folder,
+          pr,
+          'the diff',
+          task,
+          ['reader'],
+          undefined,
+          undefined,
+          undefined,
+          verified,
+          true,
+          written,
+        ).prompt.split('\n\n');
+      const usual = about();
+      const added = about(true).filter((part) => !usual.includes(part));
+      expect(about(false)).toEqual(usual);
+      expect(added).toHaveLength(1);
+      expect(about(true)).toHaveLength(usual.length + 1);
+      expect(added[0]).toContain("GritShip itself ran the site's own command on this change");
+      expect(added[0]).toContain('in a closed copy');
+      expect(added[0]).toContain('nobody wrote them by hand');
+      expect(added[0]).toContain('judge the text that they were made from');
+    },
+  );
+
   it('changes nothing else in the request and keeps the form of the answer', () => {
     const usual = ask(),
       alone = ask(true);
