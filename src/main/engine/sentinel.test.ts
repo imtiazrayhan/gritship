@@ -3731,6 +3731,58 @@ describe('Sentinel', () => {
     }
   });
 
+  it('keeps the delay of a correction when only the base of the PR moves', async () => {
+    const { auto, put, io, remote, root } = project('autonomous');
+    put('autonomy', { mode: 'full' });
+    const bad: Remote = { ...pr, ci: 'failed', merge: 'blocked' };
+    remote.list.mockResolvedValue([bad]);
+    remote.view.mockResolvedValue(bad);
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    vi.useFakeTimers();
+    try {
+      await auto();
+      await auto();
+      expect(io.repair).toHaveBeenCalledTimes(1);
+      // Another change landed on main. The branch of this PR is as the worker left it.
+      const moved: Remote = { ...bad, base: 'e'.repeat(40) };
+      remote.list.mockResolvedValue([moved]);
+      remote.view.mockResolvedValue(moved);
+      vi.advanceTimersByTime(5 * 60_000);
+      await auto();
+      await auto();
+      expect(io.repair).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(30 * 60_000);
+      await auto();
+      await auto();
+      expect(io.repair).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops the delay of a correction when the intent of the task changes on the same head', async () => {
+    const { auto, put, io, remote, root } = project('autonomous');
+    put('autonomy', { mode: 'full' });
+    const bad: Remote = { ...pr, ci: 'failed', merge: 'blocked' };
+    remote.list.mockResolvedValue([bad]);
+    remote.view.mockResolvedValue(bad);
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    vi.useFakeTimers();
+    try {
+      await auto();
+      await auto();
+      expect(io.repair).toHaveBeenCalledTimes(1);
+      // The owner edited the task, so the worker has something new to go on.
+      put('board', { tasks: [{ ...task, todo: 'Fix it and keep the old address' }], last: null });
+      vi.advanceTimersByTime(5 * 60_000);
+      await auto();
+      await auto();
+      expect(io.repair).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('leaves a legacy URL-only grant for a human even with autonomous reviews enabled', async () => {
     const { auto, remote, put } = project('autonomous');
     put('release', { on: true, url: 'https://example.com/' });
@@ -4338,6 +4390,33 @@ describe('Sentinel', () => {
     await tick();
     expect(io.repair).toHaveBeenCalledOnce();
     expect(io.repair.mock.calls[0]![2].found.join(' ')).toContain(task.done);
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('asks only for the resolution of a conflict, not for evidence that needs a merge to run on', async () => {
+    const { io, root, remote, auto } = project('autonomous');
+    configure('demo', { mode: 'autonomous', requirePull: true, repairForReview: true }, root);
+    const conflict: Remote = { ...pr, merge: 'conflicts' };
+    remote.list.mockResolvedValue([conflict]);
+    remote.view.mockResolvedValue(conflict);
+    io.review.mockResolvedValue({
+      ...good,
+      owner: true,
+      criteria: [
+        {
+          criterion: task.done,
+          status: 'uncertain',
+          evidence: 'No run is available for this head and base.',
+        },
+      ],
+    });
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    await auto();
+    expect(io.repair).toHaveBeenCalledOnce();
+    const found = io.repair.mock.calls[0]![2].found.join(' ');
+    expect(found).toContain('Resolve the text conflict');
+    expect(found).not.toContain(task.done);
+    expect(found).not.toContain('Supply a focused test');
     expect(remote.merge).not.toHaveBeenCalled();
   });
 

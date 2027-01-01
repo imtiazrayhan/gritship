@@ -4629,6 +4629,177 @@ describe('the push', () => {
       expect(there(at)).not.toBe(head);
     });
 
+    it('tells a worker that resolved a conflict and asked for a check which files it edited before', async () => {
+      const at = projects();
+      signed();
+      on(at, 'merge');
+      route(at);
+      // The reviewed change holds a second file, which the correction does not touch.
+      await releasing(at, live(true), waits(), (dir) => {
+        fixLink(dir);
+        add('extra.txt')(dir);
+      });
+      const head = there(at)!;
+      fs.writeFileSync(path.join(at.from, 'README.md'), '# A product\n\nRead /doc.\n');
+      gitIn(at.from, 'commit', '-am', 'Update the wording');
+      const seen: string[] = [];
+      const read = (dir: string) => {
+        seen.push(fs.readFileSync(path.join(dir, 'README.md'), 'utf8'));
+      };
+      const ai = acts(
+        {
+          edit: (dir) => {
+            read(dir);
+            fs.writeFileSync(path.join(dir, 'README.md'), '# A product\n\nRead /docs.\n');
+          },
+          value: said({ diagnose: 'npm run typecheck', left: [] }),
+        },
+        { edit: read, value: said({ left: [] }) },
+        { value: fine },
+      );
+      await repairPull(
+        'thing',
+        1,
+        { head, base: tip(at), found: ['Resolve the conflict.'], allowed: () => true },
+        {
+          root: at.root,
+          ...roomy,
+          models: readers,
+          ask: ai.ask,
+          check: checks().check,
+          open: gh().open,
+        },
+      );
+      expect(seen[0]).toContain('<<<<<<<');
+      expect(seen[1]).not.toContain('<<<<<<<');
+      const [before, after] = ai.jobs.map((job) => job.prompt);
+      expect(before).not.toContain('files that you edited in this job');
+      // The request still speaks of the markers that the first session took out.
+      expect(after).toContain('Conflict markers in ["README.md"]');
+      expect(after).toContain(
+        '<data name="files that you edited in this job">\nREADME.md\n</data>',
+      );
+      expect(after).toContain('Your edits are in the folder as you left them.');
+      expect(after).toContain('no blocker');
+      expect(after).toContain('keep the rest');
+      expect(ai.jobs[2]?.skill).toBe('review');
+      expect(gitIn(at.from, 'show', there(at) + ':README.md')).toContain('Read /docs.');
+    }, 20000);
+
+    it('tells a worker that asked for a check before it edited anything that it edited no file yet', async () => {
+      const at = projects();
+      signed();
+      on(at, 'merge');
+      route(at);
+      await releasing(at, live(true));
+      const diagnose = said({ diagnose: 'npm run typecheck', left: [] });
+      const ai = acts(
+        { value: diagnose },
+        { edit: add('draft.txt'), value: diagnose },
+        { value: said({ left: [] }) },
+        { value: fine },
+      );
+      await repairPull(
+        'thing',
+        1,
+        { head: there(at)!, found: ['Write the draft.'], allowed: () => true },
+        {
+          root: at.root,
+          ...roomy,
+          models: readers,
+          ask: ai.ask,
+          check: checks().check,
+          open: gh().open,
+        },
+      );
+      const none = 'You have edited no file in this job yet.';
+      const block = '<data name="files that you edited in this job">';
+      expect(ai.jobs[1]?.prompt).toContain(none);
+      expect(ai.jobs[1]?.prompt).not.toContain(block);
+      // What the first session was told is not true any more.
+      expect(ai.jobs[2]?.prompt).not.toContain(none);
+      expect(ai.jobs[2]?.prompt).toContain(block + '\ndraft.txt\n</data>');
+    }, 20000);
+
+    const offers = ['git diff --stat', 'git diff --check'];
+    it.each([
+      {
+        project: 'an npm project with only a build',
+        scripts: { build: 'vite build' },
+        lock: 'package-lock.json',
+        offered: [...offers, 'npm run build'],
+      },
+      {
+        project: 'an npm project that tests with Vitest',
+        scripts: { test: 'vitest run' },
+        lock: 'package-lock.json',
+        offered: [...offers, 'npm test', 'npm test -- path/to/file.test.ts'],
+      },
+      {
+        project: 'an npm project that tests with Node',
+        scripts: { test: 'node --test test/*.test.mjs' },
+        lock: 'package-lock.json',
+        offered: [...offers, 'npm test'],
+      },
+      {
+        project: 'a pnpm project',
+        scripts: { lint: 'eslint .', typecheck: 'tsc', test: 'vitest run' },
+        lock: 'pnpm-lock.yaml',
+        offered: [
+          ...offers,
+          'npm run lint',
+          'npm run typecheck',
+          'npm test',
+          'pnpm --filter package test',
+        ],
+      },
+      {
+        project: 'a project without a lockfile',
+        scripts: { build: 'vite build', test: 'vitest run' },
+        lock: 'notes.txt',
+        offered: offers,
+      },
+    ])(
+      'offers a worker only the checks that GritShip can run in $project',
+      async ({ scripts, lock, offered }) => {
+        const at = projects();
+        signed();
+        on(at, 'merge');
+        route(at);
+        fs.writeFileSync(path.join(at.from, 'package.json'), JSON.stringify({ scripts }));
+        fs.writeFileSync(path.join(at.from, lock), '{}\n');
+        gitIn(at.from, 'add', '-A');
+        gitIn(at.from, 'commit', '--quiet', '-m', 'Add the scripts');
+        await releasing(at, live(true));
+        const ai = acts({ edit: mend, value: said({ left: [] }) }, { value: fine });
+        await repairPull(
+          'thing',
+          1,
+          { head: there(at)!, found: ['Fix the link.'], allowed: () => true },
+          {
+            root: at.root,
+            ...roomy,
+            models: readers,
+            ask: ai.ask,
+            check: checks().check,
+            open: gh().open,
+          },
+        );
+        const prompt = ai.jobs[0]?.prompt ?? '';
+        const all = [
+          ...offers,
+          'npm run lint',
+          'npm run typecheck',
+          'npm run build',
+          'npm test',
+          'npm test -- path/to/file.test.ts',
+          'pnpm --filter package test',
+        ];
+        expect(all.filter((command) => prompt.includes(command))).toEqual(offered);
+      },
+      20000,
+    );
+
     it.each([
       'npm test -- ../bad.test.ts',
       'npm test -- src/a.test.ts && pwd',

@@ -139,6 +139,21 @@ describe('Codex CLI', () => {
     expect(fs.existsSync(read('dir'))).toBe(false);
   });
 
+  it('does not let the CLI tell a job that edits that it can only read', async () => {
+    const { bin, read } = program([final, done]);
+    const silent = 'include_permissions_instructions=false';
+    const readers = ['Read', 'Glob', 'Grep'];
+    const sent = async (more: Partial<Handed>) => {
+      await codex({ ...job, cwd: temp(), ...more }, bin, process.execPath);
+      return read('args').split('\n');
+    };
+    const edits = await sent({ edit: true, tools: [...readers, 'Edit', 'Write'] });
+    expect(edits).toContain(silent);
+    expect(edits[edits.indexOf(silent) - 1]).toBe('-c');
+    expect(edits[edits.indexOf('--sandbox') + 1]).toBe('read-only');
+    expect(await sent({ tools: readers })).not.toContain(silent);
+  });
+
   it.each([
     ['gpt-6-luna', 'low'],
     ['gpt-6.1-terra', 'medium'],
