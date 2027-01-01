@@ -6,10 +6,25 @@ import {
   permissions,
   toggle,
   type Autonomy,
+  type Permission,
 } from '../../shared/autonomy';
 import type { Connection } from '../../shared/mail';
 import type { Desk } from './desk';
 import { Panel } from './Parts';
+
+function websitePermission(key: Permission) {
+  return key === 'social' || key === 'outreach';
+}
+
+export function websiteChoice(choice?: Autonomy): Autonomy | undefined {
+  if (!choice) return;
+  if (choice.mode === 'full') return { ...choice, delivery: 'review' };
+  return {
+    mode: 'custom',
+    automatic: choice.automatic.filter(websitePermission),
+    ...(choice.sender && { sender: choice.sender }),
+  };
+}
 
 export function Automation({
   choice,
@@ -46,12 +61,15 @@ export function Automation({
       s.address === choice.sender.address &&
       s.added === choice.sender.added,
   );
+  const id = repo ? 'automation' : 'website-automation';
   return (
     <div className="automation">
       <div className="words">
-        <label htmlFor="automation">How much should GritShip do?</label>
+        <label htmlFor={id}>
+          {repo ? 'How much should GritShip do?' : 'Social and outreach automation'}
+        </label>
         <select
-          id="automation"
+          id={id}
           value={choice?.mode ?? 'standard'}
           disabled={locked}
           onChange={(e) => {
@@ -86,7 +104,7 @@ export function Automation({
           >
             <legend>Automate</legend>
             {permissions
-              .filter((key) => repo || key === 'social' || key === 'outreach')
+              .filter((key) => repo || websitePermission(key))
               .map((key) => (
                 <label key={key}>
                   <input
