@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isRecord } from './ask';
-import { PRINTED } from './board';
+import { printed as cut, PRINTED } from './board';
 import * as command from './exec';
 import { failedStep, github } from './sentinelGit';
 import { request } from './sentinelReview';
@@ -261,6 +261,94 @@ describe('the GitHub requests of Sentinel', () => {
         expect(out).toContain('row 0\n');
         expect(out).toContain(command.LEFT_OUT);
         expect(out.endsWith(printed.slice(-100))).toBe(true);
+      });
+      describe('with a failure in the middle of a long text', () => {
+        const noise = (name: string) => Array.from({ length: 2000 }, (_, n) => `${name} ${n}`);
+        const step = (...middle: string[]) =>
+          failedStep(
+            log(
+              setup,
+              tests.slice(0, 6),
+              logged('05:04:00', ...noise('before'), ...middle, ...noise('after')),
+              logged('05:04:21', 'Tests  1 failed', exit),
+              cleanup,
+            ),
+            began,
+          );
+        it.each([
+          ' \u001b[41m\u001b[1m FAIL \u001b[22m\u001b[49m src/link.test.ts > opens the page',
+          '   \u00d7 opens the page 12ms',
+          '  \u2717 opens the page',
+          '  \u2715 opens the page (12 ms)',
+          'not ok 7 - opens the page',
+          'TypeError: link is not a function',
+          "src/link.ts(12,5): error TS2322: Type 'string' is not assignable.",
+          '  12:5  error  Unexpected any  no-explicit-any',
+          '##[error]src/link.ts is not formatted.',
+          'AssertionError [ERR_ASSERTION]: 404 == 200',
+          'npm ERR! code ELIFECYCLE',
+          'npm error code ELIFECYCLE',
+        ])('shows the lines around it, the start and the end: %s', (line) => {
+          const out = step('the page opens', line, ' \u276f src/link.test.ts:12:5');
+          // eslint-disable-next-line no-control-regex
+          const plain = line.replace(/\u001b\[\d+m/g, '');
+          expect(out).toContain(
+            'before 1999\nthe page opens\n' + plain + '\n \u276f src/link.test.ts:12:5\nafter 0\n',
+          );
+          expect(out.startsWith(printed.slice(0, 100))).toBe(true);
+          expect(out.endsWith('after 1999\nTests  1 failed\n' + exit)).toBe(true);
+          expect(out.split(command.LEFT_OUT)).toHaveLength(3);
+          expect(out.length).toBeLessThanOrEqual(PRINTED);
+        });
+        it('takes the first failures of many, within the same limit and with an end', () => {
+          const many = Array.from({ length: 300 }, (_, n) => [
+            `FAIL test ${n}`,
+            ...noise('detail').slice(0, 20),
+          ]);
+          const out = step(...many.flat());
+          expect(out).toContain('\nFAIL test 0\n');
+          expect(out).toContain('\nFAIL test 5\n');
+          expect(out).not.toContain('\nFAIL test 299\n');
+          expect(out.length).toBeLessThanOrEqual(PRINTED);
+          expect(out.length).toBeGreaterThan(PRINTED * 0.9);
+          expect(out.endsWith('after 1999\nTests  1 failed\n' + exit)).toBe(true);
+        });
+        it('uses the whole limit also when every line names a failure', () => {
+          const out = step(...Array.from({ length: 900 }, (_, n) => `Error: row ${n}`));
+          expect(out).toContain('\nError: row 100\n');
+          expect(out.length).toBeLessThanOrEqual(PRINTED);
+          expect(out.length).toBeGreaterThan(PRINTED * 0.9);
+        });
+        it('shows the start of a line that is longer than the whole limit', () => {
+          const out = step('FAIL ' + 'x'.repeat(3 * PRINTED), 'the next line');
+          expect(out).toContain('\nFAIL xxx');
+          expect(out).toContain('\nthe next line\n');
+          expect(out.length).toBeLessThanOrEqual(PRINTED);
+          expect(out.endsWith(exit)).toBe(true);
+        });
+        it('masks before it cuts, so that no part of a secret is left', () => {
+          // Without its last line a key has no form by which it is masked.
+          const edge = (word: string) => `-----${word} PRIVATE KEY-----`;
+          const key = [edge('BEGIN'), ...Array<string>(40).fill('Z'.repeat(64)), edge('END')];
+          const token = 'ghp_' + 'Z'.repeat(36);
+          const out = step(token, 'FAIL src/link.test.ts', ...key, ...key, 'Error: ' + token);
+          expect(out).toContain('FAIL src/link.test.ts\n');
+          expect(out).toContain('Error: ghp_[secret]');
+          expect(out).not.toContain('ZZZ');
+        });
+        it('leaves the cut as it is when no line names a failure', () => {
+          const out = step('the errors: 0, failures: 0, 1280 \u00d7 720', 'it was FAILSAFE');
+          const whole = [
+            ...printed.split('\n').slice(0, 6),
+            ...noise('before'),
+            'the errors: 0, failures: 0, 1280 \u00d7 720',
+            'it was FAILSAFE',
+            ...noise('after'),
+            'Tests  1 failed',
+            exit,
+          ];
+          expect(out).toBe(cut(whole.join('\n'), PRINTED));
+        });
       });
       it('gives nothing for an empty log', () => {
         expect(failedStep('', began)).toBe('');
