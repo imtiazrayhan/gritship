@@ -158,6 +158,48 @@ const buttons = (html: string) =>
   );
 
 describe('ToolsScreen', () => {
+  it('starts with a signed-in tool and shows instructions only for the plan the user picks', async () => {
+    const ask = vi.fn();
+    const ai = {
+      ...none,
+      codex: {
+        version: '0.180.0',
+        current: true,
+        node: true,
+        signedIn: true,
+        said: null,
+        ready: false,
+        enabled: false,
+      },
+    };
+    const setup = <ToolsScreen ai={ai} ask={ask} asking={null} said={null} hasProjects={false} />;
+    const first = page.drawn(setup);
+    expect(first).toContain('aria-current="step">1. Connect AI');
+    expect(first).toContain('Use Codex');
+    expect(first).not.toContain('claude auth login');
+    expect(first).not.toContain(agyCard(none.agy).todo);
+    await page.does(
+      page.part('input', (p) => p.value === 'claude'),
+      'onChange',
+    );
+    const changed = page.drawn(setup);
+    expect(changed).toContain('claude auth login');
+    expect(changed).toContain('Command + Space');
+    expect(changed).not.toContain('Use Codex');
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('keeps the next step clear when a tool is connected', () => {
+    const html = drawn({ ai: untested, hasProjects: false });
+    expect(html).toContain('Claude Code is ready');
+    expect(html).toContain('aria-current="step">2. Add project');
+    expect(html).not.toContain('Run the test');
+    expect(html).toContain('Continue to add a project');
+    expect(html).toContain('Paste a GitHub link or a website address');
+    expect(html.replace(/<details.*?<\/details>/g, '')).not.toContain('Choose your AI plan');
+    expect(html).toContain('Manage AI tools');
+  });
+
   it('has one way forward and keeps detailed model routing available on demand', () => {
     for (const hasProjects of [false, true]) {
       const html = drawn({ hasProjects });

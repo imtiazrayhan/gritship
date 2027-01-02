@@ -283,15 +283,21 @@ describe('Reach', () => {
         />,
       );
       expect(html).toContain('GritShip cannot tell whether this email went out.');
+      expect(html).toContain('Delivery unknown');
+      expect(html).toContain('Leave for later');
+      expect(html).toContain('Did you find this message?');
+      expect(html.indexOf('It did not go out')).toBeLessThan(html.indexOf('class="mail-head"'));
+      expect(html).toContain('Neither choice sends an email.');
+      expect(html.indexOf('Delivery unknown')).toBeLessThan(html.indexOf('class="mail-head"'));
       return [...html.matchAll(/<button[^>]*>([^<]*(?:<!-- -->[^<]*)?)</g)].map(([, text = '']) =>
         text.replace('<!-- -->', ''),
       );
     };
     expect(tried('gmail')).toEqual([
-      'Open the page',
-      'Copy',
       'I sent it',
       'It did not go out',
+      'Open the page',
+      'Copy',
       'Dismiss',
     ]);
     expect(tried('resend')).toContain('Send with Resend');

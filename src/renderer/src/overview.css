@@ -78,6 +78,45 @@
   gap: 14px;
 }
 
+.investigation {
+  gap: 12px;
+  padding-block: 8px 24px;
+}
+
+.investigation h3 {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.investigation p {
+  max-width: 76ch;
+  color: var(--body);
+}
+
+.investigation .row:empty {
+  display: none;
+}
+
+.investigation .shut {
+  padding-top: 12px;
+  border-top: 1px solid var(--edge);
+}
+
+.investigation .shut summary {
+  min-height: 24px;
+  font-size: 14px;
+}
+
+.another-action {
+  display: grid;
+  gap: 12px;
+  max-width: 560px;
+}
+
+.another-action .button {
+  justify-self: start;
+}
+
 /* ---- The activity */
 
 .days {

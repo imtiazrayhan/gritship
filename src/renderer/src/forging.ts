@@ -533,11 +533,10 @@ export function shipped(
   if (!did?.ok) return null;
   const push = did.pushed;
   if (!push) {
-    const button = 'The button at the top commits it and pushes its branch to GitHub.';
     return {
       said: did.held?.some(({ stops }) => stops === 'push')
-        ? `GritShip pushed nothing: there is something in this change to look at first. ${button}`
-        : `GritShip pushed nothing. It commits a change and pushes its branch by itself only when no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back. Look at this change first. ${button}`,
+        ? 'This change is on your Mac. Review the flagged changes before sharing the branch on GitHub.'
+        : 'This change is on your Mac. Review the checks and files before sharing the branch on GitHub.',
       problem: false,
       sent: false,
     };
@@ -877,12 +876,13 @@ export function next(
 export function remedy(
   task: Pick<Task, 'auto' | 'closed' | 'outside' | 'forged'>,
   project: Pick<Project, 'repo'>,
+  manual = false,
 ): string | null {
   const change = task.forged?.ok ? task.forged : undefined;
   const checks = change?.checks;
   const broke = checks?.ran === true && checks.steps.some((step) => !step.ok && !step.alone);
   // The agent that made the change corrects it.
-  return broke && able(task, project)
+  return broke && (manual || able(task, project))
     ? `Have ${label(change?.worker ?? 'forge')} correct it`
     : null;
 }

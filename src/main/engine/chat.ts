@@ -198,6 +198,12 @@ function ledOf(value: unknown): Led | null {
   if (did === 'began') {
     return count(task) ? { did, task, ...worker } : null;
   }
+  if (did === 'suggested') {
+    const what = value['what'];
+    return what === 'keep' || what === 'keep for all' || what === 'run' || what === 'task'
+      ? { did, what }
+      : null;
+  }
   if (did === 'asks') {
     const what = value['what'];
     return count(task) && (what === 'begin' || what === 'note')
@@ -633,6 +639,7 @@ function ledLine(led: Led): string {
     const who = led.worker === 'beacon' ? 'Beacon' : 'Forge';
     return `GritShip had ${who} begin on task ${led.task}.`;
   }
+  if (led.did === 'suggested') return 'GritShip is waiting for approval. Nothing has been done.';
   if (led.did === 'asks') return `GritShip asked the owner about task ${led.task} with a button.`;
   return 'GritShip did nothing more for that message.';
 }
@@ -747,7 +754,7 @@ export function brief(
       : helm && planning
         ? 'This is a feature planning chat. Use "answer" only. Discuss or draft. No message in this chat can start work, change a task or save a direction.'
         : [
-            'Beside your answer, the message can lead to one thing. You do not do it yourself: you name it in "does", and GritShip does it. What GritShip keeps or writes is the message of the owner, word for word. So choose one of these only when the message as it stands is fit for it.',
+            'Beside your answer, the message can lead to one thing. You do not do it yourself: you name it in "does", and GritShip handles approval and execution. Describe it as a suggestion. Never say it has already happened. What GritShip keeps or writes is the message of the owner, word for word. So choose one of these only when the message as it stands is fit for it.',
             ...can.map((one) => leads[one]),
           ].join('\n'),
     ...(helm && !advice
@@ -836,6 +843,8 @@ export function brief(
 }
 
 export interface Io {
+  /** In the desktop app an action outside the conversation needs a separate click. */
+  confirmActions?: boolean;
   /** The folder that holds the projects. */
   root: string;
   /** The models that do the work, in the order tried. Null when no AI tool is ready. */
@@ -1036,6 +1045,9 @@ async function lead(
   const does = open(partner, project).find((one) => one === value['does']) ?? 'answer';
   const who = namedOf(partner);
   if (does === 'answer') return null;
+  if (io.confirmActions && does !== 'note' && does !== 'begin') {
+    return { led: { did: 'suggested', what: does } };
+  }
   if (does === 'keep' || does === 'keep for all') {
     const all = does === 'keep for all';
     const refused = keep(folder, all ? 'all' : who, words, io.now());
@@ -1079,7 +1091,11 @@ async function lead(
   // The agent chose the task, and what it read can have told it which one. So GritShip touches
   // a task at once only when the owner named it. A task that strangers had a part in is begun
   // by the hand of the owner, as on its own screen.
-  if (!names(words, task.id) || (does === 'begin' && (task.outside || jobs.waiting))) {
+  if (
+    io.confirmActions ||
+    !names(words, task.id) ||
+    (does === 'begin' && (task.outside || jobs.waiting))
+  ) {
     return {
       led: {
         did: 'asks',
@@ -1451,7 +1467,9 @@ export async function allow(
   id: unknown,
   at: unknown,
   io: Partial<Io> = {},
+  choice?: unknown,
 ): Promise<Taken> {
+  if (choice !== undefined && choice !== 'dismiss') return no('gone');
   const all = ready(io);
   const project = find(name, all.root);
   if (!project) return no('unknown');
@@ -1463,13 +1481,35 @@ export async function allow(
     const index = chat?.messages.findIndex((one) => one.by === 'agent' && one.at === at) ?? -1;
     const asked = chat?.messages[index];
     const words = chat?.messages.slice(0, index).findLast((one) => one.by === 'you')?.text;
-    if (!chat || asked?.by !== 'agent' || asked.led?.did !== 'asks' || !words) return no('gone');
-    const { what, task } = asked.led;
-    const worker = asked.led.worker ?? 'forge';
+    if (!chat || chat.planning || asked?.by !== 'agent' || !words) return no('gone');
+    const pending = asked.led;
+    const partner = asked.who ?? chat.who;
+    if (partner === 'team' || (pending?.did !== 'asks' && pending?.did !== 'suggested'))
+      return no('gone');
+    // Consume the proposal before yielding. A second window cannot approve it twice.
+    change(folder, chat.id, (messages) =>
+      messages.map((one) => {
+        if (one.by !== 'agent' || one.at !== asked.at) return one;
+        const next = { ...one };
+        delete next.led;
+        return next;
+      }),
+    );
+    if (choice === 'dismiss') return { ok: true, chat: chat.id, chats: chatsOf(folder) };
     const done =
-      what === 'note'
-        ? { led: noted(project, task, words, all.root) }
-        : await begin(project, task, all, worker);
+      pending.did === 'suggested'
+        ? await lead(
+            partner,
+            project,
+            folder,
+            words,
+            { does: pending.what },
+            { ...all, confirmActions: false },
+          )
+        : pending.what === 'note'
+          ? { led: noted(project, pending.task, words, all.root) }
+          : await begin(project, pending.task, all, pending.worker ?? 'forge');
+    if (!done) return no('gone');
     const { led, late }: Done = done;
     change(folder, chat.id, (messages) =>
       messages.map((one) => (one.by === 'agent' && one.at === asked.at ? { ...one, led } : one)),

@@ -123,6 +123,21 @@ const press = (text: string) => {
 const headings = (html: string) => [...html.matchAll(/<h2[^>]*>([^<]*)</g)].map(([, text]) => text);
 
 describe('one task', () => {
+  it('says what happens to the work folder before closing a task', () => {
+    expect(drawn({ forged })).toContain('Your unpublished changes stay on this Mac');
+    expect(drawn({ forged: { ...forged, pushed } })).toContain(
+      'The copy on GitHub stays available',
+    );
+  });
+
+  it('explains what Open PR shares while the fix is still local', () => {
+    const one = { goal: 'Open docs', task: 9, phase: 'review', used: 5, limit: 6 };
+    expect(drawn({ forged }, { one })).toContain('sends this branch to GitHub');
+    expect(drawn({ forged: { ...forged, pushed } }, { one })).not.toContain(
+      'sends this branch to GitHub',
+    );
+  });
+
   it('keeps AI retries inside the investigation and the owner in control of opening a PR', () => {
     const one = { goal: 'Open docs', task: 9, phase: 'review', used: 5, limit: 6 };
     const html = drawn({ forged }, { one });
@@ -132,7 +147,7 @@ describe('one task', () => {
     press('Open PR');
     expect(acts.forge).toHaveBeenCalledWith(9, 'push');
     const paused = drawn({ forged }, { one: { ...one, phase: 'stopped' } });
-    expect(paused).toContain('Resume in Harbor');
+    expect(paused).toContain('href="#/p/thing" class="button primary">Resume in Today</a>');
     expect(() => press('Open PR')).toThrow();
   });
 
@@ -502,7 +517,7 @@ describe('one task', () => {
     });
 
     drawn({ forged: broke() as Forged });
-    press('Have Forge correct it');
+    press('Fix and recheck');
     expect(acts.forge?.mock.calls).toEqual([[9, 'fix']]);
     // The buttons that were there stay: the checks alone, and the work from its start.
     expect(texts()).toEqual(expect.arrayContaining(['Run the checks again', 'Re-run Forge']));
@@ -531,6 +546,39 @@ describe('one task', () => {
       'Send & Ask Helm now',
     ]);
     expect(pressed.find(({ children }) => children === 'Forge is at work…')?.disabled).toBe(true);
+  });
+
+  it('starts saved owner tasks without granting automatic eligibility', () => {
+    const html = drawn({ by: 'you', auto: false });
+    expect(html).toContain('Start now');
+    expect(html).toContain('keeps the change on this Mac');
+    press('Start now');
+    expect(acts.forge).toHaveBeenCalledWith(9, 'code', 'local');
+    expect(acts.editTask).not.toHaveBeenCalled();
+    drawn({ by: 'you', auto: false, kind: 'content' });
+    press('Start now');
+    expect(acts.beaconWork).toHaveBeenCalledWith(9, 'local');
+    expect(drawn({ by: 'you', auto: false, outside: { able: false } })).not.toContain('Start now');
+    expect(drawn({ by: 'claude', auto: false })).not.toContain('Start now');
+  });
+
+  it('keeps the option to start a saved task visible outside the settings disclosure', () => {
+    const html = drawn({ by: 'you', auto: false });
+    expect(html.split('<summary>Task settings')[0]).toContain('Ready for Autopilot');
+    expect(html).toMatch(/<summary>How to check this task<\/summary>.*Objective/);
+    expect(html).not.toContain('Run Forge on this');
+    expect(drawn({ by: 'you', auto: true })).toContain('Run Forge on this');
+    expect(drawn({ by: 'you', auto: false, outside: { able: false } })).not.toContain(
+      'Ready for Autopilot',
+    );
+  });
+
+  it('puts the purpose first, separates task settings and explains the review destination', () => {
+    const html = drawn({ forged });
+    expect(html).toContain('Review queue');
+    expect(html).toMatch(
+      /Why it matters.*<summary>Task settings<\/summary>.*aria-label="Task type"/,
+    );
   });
 
   it('shows inline priority, Forge-ready toggle, Edit button, Send & Ask Helm now, and Next waiting link', () => {
@@ -664,7 +712,7 @@ describe('one task', () => {
         id={9}
       />,
     );
-    expect(html).toContain('>Stop all running jobs</button>');
+    expect(html).toContain('>Stop jobs in this project</button>');
     expect(html).toContain('GritShip runs the checks of the project on a copy of this change now');
   });
 
@@ -695,8 +743,8 @@ describe('one task', () => {
         id={9}
       />,
     );
-    expect(html).toContain('>Stop all running jobs</button>');
-    press('Stop all running jobs');
+    expect(html).toContain('>Stop jobs in this project</button>');
+    press('Stop jobs in this project');
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
@@ -756,7 +804,7 @@ describe('one task', () => {
 
     expect(html).toContain('Beacon is at work on this task.');
     expect(html).toContain('Beacon is at work…');
-    expect(html).toContain('>Stop all running jobs</button>');
+    expect(html).toContain('>Stop jobs in this project</button>');
     expect(html).toMatch(/<li class="now">.*?Change.*?Running/);
   });
 });

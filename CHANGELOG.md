@@ -7,7 +7,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 ### Added
 
 - Find one bug investigates one user action in a GitHub repository. The run has six AI tool starts, keeps changes local for review, and follows the PR after you choose Open PR.
-- Harbor shows the next decision, failed checks, unfinished changes and recent activity. The team map opens on demand.
+- Today shows the next decision, failed checks, unfinished changes and recent activity. The team map opens on demand.
 
 - Helm separates checked direct pushes and merged PRs from confirmed deployments and behavior checks. Agent performance also shows linked product readings, pending drafts and recorded outreach results.
 - The pull request queue groups checks that GitHub billing prevented from starting. Sentinel reviews clean managed PRs ahead of unrelated conflicts and can finish a fresh recheck and independent review in one pass.
@@ -32,6 +32,15 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - Beacon can ask GritShip to run a command of the site that its content rules name, such as the script that draws the picture of a post. GritShip runs it in the sandbox of the checks, without the internet, and adds to the change what the command wrote because of it: a picture whole, and of a shared text only the changed lines. The checks then run on the change as it is pushed, and each correction runs the commands again, also the correction of an open pull request. The task shows which commands ran and how many files they added. Sentinel accepts such a file in GritShip's own pull request when its bytes match the record, so in a fully autonomous project the pull request does not wait for the owner.
 
 ### Changed
+
+- Today, Work, Ask and Settings are the main destinations. Mail appears when relevant. Review queue, Progress, All screens and command search keep the other tools accessible.
+- Today shows reasons for delays, inline answers to project questions, the last GitHub check and links to specific pull requests. A pull request and its waiting task count once. Pausing automatic starts and stopping current jobs have separate controls.
+- Work remembers your search, filters and position when you return from a task. Add to board saves a task for assessment. Start now keeps an unscheduled owner task local for review, without enabling automatic assignments. Ready for Autopilot allows scheduling.
+- The task and review queue show the same repair action for a failed check. Publishing buttons explain whether they also open a pull request. Delivery status distinguishes a merged PR from a confirmed live revision.
+- Uncertain email delivery shows where to check, how to record the outcome and how to leave the draft on hold.
+- First-time setup keeps the project address and goal in the open window while connecting an AI tool. After a check finds no clear defect, choose Done or Check another action. Work keeps the most recent 20 such results.
+- A website scan checks public pages once by default and puts suggestions in Work. Recurring agents and outreach require a separate choice.
+- Ask lets you confirm or dismiss a proposed action before an agent starts work, creates or comments on a task, or saves an instruction. Work opens prepared changes for review before you can close them.
 
 - A verified website URL enables monitoring only. New repositories leave merging to you. Choose automatic PR merges or direct pushes separately. Older Standard settings with unclear release permission wait for confirmation.
 - Ongoing maintenance defaults to one unfinished change. Helm can allow two or three. Existing projects over the limit keep their work and continue following PRs.

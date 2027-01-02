@@ -227,7 +227,7 @@ describe('the push', () => {
 
   it('says why a change waits for the owner before it is pushed', () => {
     expect(shipped(change(), 'UTC')).toEqual({
-      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
+      said: 'This change is on your Mac. Review the checks and files before sharing the branch on GitHub.',
       problem: false,
       sent: false,
     });
@@ -244,7 +244,7 @@ describe('the push', () => {
     const waits = change({ held: [...held] });
 
     expect(shipped(waits)?.said).toBe(
-      'GritShip pushed nothing: there is something in this change to look at first. The button at the top commits it and pushes its branch to GitHub.',
+      'This change is on your Mac. Review the flagged changes before sharing the branch on GitHub.',
     );
     expect(watched(waits)).toEqual({ said: 'Look at this first:', list });
     // What only the main branch waits for was not the reason that nothing was pushed.

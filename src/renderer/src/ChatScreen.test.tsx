@@ -290,6 +290,17 @@ describe('ChatScreen', () => {
       expect(html).toContain('<a href="#/p/thing/agents/2">Show Issue reader</a>');
     });
 
+    it('names the action and its scope before doing anything', () => {
+      expect(led({ did: 'suggested', what: 'keep for all' })).toContain(
+        'Remember for this project',
+      );
+      expect(led({ did: 'suggested', what: 'keep' })).toContain('Remember for Radar');
+      expect(led({ did: 'suggested', what: 'run' })).toContain('Start Radar');
+      const task = led({ did: 'suggested', what: 'task' });
+      expect(task).toContain('Add task to Work');
+      expect(task).toContain('Dismiss');
+    });
+
     it('has one button for what waits for the user, beside the task that it is about', () => {
       const html = led({ did: 'asks', what: 'begin', task: 22 }, 'forge');
       expect(html).toContain(

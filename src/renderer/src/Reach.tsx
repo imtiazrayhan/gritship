@@ -24,6 +24,7 @@ import {
   titled,
   TOO_LONG,
 } from './signaling';
+import { to } from './route';
 import { spot, useTyped, without } from './typed';
 
 /** What the user can do with a draft. The app is told its number, and never an address. */
@@ -165,6 +166,54 @@ export function Letter({
     if (await edit(draft.id, words)) setWords(without(words, null));
   };
 
+  const recordSent = (
+    <button
+      type="button"
+      className="button"
+      disabled={locked}
+      onClick={() => mark(draft.id, 'sent')}
+    >
+      I sent it
+    </button>
+  );
+  const status = standing(draft, posted);
+  const actions = (
+    <div className="row">
+      {!draft.tried && !stopped && (
+        <button
+          type="button"
+          className="button primary"
+          disabled={locked}
+          onClick={() => mail(draft.id)}
+        >
+          Open in your mail program
+        </button>
+      )}
+      {connections
+        .filter(({ service }) => !stopped && sends(draft, service))
+        .map(({ service }) => (
+          <button
+            key={service}
+            type="button"
+            className="button"
+            aria-haspopup="dialog"
+            disabled={locked}
+            onClick={() => setAsked(service)}
+          >
+            {`Send with ${KINDS[service].name}`}
+          </button>
+        ))}
+      {!draft.tried && recordSent}
+      <button
+        type="button"
+        className="button"
+        disabled={locked}
+        onClick={() => mark(draft.id, 'dismissed')}
+      >
+        Dismiss
+      </button>
+    </div>
+  );
   const text = `Subject: ${draft.subject}\n\n${draft.body}`;
   const copy = () => {
     void navigator.clipboard?.writeText(text).then(
@@ -188,6 +237,40 @@ export function Letter({
       }
     >
       <div className="body letter">
+        {draft.tried && !draft.closed && (
+          <div className="delivery-hold">
+            <h3>Delivery unknown</h3>
+            <p>
+              Check{' '}
+              {draft.tried.through === 'gmail' ? 'Gmail’s Sent folder' : 'the Resend email log'} for{' '}
+              <strong>{draft.subject}</strong> to {draft.email} around {moment(draft.tried.at)}.
+            </p>
+            <strong>Did you find this message?</strong>
+            <p>
+              Mark it sent if you found it. If you’re certain it failed, return it to drafts.
+              Neither choice sends an email.
+            </p>
+            <div className="row">
+              {recordSent}
+              {draft.tried && edit && (
+                <button
+                  type="button"
+                  className="button"
+                  disabled={locked}
+                  // Its words stay. What is saved is that no email went out with them.
+                  onClick={() =>
+                    void edit(draft.id, { subject: draft.subject, body: draft.body, unsent: true })
+                  }
+                >
+                  It did not go out
+                </button>
+              )}
+
+              <a href={to(project, { on: 'overview' })}>Leave for later</a>
+            </div>
+            <Said line={status.slice(0, -1)} />
+          </div>
+        )}
         <dl>
           <div>
             <dt>To</dt>
@@ -366,67 +449,21 @@ export function Letter({
             <p>{draft.body}</p>
           </div>
         )}
-        <Said line={standing(draft, posted)} />
+        {!draft.tried && <Said line={status} />}
         {signal && outreach && draft.closed?.as !== 'dismissed' && (
           <OutreachControls project={project} signal={signal} draft={draft} act={outreach} />
         )}
-        {!draft.closed && !words && (
-          <div className="row">
-            {!draft.tried && !stopped && (
-              <button
-                type="button"
-                className="button primary"
-                disabled={locked}
-                onClick={() => mail(draft.id)}
-              >
-                Open in your mail program
-              </button>
-            )}
-            {connections
-              .filter(({ service }) => !stopped && sends(draft, service))
-              .map(({ service }) => (
-                <button
-                  key={service}
-                  type="button"
-                  className="button"
-                  aria-haspopup="dialog"
-                  disabled={locked}
-                  onClick={() => setAsked(service)}
-                >
-                  {`Send with ${KINDS[service].name}`}
-                </button>
-              ))}
-            <button
-              type="button"
-              className="button"
-              disabled={locked}
-              onClick={() => mark(draft.id, 'sent')}
-            >
-              I sent it
-            </button>
-            {draft.tried && edit && (
-              <button
-                type="button"
-                className="button"
-                disabled={locked}
-                // Its words stay. What is saved is that no email went out with them.
-                onClick={() =>
-                  void edit(draft.id, { subject: draft.subject, body: draft.body, unsent: true })
-                }
-              >
-                It did not go out
-              </button>
-            )}
-            <button
-              type="button"
-              className="button"
-              disabled={locked}
-              onClick={() => mark(draft.id, 'dismissed')}
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
+        {!draft.closed &&
+          !words &&
+          (draft.tried ? (
+            <details>
+              <summary>More delivery options</summary>
+              <Said line={status.slice(-1)} />
+              {actions}
+            </details>
+          ) : (
+            actions
+          ))}
         {draft.long && !draft.closed && !draft.tried && !words && (
           <p className="note">{TOO_LONG}</p>
         )}

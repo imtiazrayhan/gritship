@@ -4,7 +4,7 @@
 // agent of the owner run as often as the owner chose for it. Helm itself changes only the board.
 // What an AI answers for it is outside text: it is checked, cut to size and kept as words. None of
 // it is run.
-import { finishOne, statusOf } from './one';
+import { finishOne, resultsOf, statusOf } from './one';
 import { initiativeOf, prerequisite } from '../../shared/initiative';
 import { affectedByCheck, publication, repairCauses, repairedAt } from '../../shared/repairs';
 import { areas, nextArea, type Area, type Investigation } from './investigation';
@@ -2549,10 +2549,12 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
   };
   const left = on && project.repo ? heldTask(now) : null;
   const one = statusOf(folder);
+  const results = project.repo ? resultsOf(folder, one) : [];
   const giving = left ? { saves: left } : {};
   return {
     on,
     ...(one && { one }),
+    ...(results.length && { results }),
     ...(project.repo && { capacity: capacity(folder, tasks, saved).summary }),
     ...(autonomy && { autonomy }),
     ...((autonomy || posts.length) && { posts }),

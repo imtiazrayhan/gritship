@@ -92,16 +92,16 @@
   font-size: 12px;
   color: var(--muted);
 }
-.studio > aside > .panel {
+.studio > aside .panel {
   overflow: visible;
   border: 0;
   background: none;
 }
-.studio > aside > .panel > header,
+.studio > aside .panel > header,
 .draft-notes {
   padding: 22px 5px 14px;
 }
-.studio > aside > .panel .body,
+.studio > aside .panel .body,
 .studio > aside .notes li.said {
   padding-inline: 5px;
 }
@@ -154,7 +154,8 @@
   flex-wrap: wrap;
 }
 .review-pane .tabs {
-  gap: 22px;
+  gap: 0 clamp(12px, 1.55vw, 22px);
+  flex-wrap: wrap;
 }
 .review-pane .tabs button {
   border: 0;
@@ -174,6 +175,62 @@
 .review-pane .tabs button[aria-pressed='true'] {
   color: var(--accent);
   border-color: currentColor;
+}
+.review-comment {
+  margin-top: 16px;
+}
+.review-comment > summary {
+  padding: 6px;
+  font-size: 14px;
+}
+.review-summary {
+  max-width: 780px;
+  display: grid;
+  gap: 12px;
+}
+.review-summary > div {
+  margin-bottom: 8px;
+}
+.review-summary h2 {
+  font-size: 16px;
+  margin-bottom: 6px;
+}
+.review-summary p {
+  color: var(--body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.review-summary > button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  text-align: left;
+  color: var(--ink);
+  background: var(--chrome);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 14px 16px;
+  font: inherit;
+  font-weight: 550;
+}
+.review-summary > button:hover {
+  background: var(--soft);
+  border-color: var(--line);
+}
+.review-summary .icon {
+  color: var(--muted);
+}
+.review-summary small {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--body);
+  overflow-wrap: anywhere;
+}
+.review-summary .bad {
+  color: var(--amber);
 }
 .studio-preview {
   display: grid;

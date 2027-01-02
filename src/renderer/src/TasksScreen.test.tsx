@@ -73,6 +73,19 @@ const rows = (html: string) =>
   ]);
 
 describe('the tasks', () => {
+  it('finds the owning task by pull request, branch and changed file', () => {
+    const item = task(24, {
+      forged: {
+        ...forged,
+        ok: true,
+        branch: 'save-cart',
+        files: [{ path: 'checkout.ts', added: 1, removed: 2 }],
+        opened: { ok: true, at, number: 123 },
+      } as Forged,
+    });
+    for (const q of ['#123', 'PR #123', 'save-cart', 'checkout.ts'])
+      expect(filterTasks([item], [item], {} as Screen['state']['facts'], q, 'all')).toEqual([item]);
+  });
   it('groups the same filtered tasks on the board and links each card to its task', () => {
     left.set('list', 'board');
     const cards = drawn('open');
@@ -127,7 +140,7 @@ describe('the tasks', () => {
     link('#/p/thing/tasks?tab=waiting', ' aria-current="page"', 'Waiting for you');
     link('#/p/thing/tasks?tab=closed', '', 'Closed');
     link('#/p/thing/tasks/new', '', 'Add task');
-    expect(html).toContain('6 open tasks. The board takes 40.');
+    expect(html).toContain('6 of 40 tasks open');
   });
 
   it('shows twenty rows, and then how many more there are', () => {
@@ -176,7 +189,7 @@ describe('the tasks', () => {
     expect(drawn('open', [])).not.toContain('task-filters');
   });
 
-  it('renders search box, filter chips, and inline quick Done/Dismiss buttons on open tasks', () => {
+  it('renders search box, filter chips, and inline Close task and Dismiss buttons on open tasks', () => {
     const html = renderToStaticMarkup(
       <TasksScreen
         {...({
@@ -207,13 +220,18 @@ describe('the tasks', () => {
     expect(html).toContain('>Forge-ready</button>');
     expect(html).toContain('>Needs you</button>');
     expect(html).toContain('Quick actions for task 2');
-    expect(html).toContain('>Done</button>');
+    expect(html).toContain('>Close task</button>');
+    const local = html.split('Quick actions for task 2"')[1]?.split('</li>')[0];
+    expect(local).toContain('>Review</a>');
+    expect(local).not.toContain('>Dismiss</button>');
+    expect(local).not.toContain('>Close task</button>');
     expect(html).toContain('>Dismiss</button>');
     const proposal = html.split('Quick actions for task 22')[1]?.split('</li>')[0];
     expect(proposal).toContain('href="#/p/thing/tasks/22"');
     expect(proposal).toContain('>Review</a>');
     expect(proposal).toContain('>Dismiss</button>');
     expect(proposal).not.toContain('>Done</button>');
+    expect(proposal).not.toContain('>Close task</button>');
   });
 
   it('filters tasks by search query, priority, Forge-ready, needs-you, and agent', () => {
@@ -261,12 +279,12 @@ describe('the tasks', () => {
   });
 
   it('says in one line that a view is empty, and not before the board is there', () => {
-    expect(drawn('open', [])).toContain('No task is open.');
-    expect(drawn('waiting', [])).toContain('No task waits for you.');
-    expect(drawn('closed', [])).toContain('No task is closed.');
+    expect(drawn('open', [])).toContain('No open tasks. Choose Add task to get started.');
+    expect(drawn('waiting', [])).toContain('No tasks need your input.');
+    expect(drawn('closed', [])).toContain('Closed tasks will appear here.');
     expect(drawn('closed', [])).not.toContain('0 closed');
     expect(drawn('open', null)).not.toContain('No task');
-    expect(drawn('open', null)).toContain('Tasks</h1>');
+    expect(drawn('open', null)).toContain('Work</h1>');
   });
 
   it('says why the app gave no board, and what was refused on a task that the user left', () => {

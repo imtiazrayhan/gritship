@@ -51,6 +51,220 @@ function project(tasks: Task[], drafts: Draft[] = []) {
   });
 }
 describe('Harbor', () => {
+  const home = (props: ReturnType<typeof project>) =>
+    renderToStaticMarkup(
+      <View {...props} projects={[props.desk.project]} place={{ on: 'overview' }} />,
+    );
+
+  it('shows the same repair before the diff from both paths and describes what another run can share', () => {
+    const checks = {
+      ran: true as const,
+      at: time,
+      left: [],
+      steps: [{ name: 'test', ok: false, secs: 1, out: 'Card declined' }],
+    };
+    const props = project([task(7, { forged: { ...made, checks } })]);
+    for (const view of [
+      <View {...props} projects={[props.desk.project]} place={{ on: 'task', id: 7 }} />,
+      <Studio {...props} />,
+    ]) {
+      const html = renderToStaticMarkup(view);
+      expect(html).toContain('class="button primary">Fix and recheck');
+      expect(html).not.toContain('class="button primary">Commit and push');
+      expect(html).toContain('Only on this Mac');
+      expect(html).toContain('can push');
+      expect(html.indexOf('Fix and recheck')).toBeLessThan(
+        html.indexOf('hero.ts') < 0 ? Infinity : html.indexOf('hero.ts'),
+      );
+    }
+  });
+
+  it('distinguishes a failure already present without the change from a new failure', () => {
+    const checks = {
+      ran: true as const,
+      at: time,
+      left: [],
+      steps: [{ name: 'test', ok: false, secs: 1, out: 'fail', alone: true as const }],
+    };
+    const props = project([task(7, { forged: { ...made, checks } })]);
+    const view = renderToStaticMarkup(<Studio {...props} />);
+    expect(view).toContain('This check also failed without this change.');
+    expect(view).not.toContain('Fix and recheck');
+  });
+  it('scopes an empty review and shows local GitHub decisions exactly once', () => {
+    const props = project([]);
+    expect(home(props)).toContain('Pull requests haven’t been checked');
+    expect(home(props)).not.toContain('You’re caught up');
+    const pr = {
+      number: 24,
+      next: 'owner',
+      title: 'Fix discount codes',
+      blockers: ['Mobile test failed'],
+    };
+    Object.assign(props.state.facts, { pulls: { at: time, error: null, pulls: [pr] } });
+    expect(home(props)).toContain('Fix discount codes');
+    expect(home(props)).toContain('Mobile test failed');
+    expect(home(props)).toContain('href="#/p/thing/pulls/24"');
+    expect(home(props)).toContain('Last checked');
+    const progress = renderToStaticMarkup(
+      <View {...props} projects={[props.desk.project]} place={{ on: 'progress' }} />,
+    );
+    expect(progress).toContain('href="#/p/thing/pulls/24"');
+    expect(progress).not.toContain('Nothing waits for you');
+    expect(renderToStaticMarkup(<Studio {...props} />)).toContain('Fix discount codes');
+    props.state.facts.board!.tasks.push(
+      task(7, {
+        forged: {
+          ...made,
+          pushed: { ok: true, at: time, commit: 'a', base: 'main' },
+          opened: { ok: true, at: time, number: 24 },
+        },
+      }),
+    );
+    expect(home(props)).not.toContain('Fix discount codes');
+    expect(home(props)).toContain('Mobile test failed');
+    expect(home(props)).toContain('href="#/p/thing/pulls/24"');
+  });
+
+  it('offers a retry instead of describing a failed GitHub lookup as successful', () => {
+    const props = project([]);
+    Object.assign(props.state.facts, { pulls: { at: time, error: 'Sign in', pulls: [] } });
+    expect(home(props)).toContain('Try again');
+    expect(home(props)).not.toContain('GitHub · Last checked');
+  });
+
+  it('shows the public check outcome and a way back to findings without suggesting automation', () => {
+    const props = project([]);
+    props.desk.project = website;
+    props.state.facts.helm = { ...props.state.facts.helm!, on: false };
+    const board = props.state.facts.board!;
+    board.last = {
+      ok: true,
+      by: 'claude',
+      at: time,
+      added: 2,
+      summary: 'Two pages have missing titles.',
+    };
+    const html = home(props);
+    expect(html).toContain('Public page check complete');
+    expect(html).toContain('class="button review-first">View findings in Work');
+    expect(html).not.toContain('For your review');
+    expect(html).toContain('Two pages have missing titles.');
+    expect(html).toContain('View findings in Work');
+    expect(html).toContain('Check again');
+    board.last = { ok: false, at: time, why: 'later', detail: null };
+    expect(home(props)).toContain('Public page check didn’t finish');
+  });
+
+  it('explains the scope of a pause even when there is a decision waiting', () => {
+    const props = project([task(7, { forged: made })]);
+    props.state.facts.helm = { ...props.state.facts.helm!, on: false };
+    props.state.facts.forge = { task: 11, step: 'code' };
+    expect(home(props)).toContain('Automatic starts are paused');
+    expect(home(props)).toContain('1 job still running in thing');
+    expect(home(props)).toContain('Closing the window keeps GritShip running');
+  });
+
+  it('distinguishes a wait, manual assessment and a pause from a clear board', () => {
+    const props = project([task(11, { by: 'you', auto: false })]);
+    const daily = () => home(props).split('Team map')[0]!;
+    expect(daily()).toContain('Awaiting assessment');
+    props.state.facts.helm = { ...props.state.facts.helm!, strain: 'battery' };
+    expect(daily()).toMatch(/battery|power/);
+    Object.assign(props.state.facts.helm!, { on: false });
+    props.state.facts.forge = { task: 11, step: 'code' };
+    expect(daily()).toContain('Automatic starts are paused');
+    expect(daily()).toContain('Current work continues');
+  });
+
+  it('distinguishes a pull request from a live release and names a push that opens one', () => {
+    const props = project([task(7, { forged: made })]);
+    props.state.facts.helm = {
+      ...props.state.facts.helm!,
+      sentinel: { mode: 'assisted', github: true, requirePull: true },
+    };
+    expect(renderToStaticMarkup(<Studio {...props} />)).toContain('Push and open pull request');
+    props.state.facts.board!.tasks = [
+      task(7, {
+        closed: { as: 'done', at: time },
+        forged: {
+          ...made,
+          pushed: { ok: true, at: time, commit: 'a', base: 'main' },
+          opened: { ok: true, number: 24, at: time, end: { as: 'merged', at: time } },
+        },
+      }),
+    ];
+    expect(home(props)).toContain('PR merged · Live version unconfirmed');
+  });
+
+  it('puts a named review, active task and team chat ahead of the optional reports', () => {
+    const props = project([task(7, { forged: made }), task(8, { title: 'Fix checkout' })]);
+    props.state.facts.forge = { task: 8, step: 'code' };
+    const html = home(props);
+    expect(html).toContain('<summary>Project details and reports</summary>');
+    const daily = html.split('<summary>Project details and reports</summary>')[0]!;
+    expect(daily).toContain('Today</h1>');
+    expect(daily.indexOf('Today</h1>')).toBeLessThan(daily.indexOf('For your review'));
+    expect(daily).toContain('Review change');
+    expect(daily).toContain('In progress');
+    expect(daily).toMatch(/href="#\/p\/thing\/tasks\/8"[^>]*>.*?Fix checkout/);
+    expect(daily).toContain('Ask your team');
+    expect(daily).toContain('Questions for the team');
+    expect(daily).not.toContain('Changes pushed');
+    expect(html).toContain('Changes pushed');
+  });
+
+  it('shows more than the first decision and gives each its own link', () => {
+    const html = home(project([task(7, { forged: made }), task(8, { forged: made })]));
+    const review = html.split('For your review')[1]!.split('Team map')[0]!;
+    expect(review).toContain('href="#/p/thing/studio/task/7"');
+    expect(review).toContain('href="#/p/thing/studio/task/8"');
+    expect(review).not.toContain('in Studio');
+  });
+
+  it('shows unsent drafts even when no task needs review and never suggests automatic sending', () => {
+    const html = home(project([], [draft]));
+    expect(html).toContain('href="#/p/thing/studio/draft/7"');
+    expect(html).toContain('A guide for readers');
+    expect(html).not.toContain('You’re caught up');
+    expect(html).not.toContain('0 items');
+  });
+
+  it('shows delivery uncertainty and incomplete checks without a misleading success label', () => {
+    const tried = home(project([], [{ ...draft, tried: { at: time, through: 'gmail' } }]));
+    expect(tried).toContain('Check delivery');
+    expect(tried).not.toContain('1 unsent');
+    const checks = {
+      ran: true as const,
+      at: time,
+      marks: 'unread' as const,
+      left: [],
+      steps: [{ name: 'test', secs: 1, ok: true, out: null }],
+    };
+    const report = home(project([task(7, { forged: { ...made, checks } })]));
+    expect(report).not.toContain('1 check passed');
+    expect(report).toContain('Review checks');
+  });
+
+  it('distinguishes a paused project from one with no tasks or unavailable reviews', () => {
+    const props = project([]);
+    expect(home(props)).toContain('Add a task or ask your team');
+    props.state.facts.helm = { ...props.state.facts.helm!, on: false };
+    expect(home(props)).toContain('Automatic starts are paused');
+    props.state.facts.board = null;
+    expect(home(props)).not.toContain('You’re caught up');
+    expect(home(props)).not.toContain('No open tasks');
+  });
+
+  it('keeps the task title visible for work on the board without calling it active', () => {
+    const html = home(project([task(4, { title: 'Refresh the help page' })]));
+    const daily = html.split('<summary>Project details and reports</summary>')[0]!;
+    expect(daily).toContain('On your board');
+    expect(daily).toContain('Refresh the help page');
+    expect(daily).toContain('No start time yet');
+    expect(daily).not.toContain('>In progress<');
+  });
+
   it('uses the latest release event for the last visit, with revision separate from availability', () => {
     const pushed = { ok: true, at: at('07:15'), base: 'main', commit: 'a'.repeat(40) } as const;
     const props = project([
@@ -97,7 +311,7 @@ describe('Harbor', () => {
       },
     });
     const props = project([broken]);
-    props.state.facts.helm!.capacity = { used: 2, limit: 1 };
+    props.state.facts.helm = { ...props.state.facts.helm!, capacity: { used: 2, limit: 1 } };
     props.ai.models = null;
     const html = renderToStaticMarkup(
       <View {...props} projects={[props.desk.project]} place={{ on: 'overview' }} />,
@@ -178,6 +392,111 @@ describe('Harbor', () => {
 });
 
 describe('Studio', () => {
+  it('starts a code-only review with the purpose, check result and consequences of a push', () => {
+    const props = project([task(7, { why: 'Buyers lose their cart.', forged: made })]);
+    const html = renderToStaticMarkup(<Studio {...props} />);
+    expect(html).toContain('aria-pressed="true">Summary');
+    expect(html).toContain('Buyers lose their cart.');
+    expect(html).toContain('1 passed');
+    expect(html).toContain('a separate branch on GitHub');
+    expect(html).toContain('hero.ts');
+    expect(html).not.toContain('Discard the change');
+    expect(html).toContain('Back to Today');
+  });
+
+  it('shows the agent’s note about this change without attributing older comments to it', () => {
+    const props = project([
+      task(7, {
+        forged: made,
+        notes: [
+          { at: at('08:00'), by: 'forge', text: 'This is the previous attempt.' },
+          { at: time, by: 'forge', text: 'The cart now clears only after a successful payment.' },
+          { at: at('09:45'), text: 'Thanks!' },
+        ],
+      }),
+    ]);
+    const html = renderToStaticMarkup(<Studio {...props} />).split('class="review-summary"')[1]!;
+    expect(html).toContain('From Forge');
+    expect(html).toContain('The cart now clears only after a successful payment.');
+    expect(html).not.toContain('previous attempt');
+    expect(html).not.toContain('Thanks!');
+  });
+
+  it('highlights correcting a failed check instead of pushing the change', () => {
+    const checks = {
+      ran: true as const,
+      at: time,
+      left: [],
+      steps: [{ name: 'test', ok: false, secs: 1, out: null }],
+    };
+    const html = renderToStaticMarkup(
+      <Studio {...project([task(7, { forged: { ...made, checks } })])} />,
+    );
+    expect(html).toContain('class="button">Commit and push the branch');
+    expect(html).toContain('class="button primary">Fix and recheck');
+    expect(html).toContain('Review the failed checks before pushing.');
+  });
+
+  it('explains when the agent needed to push is busy with another task', () => {
+    const props = project([task(7, { forged: made }), task(8)]);
+    props.state.facts.forge = { task: 8, step: 'code' };
+    const html = renderToStaticMarkup(<Studio {...props} />);
+    expect(html).toContain('Forge is working on task 8');
+    expect(html).toContain('href="#/p/thing/tasks/8"');
+  });
+
+  it('immediately shows the reason a push was blocked', () => {
+    const props = project([
+      task(7, {
+        forged: {
+          ...made,
+          pushed: { ok: false, at: time, why: 'secret', detail: 'private key', commit: null },
+        },
+      }),
+    ]);
+    const html = renderToStaticMarkup(<Studio {...props} />);
+    expect(html).toMatch(/aria-pressed="true"><svg[^>]*>.*?<\/svg> Checks/);
+    expect(html).not.toContain('Commit and push');
+    expect(html).toContain('private key');
+    const overview = renderToStaticMarkup(
+      <View {...props} projects={[props.desk.project]} place={{ on: 'overview' }} />,
+    );
+    const watch = overview.split('For your review')[1]!.split('Team map')[0]!;
+    expect(watch).toContain('Push failed');
+    expect(watch).not.toContain('1 check passed');
+  });
+
+  it('does not imply that a partial check passed or hide failed checks behind the summary', () => {
+    const review = (ok: boolean, empty: boolean) =>
+      renderToStaticMarkup(
+        <Studio
+          {...project([
+            task(8, {
+              forged: {
+                ...made,
+                checks: {
+                  ran: true,
+                  at: time,
+                  left: [],
+                  steps: [
+                    {
+                      name: 'test',
+                      secs: 1,
+                      ok,
+                      out: null,
+                      ...(empty ? { empty: true as const } : {}),
+                    },
+                  ],
+                },
+              },
+            }),
+          ])}
+        />,
+      );
+    expect(review(true, true)).toContain('No tests ran');
+    expect(review(false, false)).toMatch(/aria-pressed="true"><svg[^>]*>.*?<\/svg> Checks/);
+  });
+
   it('links to the reporting conversation and honors Signal’s do-not-contact list', () => {
     const report = task(4, { forged: made });
     const { id, added } = report;
@@ -260,6 +579,8 @@ describe('Studio', () => {
     expect(html).toContain('no longer waiting for review');
     expect(html).toContain('Next review');
     expect(html).not.toContain('Commit and push');
-    expect(renderToStaticMarkup(<Studio {...project([])} />)).toContain('You’re caught up');
+    const empty = renderToStaticMarkup(<Studio {...project([])} />);
+    expect(empty).toContain('No tasks or drafts to review');
+    expect(empty).toContain('Pull requests haven’t been checked');
   });
 });

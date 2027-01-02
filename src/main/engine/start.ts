@@ -64,20 +64,27 @@ function start(
   root: string,
   io: Partial<Io>,
   turn: (job: () => Promise<Read>) => Promise<Read>,
+  websiteOnce = false,
 ): Promise<Read> {
   const folder = path.join(root, project.name);
-  mark(folder, {});
-  const reading = turn(() => {
+  if (!websiteOnce) mark(folder, {});
+  const reading = turn(async (): Promise<Read> => {
     // Removed while it waited, and added again: the new one has a reading of its own.
     const there = find(project.name, root);
     if (there && there.added !== project.added) {
       return Promise.resolve({ ok: false, why: 'unknown', detail: null });
     }
-    mark(folder, { now: 'reading' });
-    return readProject(project.name, { ...io.read, root });
+    if (!websiteOnce) mark(folder, { now: 'reading' });
+    const did = await readProject(project.name, { ...io.read, root });
+    if (websiteOnce && did.ok && own() && find(project.name, root)?.added === project.added) {
+      // A public check has no first Helm round. Radar can write findings, but no
+      // recurring job, mail draft or message is authorized by this button.
+      await (io.helm?.radar?.(project.name) ?? scanBoard(project.name, { root }));
+    }
+    return did;
   })
     .then((did) => {
-      if (!own()) return did;
+      if (websiteOnce || !own()) return did;
       if (did.ok) goOn(project, folder, root, io);
       else mark(folder, null);
       return did;
@@ -149,7 +156,10 @@ function investigate(project: Project, folder: string, io: Partial<Io>) {
             if (!task) {
               updateOne(folder, {
                 phase: 'clean',
-                detail: 'No new, reproducible defect was selected. ' + board.last.summary,
+                detail: ('No new, reproducible defect was selected. ' + board.last.summary).slice(
+                  0,
+                  1000,
+                ),
               });
               return;
             }
@@ -179,13 +189,33 @@ function investigate(project: Project, folder: string, io: Partial<Io>) {
   ).catch(() => console.error('Could not save the investigation status.'));
 }
 
-export function resumeOne(name: unknown, io: Partial<Io> = {}, review?: unknown) {
+export function resumeOne(
+  name: unknown,
+  io: Partial<Io> = {},
+  review?: unknown,
+  another?: unknown,
+) {
   const root = io.root ?? projectsRoot;
   const project = find(name, root);
   if (!project?.repo) return;
   const folder = path.join(root, project.name);
   const run = statusOf(folder);
   if (!run?.goal) return;
+  if (another !== undefined) {
+    if (
+      review !== undefined ||
+      run.phase !== 'clean' ||
+      run.task ||
+      !isRecord(another) ||
+      another.previous !== run.goal ||
+      typeof another.goal !== 'string'
+    )
+      return;
+    const goal = another.goal.trim();
+    if (!goal || goal.length > 300) return;
+    prepareOne(folder, goal);
+    return investigate(project, folder, io);
+  }
   const task = run.task
     ? boardOf(project.name, root).tasks.find((t) => t.id === run.task)
     : undefined;
@@ -244,6 +274,9 @@ export async function add(
   options?: unknown,
 ): Promise<Added> {
   const { root = projectsRoot } = io;
+  const websiteOnce = options === 'website-once';
+  if (websiteOnce && (target(link).kind !== 'site' || liveUrl !== undefined))
+    return { ok: false, why: 'failed', detail: 'Enter a public website address.' };
   const once = isRecord(options) && options.mode === 'once';
   const goal = once && typeof options.goal === 'string' ? options.goal.trim() : '';
   if (
@@ -255,7 +288,7 @@ export async function add(
   )
     return { ok: false, why: 'failed', detail: 'Name a user action and a GitHub repository.' };
   const choice = requestedAutonomy(options);
-  if (!once && options !== 'maintenance' && options !== undefined && !choice)
+  if (!once && !websiteOnce && options !== 'maintenance' && options !== undefined && !choice)
     return { ok: false, why: 'failed', detail: 'Choose valid automation settings.' };
   if (choice?.sender && !senders(path.dirname(root)).some((s) => sameSender(choice.sender, s)))
     return { ok: false, why: 'failed', detail: 'Choose a connected sender.' };
@@ -277,13 +310,16 @@ export async function add(
       if (choice?.sender) prepareSender(path.dirname(root), folder, choice.sender);
       prepareServices(folder, project);
       if (once) prepareOne(folder, goal);
-      else owe(folder, options === 'maintenance' || (!!choice && !choice.sender));
+      else if (!websiteOnce) owe(folder, options === 'maintenance' || (!!choice && !choice.sender));
     },
   });
   if (!added.ok) return added;
   const folder = path.join(root, added.project.name);
   if (once) investigate(added.project, folder, io);
-  else void start(added.project, root, io, (job) => inTurn(folder, job));
+  else
+    void start(added.project, root, io, (job) => inTurn(folder, job), websiteOnce).catch(
+      (error: unknown) => console.error(`start: ${added.project.name}: ${String(error)}`),
+    );
   return liveIssue ? { ...added, liveIssue } : added;
 }
 

@@ -65,7 +65,7 @@ const bridge: Bridge = {
     editorial: (name) => ipcRenderer.invoke('beacon:editorial', name),
     known: (name) => ipcRenderer.invoke('beacon:known', name),
     run: (name) => ipcRenderer.invoke('beacon:run', name),
-    work: (name, id) => ipcRenderer.invoke('beacon:work', name, id),
+    work: (name, id, mode) => ipcRenderer.invoke('beacon:work', name, id, mode),
   },
   agents: {
     known: (name) => ipcRenderer.invoke('agents:known', name),
@@ -87,7 +87,7 @@ const bridge: Bridge = {
     beacon: (name, on) => ipcRenderer.invoke('helm:beacon', name, on),
     content: (name, on) => ipcRenderer.invoke('helm:content', name, on),
     signal: (name, on) => ipcRenderer.invoke('helm:signal', name, on),
-    resume: (name) => ipcRenderer.invoke('helm:resume', name),
+    resume: (name, another) => ipcRenderer.invoke('helm:resume', name, another),
     reviewAgain: (name, task, used) => ipcRenderer.invoke('helm:review-again', name, task, used),
     limit: (name, limit) => ipcRenderer.invoke('helm:limit', name, limit),
     quiet: (name, quiet) => ipcRenderer.invoke('helm:quiet', name, quiet),
@@ -97,9 +97,9 @@ const bridge: Bridge = {
   },
   forge: {
     known: (name) => ipcRenderer.invoke('forge:known', name),
-    work: (name, id) => ipcRenderer.invoke('forge:work', name, id),
+    work: (name, id, mode) => ipcRenderer.invoke('forge:work', name, id, mode),
     check: (name, id) => ipcRenderer.invoke('forge:check', name, id),
-    mend: (name, id) => ipcRenderer.invoke('forge:mend', name, id),
+    mend: (name, id, mode) => ipcRenderer.invoke('forge:mend', name, id, mode),
     revise: (name, id) => ipcRenderer.invoke('forge:revise', name, id),
     discard: (name, id) => ipcRenderer.invoke('forge:discard', name, id),
     patch: (name, id, file) => ipcRenderer.invoke('forge:patch', name, id, file),
@@ -143,7 +143,7 @@ const bridge: Bridge = {
     decide: (name, id, proposal, choice) =>
       ipcRenderer.invoke('chat:decide', name, id, proposal, choice),
     answered: (name, chat) => ipcRenderer.invoke('chat:answered', name, chat),
-    allow: (name, chat, at) => ipcRenderer.invoke('chat:allow', name, chat, at),
+    allow: (name, chat, at, choice) => ipcRenderer.invoke('chat:allow', name, chat, at, choice),
     forget: (name, direction) => ipcRenderer.invoke('chat:forget', name, direction),
   },
   mail: {

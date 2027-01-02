@@ -22,6 +22,18 @@ const drawn = () =>
   );
 
 describe('CommandPalette', () => {
+  it('uses the navigation names and still finds the review queue by its old name', () => {
+    const items = buildCommands([alpha], alpha);
+    expect(filterCommands(items, 'Studio').find((item) => item.id === 'studio')?.label).toBe(
+      'Review queue',
+    );
+    expect(filterCommands(items, 'Harbor').find((item) => item.id === 'overview')?.label).toBe(
+      'Today',
+    );
+    expect(drawn()).not.toMatch(/Harbor|Studio/);
+    expect(items.find((item) => item.id === 'screens')?.label).toBe('All screens');
+  });
+
   it('builds project screens, agents, project switches, and global destinations', () => {
     const items = buildCommands([alpha, beta], alpha);
     expect(items.map((i) => i.id)).toEqual(

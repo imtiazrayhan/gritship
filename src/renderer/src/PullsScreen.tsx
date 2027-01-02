@@ -228,6 +228,7 @@ function Pull({
 }
 
 interface Props {
+  review?: number;
   name: string;
   report: Sentinel;
   helm: boolean;
@@ -268,6 +269,7 @@ function recovery(pulls: Entry[]) {
 }
 
 export function PullsView({
+  review,
   name,
   report,
   helm,
@@ -308,6 +310,39 @@ export function PullsView({
   const summary = recovery(pulls);
   const billing = pulls.filter((pr) => pr.ciUnavailable === 'billing').length;
   const locked = !!working || !enabled;
+  if (review) {
+    const pr = pulls.find((one) => one.number === review);
+    return (
+      <>
+        <Head
+          title={'Pull request #' + review}
+          back={{ href: to(name, { on: 'pulls' }), text: 'All pull requests' }}
+          sub={report.at ? 'Last checked ' + new Date(report.at).toLocaleString() : undefined}
+        >
+          <a className="button" href={to(name, { on: 'overview' })}>
+            Today
+          </a>
+        </Head>
+        {report.error && <p className="note problem">{report.error}</p>}
+        {pr ? (
+          <Panel title="Review">
+            <Pull
+              preview={report.previewFix}
+              finishVerified={report.finishVerified}
+              {...{ name, pr, mode, send, locked }}
+            />
+          </Panel>
+        ) : (
+          <p>
+            This pull request is missing from the latest report. Check the full list for updates.
+          </p>
+        )}
+        <a className="button" href={to(name, { on: 'pulls' })}>
+          All pull requests and settings
+        </a>
+      </>
+    );
+  }
   return (
     <>
       <Head
@@ -598,7 +633,7 @@ export function PullsView({
   );
 }
 
-export function PullsScreen({ desk, state }: Screen) {
+export function PullsScreen({ desk, state, review }: Screen & { review?: number }) {
   const { name, repo } = desk.project;
   const helm = state.facts.helm;
   const pause = helm?.rests
@@ -690,6 +725,7 @@ export function PullsScreen({ desk, state }: Screen) {
       )}
       {report && (
         <PullsView
+          review={review}
           name={name}
           report={report}
           pending={pending}

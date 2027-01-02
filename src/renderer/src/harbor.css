@@ -1,17 +1,15 @@
 .harbor {
-  flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(390px, 48%);
-  min-width: 0;
-  --inset: clamp(22px, 2.6vw, 46px);
-  --air: clamp(23px, 4.2vh, 45px);
+  grid-template-columns: minmax(0, 1.07fr) minmax(0, 1fr);
+  gap: clamp(22px, 3vw, 44px);
+  --inset: 0px;
 }
+.day,
 .chartroom {
   display: flex;
   flex-direction: column;
+  gap: 24px;
   min-width: 0;
-  min-height: calc(100dvh - var(--bar));
-  padding: var(--air) 0 var(--air);
 }
 .harbor-title {
   margin-inline: var(--inset);
@@ -160,27 +158,14 @@
   color: var(--muted);
 }
 
-.shell > main > div:has(> .harbor, > .studio) {
+.shell > main > div:has(> .studio) {
   max-width: none;
 }
-.shell > main > div:has(> .harbor) > :not(.harbor) {
-  width: 100%;
-  max-width: 1320px;
-  margin-inline: auto;
-}
-.harbor,
 .studio {
   margin-inline: calc(0px - var(--gutter));
 }
-.harbor:first-child,
 .studio:first-child {
   margin-top: -34px;
-}
-.harbor {
-  border-bottom: 1px solid var(--edge);
-}
-.chartroom {
-  min-height: calc(100vh - var(--bar));
 }
 .harbor-title,
 .map-tools,
@@ -282,76 +267,28 @@
 .roster strong {
   overflow-wrap: anywhere;
 }
-.chartroom > .head .top > div:first-child,
-.chartroom .write .pick summary .name {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.chartroom > .head {
-  margin: 4px var(--inset) 12px;
-}
-.chartroom > .head .top,
-.chartroom > .head .does {
-  justify-content: center;
-}
-.chartroom > .head .does {
-  min-width: 0;
-  max-width: 100%;
-}
-.chartroom > .head .button {
-  display: block;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  max-width: 100%;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font-weight: 450;
-  line-height: 30px;
-  height: 30px;
-}
-.chartroom > .head .button:hover {
-  color: var(--ink);
-  background: var(--soft);
-}
-.chartroom > .head a[href$='/tasks/new']::before {
+.head a[href$='/tasks/new']::before {
   content: '+ ';
+}
+main > div:has(> .harbor):not(:has(.review-first)) > .head a[href$='/tasks/new'] {
   color: var(--accent);
+  border-color: var(--accent);
 }
-.chartroom > .head button {
-  color: var(--amber);
+.head .does a[href$='/agents/helm'] {
+  max-width: min(230px, 25vw);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.chartroom > .ask,
-.chartroom > .told {
-  margin-inline: var(--inset);
-}
-.chartroom > .told:not(:empty) {
-  max-height: 88px;
-  overflow: auto;
-  margin-block: 6px;
-  font-size: 13px;
-}
-.chartroom > .ask {
-  border-radius: 16px;
-  background: #10212d;
+.chartroom > .watch-heading {
+  margin-bottom: -10px;
 }
 .chartroom .write {
-  display: grid;
-  grid-template-columns: auto 1fr auto auto;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 12px;
-  min-height: 56px;
+  padding: 14px;
 }
 .chartroom .write > div {
-  display: contents;
-}
-.chartroom .write .pick,
-.chartroom .write .who {
-  grid-area: 1/1;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .chartroom .write .pick summary,
 .chartroom .plan-feature {
@@ -367,7 +304,6 @@
 }
 .chartroom .write .plan-feature {
   font-size: 12px;
-  grid-area: 1/3;
 }
 .chartroom .write .plan-feature[aria-pressed='true'] {
   background: var(--tint);
@@ -377,63 +313,29 @@
   width: 22px;
   height: 22px;
 }
-.chartroom .write .pick > div {
-  top: auto;
-  bottom: 42px;
-}
 .chartroom .write > textarea {
-  grid-area: 1/2;
   min-width: 0;
-  height: auto;
   font-size: 14px;
   padding-block: 5px;
 }
 .chartroom .write > textarea::placeholder {
   color: var(--muted);
 }
-.chartroom .write p {
-  grid-column: 1/-1;
-}
 .chartroom .write .primary {
-  grid-area: 1/4;
-  flex: none;
-  width: 32px;
   height: 32px;
-  padding: 0;
-  border-radius: 9px;
-  font-size: 0;
-  gap: 0;
-}
-.chartroom .write .primary::before {
-  content: '↑';
-  font-size: 20px;
-  line-height: 1;
-}
-.chartroom .write .primary:disabled {
-  opacity: 0.7;
-}
-.chartroom .write:has(.who) {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-}
-.chartroom .write:has(.who) textarea {
-  flex: 1 0 100%;
 }
 .watch {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  align-self: stretch;
-  padding: var(--air) var(--inset) 20px;
+  padding: clamp(16px, 1.8vw, 26px);
   background: var(--chrome);
-  border-right: 1px solid var(--edge);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
 }
 .watch > .watch-heading:not(:first-child) {
-  margin-top: 26px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--edge);
 }
 .chartroom > .reconnect {
-  margin: 8px var(--inset) 24px;
   color: var(--body);
   line-height: 1.55;
 }
@@ -446,8 +348,7 @@
   letter-spacing: -0.03em;
 }
 .watch article {
-  padding: 22px 0 24px;
-  border-bottom: 1px solid var(--edge);
+  padding-top: 20px;
 }
 .review-tag {
   color: var(--muted);
@@ -479,6 +380,15 @@
   margin-top: 6px;
   line-height: 1.55;
 }
+.site-result p {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.site-result .button {
+  margin-top: 0;
+}
+
 .watch article h3 {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -493,6 +403,7 @@
   gap: 5px;
 }
 .review-action {
+  flex-wrap: wrap;
   gap: 16px;
   margin-top: 16px;
   font-size: 12px;
@@ -507,9 +418,7 @@
   background: #aaf7df;
 }
 .watch-empty {
-  margin-block: 24px;
-  padding-block: 24px;
-  border-block: 1px solid var(--edge);
+  margin-top: 20px;
 }
 .watch-empty a,
 .all-reviews {
@@ -529,23 +438,64 @@
   -webkit-line-clamp: 5;
   overflow-wrap: anywhere;
 }
-.review-action {
-  flex-wrap: wrap;
+.another-review,
+.today-work > a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500;
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
 }
-.team-view {
+.another-review {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--edge);
+}
+.another-review > span:nth-child(2),
+.today-work > a > span:nth-child(2) {
   flex: 1;
 }
-.team-view summary {
-  margin: 20px var(--inset);
-  cursor: pointer;
-  font-weight: 600;
+.another-review small,
+.today-work small {
+  display: block;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--muted);
+}
+.another-review small {
+  margin-top: 3px;
+}
+.today-work > a {
+  padding-block: 12px;
+}
+.today-work > a + a {
+  border-top: 1px solid var(--rule);
+}
+.today-work .watch-heading {
+  margin-bottom: 6px;
+}
+.today-work a:hover,
+.chartroom a:hover {
+  color: var(--accent);
+}
+.team-view > summary,
+.project-report > summary {
+  padding-block: 6px;
   color: var(--body);
+  font-size: 14px;
+  cursor: pointer;
 }
-.chartroom:has(.team-view[open]) .recent {
-  display: none;
+.project-report {
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
 }
-.recent {
-  padding: var(--air) var(--inset) 0;
+.project-report > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  padding-top: 12px;
 }
 .recent small {
   display: block;
@@ -681,19 +631,12 @@
   .team-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .harbor {
-    grid-template-columns: minmax(0, 1fr) minmax(355px, 49%);
-    --inset: 20px;
-  }
   .map-tools {
     gap: 3px;
   }
   .map-tools button,
   .harbor-title .segmented button {
     padding: 5px 7px;
-  }
-  .watch article {
-    padding: 16px 0;
   }
   .network .role-note {
     font-size: 11.5px;
@@ -707,8 +650,9 @@
   }
 }
 @media (max-height: 750px) {
-  .harbor {
-    --air: 19px;
+  .day,
+  .chartroom {
+    gap: 18px;
   }
   .network .crew strong {
     top: calc(100% + 8px);
@@ -721,7 +665,7 @@
     font-size: 15px;
   }
   .watch article {
-    padding: 13px 0 16px;
+    padding-top: 13px;
   }
   .watch article h3 {
     font-size: 17px;
@@ -730,17 +674,8 @@
   .watch p {
     font-size: 13px;
   }
-  .review-action .passed {
-    color: var(--ok);
-    display: flex;
-    align-items: center;
-    gap: 5px;
-  }
   .review-action {
     margin-top: 10px;
-  }
-  .recent {
-    padding-top: 18px;
   }
   .recent .watch-heading {
     margin-bottom: 6px;
@@ -748,42 +683,25 @@
   .recent > a {
     padding: 9px 0;
   }
-  .chartroom > .head {
-    margin-bottom: 6px;
-  }
 }
 @media (max-height: 660px) {
-  .recent > a:nth-of-type(n + 3) {
-    display: none;
-  }
   .network .crew {
     --s: 39px;
   }
   .network .role-note {
     top: calc(100% + 27px);
   }
-  .chartroom > .told:not(:empty) {
-    max-height: 45px;
-  }
-}
-
-.chartroom > .head .does a[href$='/agents/helm'] {
-  max-width: min(230px, 25vw);
-  white-space: nowrap;
 }
 
 .write > .suggestions {
   display: none;
 }
 .chartroom .write > .suggestions {
-  display: none;
-}
-.chartroom .write:focus-within > .suggestions {
-  grid-column: 1/-1;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 178px), 1fr));
+  padding-top: 10px;
+  border-top: 1px solid var(--edge);
+  gap: 4px;
 }
 .suggestions button {
   display: flex;
@@ -794,7 +712,8 @@
   color: var(--muted);
   font: inherit;
   font-size: 13px;
-  padding: 3px;
+  padding: 5px 2px;
+  text-align: left;
 }
 .suggestions button:hover {
   color: var(--accent);
@@ -802,35 +721,55 @@
 .suggestions .icon {
   transform: rotate(-38deg);
 }
-.chartroom:has(.past) :is(.network, .roster, .map-tools) {
-  display: none;
-}
-.chartroom:has(.past) .head {
-  margin-top: 16px;
-}
-.chartroom:has(.past) .ask {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  overflow: hidden;
-}
-.chartroom .ask .past {
-  flex: 1 1 0;
-  max-height: none;
-  min-height: 190px;
-}
-.chartroom:has(.past) .write {
-  margin-top: auto;
-  border-top: 1px solid var(--edge);
-}
 .chartroom:has(.past) .write .who {
   margin-right: auto;
 }
-.chartroom .write .pick summary:has(.own, .chat-team) .name {
-  position: static;
-  width: auto;
-  height: auto;
-  clip-path: none;
+.chartroom .write .pick summary .name {
   max-width: 86px;
+  overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.github-decisions .last-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 16px;
+  text-decoration: none;
+}
+.github-decisions .last-check:hover {
+  color: var(--accent);
+}
+.daily-wait {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--body);
+  line-height: 1.5;
+  padding: 14px 16px;
+  background: var(--soft);
+  text-decoration: none;
+  border-radius: 8px;
+}
+a.daily-wait:hover {
+  color: var(--accent);
+}
+.daily-wait > span {
+  flex: 1;
+}
+.today-work small {
+  margin-top: 4px;
+}
+.watch .answers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+.watch .answers a {
+  color: var(--accent);
 }

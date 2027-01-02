@@ -1,14 +1,15 @@
+import { Ask } from './Ask';
 import { useState } from 'react';
 import { lastOf, titleOf, UNREADABLE } from './chatting';
 import type { Screen } from './desk';
 import { Icon } from './Icon';
 import { By, Head, nameOf, Panel, Rows, Two } from './Parts';
-import { to } from './route';
+import { hashOf, to, type Who } from './route';
 import { when } from './telling';
 import './chat.css';
 
 /** Every chat of a project, the one with the newest message first. A row opens its chat. */
-export function ChatsScreen({ desk, state }: Screen) {
+export function ChatsScreen({ desk, state, ai, agent }: Screen & { agent?: Who }) {
   const { name } = desk.project;
   const { chats } = state.facts;
   const [search, setSearch] = useState('');
@@ -53,11 +54,21 @@ export function ChatsScreen({ desk, state }: Screen) {
 
   return (
     <>
-      <Head title="Chats" sub="What you and the agents wrote to each other.">
-        <a className="button primary" href={to(name, { on: 'overview' })}>
-          New chat
-        </a>
-      </Head>
+      <Head title="Ask" sub="Ask a question, plan a feature or find a past conversation." />
+      {chats?.readable &&
+        (ai?.models === null ? (
+          <p className="note">
+            <a href={hashOf({ at: 'tools' })}>Connect an AI tool</a> to start a conversation.
+          </p>
+        ) : (
+          <div className="ask-page">
+            <Ask desk={desk} state={state} chat={null} direct agent={agent} />
+            <p className="hint">
+              You’ll confirm before an agent starts work, changes a task or saves instructions. Use
+              Plan a feature to work through an idea.
+            </p>
+          </div>
+        ))}
       {chats?.readable === false && <p className="note problem">{UNREADABLE}</p>}
       {chats?.readable && (
         <Panel label="Chats">
@@ -124,9 +135,7 @@ export function ChatsScreen({ desk, state }: Screen) {
               })}
             />
           ) : (
-            <p className="body note">
-              No chat yet. Write to an agent on the overview, and the chat is kept here.
-            </p>
+            <p className="body note">Your conversations will appear here.</p>
           )}
         </Panel>
       )}

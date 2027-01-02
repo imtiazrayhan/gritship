@@ -32,9 +32,11 @@ export function Automation({
   locked,
   mail,
   repo = true,
+  oneTime,
 }: {
   choice?: Autonomy;
-  change: (next: Autonomy | undefined) => void;
+  change: (next: Autonomy | undefined, once?: boolean) => void;
+  oneTime?: boolean;
   locked: boolean;
   mail?: Connection[];
   repo?: boolean;
@@ -70,15 +72,17 @@ export function Automation({
         </label>
         <select
           id={id}
-          value={choice?.mode ?? 'standard'}
+          value={oneTime ? 'once' : (choice?.mode ?? 'standard')}
           disabled={locked}
           onChange={(e) => {
             const mode = e.target.value;
             if (mode === 'full') change({ mode, delivery: 'review', sender: choice?.sender });
             else if (mode === 'custom') change({ mode, automatic: [] });
+            else if (mode === 'once') change(undefined, true);
             else change(undefined);
           }}
         >
+          {oneTime !== undefined && <option value="once">Check public pages once</option>}
           <option value="standard">Standard autopilot</option>
           <option value="full">Fully autonomous</option>
           <option value="custom">Choose by area</option>

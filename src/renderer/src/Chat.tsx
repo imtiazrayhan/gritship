@@ -125,18 +125,46 @@ function Came({
     <a href={to(project.name, { on: 'task', id })}>{`${words} task ${id}`}</a>
   );
 
-  if (led.did === 'asks') {
+  if (led.did === 'asks' || led.did === 'suggested') {
+    const label =
+      led.did === 'asks'
+        ? asked(led)
+        : {
+            task: 'Add task to Work',
+            run: `Start ${name}`,
+            keep: `Remember for ${name}`,
+            'keep for all': 'Remember for this project',
+          }[led.what];
+    const effect = {
+      task: 'Your message becomes a task. Autopilot can assess it later.',
+      run: `Run ${name} once on your AI plan using this message.`,
+      keep: `Only ${name} will use this message as an instruction in future runs.`,
+      'keep for all': 'All agents in this project will use this message in future runs.',
+      begin: 'Uses your AI plan and the project’s sharing settings.',
+      note: 'Your message will appear as a comment on this task.',
+    }[led.what];
     return (
-      <div className="came">
+      <div className="came chat-proposal">
+        <span>
+          {project.name} · {effect}
+        </span>
         <button
           type="button"
           className="button"
           disabled={state.doing.chat === chat.id}
           onClick={() => acts.allow(chat.id, at)}
         >
-          {asked(led)}
+          {label}
         </button>
-        {task(led.task, 'Read')}
+        {led.did === 'asks' && task(led.task, 'Read')}
+        <button
+          className="button"
+          type="button"
+          disabled={state.doing.chat === chat.id}
+          onClick={() => acts.allow(chat.id, at, 'dismiss')}
+        >
+          Dismiss
+        </button>
       </div>
     );
   }

@@ -127,13 +127,32 @@ export function waitingDrafts(facts: Pick<Facts, 'signal'>): Draft[] {
   return (facts.signal?.drafts ?? []).filter((draft) => !draft.closed);
 }
 
+// A branch review and its board task represent one decision. Keep unlinked PRs visible.
+export function pullDecisions(
+  facts: Pick<Facts, 'pulls' | 'board' | 'forge' | 'helm'>,
+  decisions = waitingDecisions(facts),
+) {
+  const ids = new Set(decisions.map(({ task }) => task.id));
+  const linked = new Set(
+    decisions.flatMap(({ task }) => {
+      const made = task.forged;
+      return made?.ok && made.opened?.ok ? [made.opened.number] : [];
+    }),
+  );
+  return (facts.pulls?.pulls ?? []).filter(
+    (pr) => pr.next === 'owner' && !linked.has(pr.number) && !(pr.task && ids.has(pr.task.id)),
+  );
+}
+
 /** Every open item across a project that waits for a decision from the user. */
 export function totalWaiting(
-  facts: Pick<Facts, 'board' | 'helm' | 'forge' | 'signal'> & Partial<Pick<Facts, 'beacon'>>,
+  facts: Pick<Facts, 'board' | 'helm' | 'forge' | 'signal' | 'pulls'> &
+    Partial<Pick<Facts, 'beacon'>>,
   decisions = waitingDecisions(facts).length,
 ): number {
   return (
     decisions +
+    pullDecisions(facts).length +
     waitingDrafts(facts).filter((d) => d.tried).length +
     (facts.helm?.asks === true ? 1 : 0)
   );

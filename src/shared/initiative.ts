@@ -3,6 +3,19 @@ import { confirmed } from './deployment';
 
 export const maxSteps = 10;
 
+// Only an explicit click on a task the owner wrote can bypass scheduling eligibility.
+// Imported work and proposals still go through their own approval rules.
+export function canWorkOnce(task: Task) {
+  return (
+    task.by === 'you' &&
+    !task.outside &&
+    !task.auto &&
+    !task.closed &&
+    !task.approval &&
+    !(task.forged?.ok && (task.forged.pushed?.ok || task.forged.cleared))
+  );
+}
+
 export function initiativeOf(tasks: readonly Task[], id: number) {
   return tasks.find((one) => one.initiative?.steps.includes(id))?.initiative;
 }

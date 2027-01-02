@@ -41,7 +41,7 @@ export type Place =
   | { on: 'task'; id: number }
   | { on: 'new-task' }
   | { on: 'changes' }
-  | { on: 'pulls' }
+  | { on: 'pulls'; review?: number }
   /** `id` is the draft that is open beside the list. Null opens the first one of the tab. */
   | { on: 'drafts'; tab: (typeof DRAFTS)[number]; id: number | null }
   /** `talk` is the conversation that is open beside the list. Null opens none. */
@@ -50,7 +50,7 @@ export type Place =
   | { on: 'activity'; who: ActivityWho | null }
   | { on: 'agent'; who: Who }
   | { on: 'new-agent' }
-  | { on: 'chats' }
+  | { on: 'chats'; agent?: Who }
   | { on: 'chat'; id: number; message?: number }
   | { on: 'settings'; tab?: SettingsTab; connect?: Measurement };
 
@@ -93,7 +93,10 @@ function placeOf([first, second, third]: readonly string[], asked: URLSearchPara
       if (id) return { on: 'task', id };
       return { on: 'tasks', tab: oneOf(TASKS, asked.get('tab')) ?? 'open' };
     }
-    case 'pulls':
+    case 'pulls': {
+      const review = numbered(second);
+      return review ? { on: first, review } : { on: first };
+    }
     case 'changes':
       return { on: first };
     case 'settings': {
@@ -123,7 +126,9 @@ function placeOf([first, second, third]: readonly string[], asked: URLSearchPara
     case 'chats': {
       const id = numbered(second);
       const message = numbered(asked.get('message'));
-      return id ? { on: 'chat', id, ...(message ? { message } : {}) } : { on: 'chats' };
+      if (id) return { on: 'chat', id, ...(message ? { message } : {}) };
+      const agent = whoOf(asked.get('agent'));
+      return agent ? { on: first, agent } : { on: first };
     }
     default: {
       const chat = numbered(asked.get('chat'));
@@ -168,7 +173,7 @@ function pathOf(place: Place): string {
     case 'pulse':
       return '/' + place.on;
     case 'chats':
-      return '/chats';
+      return place.agent ? '/chats?agent=' + place.agent : '/chats';
     case 'chat':
       return `/chats/${place.id}` + (place.message ? `?message=${place.message}` : '');
     case 'tasks':
@@ -192,7 +197,7 @@ function pathOf(place: Place): string {
     case 'changes':
       return '/changes';
     case 'pulls':
-      return '/pulls';
+      return place.review ? '/pulls/' + place.review : '/pulls';
     case 'settings':
       if (place.connect) return '/settings?connect=' + place.connect;
       return place.tab ? '/settings?tab=' + place.tab : '/settings';
@@ -214,8 +219,10 @@ export function shown(
   ai: AiState | null,
   failed: boolean,
   saved = false,
+  empty = false,
 ): Route | null {
   if (!ai && !failed) return null;
+  if (ai && empty && (!asked || asked.at === 'projects')) return { at: 'projects' };
   if (!ai || (!ai.models && !saved)) return { at: 'tools' };
   return asked ?? { at: 'projects' };
 }
@@ -228,6 +235,7 @@ export function screenOf(route: Route): string {
   if (route.at !== 'project') return hashOf(route);
   const { name, place } = route;
   if (place.on === 'overview') return to(name, { on: 'overview' });
+  if (place.on === 'chats') return to(name, { on: 'chats' });
   if (place.on === 'settings') return to(name, { on: 'settings' });
   if (place.on === 'tasks') return to(name, { on: 'tasks', tab: 'open' });
   if (place.on === 'drafts') return to(name, { on: 'drafts', tab: 'waiting', id: null });

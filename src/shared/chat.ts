@@ -70,6 +70,8 @@ export type Led =
    * the owner did not: so nothing is done to it on the word of the agent alone.
    */
   | { did: 'asks'; what: 'begin' | 'note'; task: number; worker?: Worker }
+  /** Wait for the owner before using the original message outside the conversation. */
+  | { did: 'suggested'; what: 'keep' | 'keep for all' | 'run' | 'task' }
   /** It was not done. */
   | {
       did: 'not';

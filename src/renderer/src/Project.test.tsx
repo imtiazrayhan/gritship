@@ -129,15 +129,16 @@ const title = (html: string) =>
   [...html.matchAll(/<h1[^>]*>(?:<span[^>]*><\/span>)?([^<]*)<\/h1>/g)].map(([, text]) => text);
 
 const places: [Place, string][] = [
-  [{ on: 'studio' }, 'Studio'],
+  [{ on: 'studio' }, 'Review queue'],
+  [{ on: 'screens' }, 'All screens'],
   [{ on: 'progress' }, 'Progress'],
   [{ on: 'team' }, 'Agents'],
   [{ on: 'pulse' }, 'Pulse'],
-  [{ on: 'overview' }, 'Overview'],
-  [{ on: 'overview', chat: 4 }, 'Overview'],
-  [{ on: 'chats' }, 'Chats'],
+  [{ on: 'overview' }, 'Today'],
+  [{ on: 'overview', chat: 4 }, 'Today'],
+  [{ on: 'chats' }, 'Ask'],
   [{ on: 'chat', id: 4 }, 'Chat with Radar'],
-  [{ on: 'tasks', tab: 'waiting' }, 'Tasks'],
+  [{ on: 'tasks', tab: 'waiting' }, 'Work'],
   [{ on: 'task', id: 9 }, 'Fix the login'],
   [{ on: 'new-task' }, 'Add task'],
   [{ on: 'changes' }, 'Changes'],
@@ -156,6 +157,32 @@ const places: [Place, string][] = [
 ];
 
 describe('View', () => {
+  it('keeps Today in the sidebar and opens Progress from the top bar', () => {
+    const html = drawn({ on: 'progress' });
+    expect(html).toMatch(
+      /href="#\/p\/thing\/progress" aria-current="page">.*?<\/svg>Progress<\/a>/,
+    );
+    expect(html).toContain('>Today</span>');
+    expect(html).not.toContain('>Harbor</a>');
+  });
+
+  it('waits to offer the review queue until the project can have work to review', () => {
+    const html = drawn({ on: 'overview' }, { profile: { found: null } });
+    expect(html).not.toContain('href="#/p/thing/studio"');
+    expect(html).toContain('href="#/p/thing/screens"');
+  });
+
+  it('names the review queue, the screen directory and the agents link in the workspace', () => {
+    const html = drawn({ on: 'studio' });
+    expect(html).toMatch(
+      /href="#\/p\/thing\/studio"[^>]*aria-current="page">.*?<\/svg>Review queue<\/a>/,
+    );
+    expect(html).toMatch(/href="#\/p\/thing\/screens"[^>]*>.*?<\/svg>All screens<\/a>/);
+    expect(drawn({ on: 'settings' })).toMatch(
+      /href="#\/p\/thing\/team"[^>]*>.*?<\/svg>Agents<\/a>/,
+    );
+  });
+
   it('offers the other project in the sidebar on every project screen', () => {
     for (const [place] of places) {
       expect(drawn(place), place.on).toMatch(/<nav class="side".*href="#\/p\/other">other<\/a>/);
@@ -203,7 +230,7 @@ describe('View', () => {
     const chat = drawn({ on: 'chat', id: 7 });
     expect(title(chat)).toEqual(['Chat 7']);
     expect(chat).toContain('This chat is not in the project any more.');
-    expect(chat).toMatch(/<main>.*href="#\/p\/thing\/chats".*Show the chats<\/a>.*<\/main>/);
+    expect(chat).toMatch(/<main>.*href="#\/p\/thing\/chats".*Back to Ask<\/a>.*<\/main>/);
     // The card of the overview begins a new chat in its place.
     const card = drawn({ on: 'overview', chat: 7 });
     expect(card).not.toContain('any more');
@@ -222,7 +249,7 @@ describe('View', () => {
 
     for (const [place, name] of places) {
       const html = drawn(place, unread);
-      const here = place.on === 'overview' || place.on === 'settings';
+      const here = place.on === 'overview' || place.on === 'settings' || place.on === 'screens';
       expect(html.includes(words), place.on).toBe(!here);
       if (!here) expect(html).toMatch(/<main>.*href="#\/p\/thing".*<\/main>/);
       // The title stays, so the sidebar and the screen name the same thing.
@@ -234,11 +261,13 @@ describe('View', () => {
 
   it('asks nobody to have a project read that is being read', () => {
     const unread = { profile: { found: null } };
-    expect(drawn({ on: 'tasks', tab: 'open' }, unread)).toContain('Read it on the overview</a>');
+    expect(drawn({ on: 'tasks', tab: 'open' }, unread)).toContain(
+      'Open Today to read this project</a>',
+    );
     const html = drawn({ on: 'tasks', tab: 'open' }, unread, {}, project, { read: 'read' });
     expect(html).toContain('GritShip has not read this project yet.');
-    expect(html).toContain('Show the overview</a>');
-    expect(html).not.toContain('Read it on');
+    expect(html).toContain('Show Today</a>');
+    expect(html).not.toContain('Open Today to read this project');
   });
 
   // A refusal goes away when a screen that shows it is left. If the two did not agree on what a

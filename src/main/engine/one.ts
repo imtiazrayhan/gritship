@@ -1,14 +1,60 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ONE_LIMIT, type OneRun } from '../../shared/one';
+import { ONE_LIMIT, type OneRun, type ScanResult } from '../../shared/one';
 import { write } from './atomic';
 
 const file = (folder: string) => path.join(folder, 'one.json');
 const allowance = new AsyncLocalStorage<string>();
 const active = new Set<string>();
 
+const history = (folder: string) => path.join(folder, 'scan-results.json');
+
+function validResult(value: unknown): value is ScanResult {
+  if (!value || typeof value !== 'object') return false;
+  const { goal, detail, used, at } = value as Partial<ScanResult>;
+  return (
+    typeof goal === 'string' &&
+    !!goal.trim() &&
+    goal.length <= 300 &&
+    typeof detail === 'string' &&
+    detail.length <= 1000 &&
+    typeof used === 'number' &&
+    Number.isInteger(used) &&
+    used >= 0 &&
+    used <= ONE_LIMIT &&
+    typeof at === 'string' &&
+    at.length <= 32 &&
+    Number.isFinite(Date.parse(at))
+  );
+}
+
+// The current scan already lives in one.json. Archive it before a new allowance
+// or maintenance replaces that file, including results from older versions.
+export function resultsOf(folder: string, run: OneRun | undefined): ScanResult[] {
+  let previous: ScanResult[] = [];
+  try {
+    const saved: unknown = JSON.parse(fs.readFileSync(history(folder), 'utf8'));
+    if (Array.isArray(saved)) previous = saved.slice(0, 20).filter(validResult);
+  } catch {
+    // A missing history does not change the current run or its allowance.
+  }
+  if (run?.phase !== 'clean') return previous;
+  const { goal, detail, used } = run;
+  const at = fs.statSync(file(folder)).mtime.toISOString();
+  return [
+    { goal, detail, used, at },
+    ...previous.filter((r) => r.at !== at || r.goal !== goal),
+  ].slice(0, 20);
+}
+
+function archive(folder: string) {
+  const run = oneOf(folder);
+  if (run?.phase === 'clean') write(history(folder), resultsOf(folder, run));
+}
+
 export function prepareOne(folder: string, goal: string, task?: number) {
+  archive(folder);
   const state: OneRun = {
     goal,
     ...(task && { task }),
@@ -121,5 +167,6 @@ export function reserveAttempt() {
 
 export function finishOne(folder: string) {
   if (active.has(folder)) throw new Error('Stop the current investigation first.');
+  archive(folder);
   fs.rmSync(file(folder), { force: true });
 }

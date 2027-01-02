@@ -1,11 +1,16 @@
 // The two sidebars, drawn as text without a window: which screens they name, which one is marked,
 // and what stands at the end of a row.
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Project } from '../../shared/project';
 import type { State } from './desk';
+import * as page from './pressFixture';
 import type { Place } from './route';
 import { Inside, Outside } from './Sidebar';
+
+vi.mock('react/jsx-dev-runtime', async (real) =>
+  (await import('./pressFixture')).keeping(await real()),
+);
 
 const project: Project = {
   name: 'thing',
@@ -31,18 +36,42 @@ const rows = (html: string) =>
   ].map(([, href, name, end]) => [name, end ?? '', href]);
 
 describe('Inside', () => {
+  it('keeps the main choices short and shows related tools only in their section', () => {
+    expect(rows(drawn()).map(([name]) => name)).toEqual(['Today', 'Work', 'Ask', 'Settings']);
+    expect(rows(drawn(state({ mail: [{}] }))).map(([name]) => name)).toEqual([
+      'Today',
+      'Work',
+      'Ask',
+      'Mail',
+      'Settings',
+    ]);
+  });
+
   it('has a row for each screen, for each agent and for a new one', () => {
     const agents = { agents: [{ id: 2, name: 'Issue <reader>', running: false }] };
 
-    expect(rows(drawn(state({ agents })))).toEqual([
-      ['Overview', '', '#/p/thing'],
-      ['Tasks', '', '#/p/thing/tasks'],
+    const main = [
+      ['Today', '', '#/p/thing'],
+      ['Work', '', '#/p/thing/tasks'],
+      ['Ask', '', '#/p/thing/chats'],
+    ];
+    const settings = ['Settings', '', '#/p/thing/settings'];
+    expect(rows(drawn(state({ agents }), { on: 'tasks', tab: 'open' }))).toEqual([
+      ...main,
       ['Changes', '', '#/p/thing/changes'],
       ['Pull requests', '', '#/p/thing/pulls'],
+      ['Activity', '', '#/p/thing/activity'],
+      settings,
+    ]);
+    expect(rows(drawn(state({ agents }), { on: 'mailbox', talk: null }))).toEqual([
+      ...main,
+      ['Mail', '', '#/p/thing/drafts'],
       ['Drafts', '', '#/p/thing/drafts'],
       ['Mailbox', '', '#/p/thing/mailbox'],
-      ['Activity', '', '#/p/thing/activity'],
-      ['Chats', '', '#/p/thing/chats'],
+      settings,
+    ]);
+    expect(rows(drawn(state({ agents }), { on: 'settings' }))).toEqual([
+      ...main,
       ['Helm', '', '#/p/thing/agents/helm'],
       ['Radar', '', '#/p/thing/agents/radar'],
       ['Forge', '', '#/p/thing/agents/forge'],
@@ -52,7 +81,7 @@ describe('Inside', () => {
       ['Add agent', '', '#/p/thing/agents/new'],
       ['Settings', '', '#/p/thing/settings'],
     ]);
-    const html = drawn(state({ agents }));
+    const html = drawn(state({ agents }), { on: 'settings' });
     for (const role of [
       'Team lead',
       'QA &amp; security',
@@ -98,10 +127,12 @@ describe('Inside', () => {
 
   it('has no row for changes in a project without a repo, which has no code', () => {
     const site = { ...project, repo: null, site: 'https://thing.example/' };
-    expect(rows(drawn(state(), undefined, site)).map(([name]) => name)).not.toContain('Changes');
-    expect(rows(drawn(state(), undefined, site)).map(([name]) => name)).not.toContain(
-      'Pull requests',
-    );
+    expect(
+      rows(drawn(state(), { on: 'tasks', tab: 'open' }, site)).map(([name]) => name),
+    ).not.toContain('Changes');
+    expect(
+      rows(drawn(state(), { on: 'tasks', tab: 'open' }, site)).map(([name]) => name),
+    ).not.toContain('Pull requests');
   });
 
   it('counts the open tasks and the drafts that wait, and shows no zero', () => {
@@ -114,7 +145,7 @@ describe('Inside', () => {
         board: { tasks: [{ id: 1 }, { id: 2 }, { id: 3, closed }] },
         signal: { drafts: [{ id: 1 }, { id: 2, closed }] },
       }),
-    ).toEqual(['Tasks 2', 'Drafts 1']);
+    ).toEqual(['Work 2', 'Mail 1']);
     expect(ends({ board: { tasks: [{ id: 3, closed }] }, signal: { drafts: [] } })).toEqual([]);
   });
 
@@ -122,7 +153,7 @@ describe('Inside', () => {
     const agents = {
       agents: [1, 2, 3].map((id) => ({ id, name: `Agent ${id}`, running: id > 1 })),
     };
-    const html = drawn(state({ agents }));
+    const html = drawn(state({ agents }), { on: 'settings' });
     expect(rows(html).flatMap(([name, end]) => (end ? [name] : []))).toEqual([
       'Agent 2',
       'Agent 3',
@@ -138,11 +169,9 @@ describe('Inside', () => {
     };
     const known = state({ forge: { task: 14, step: 'checks' }, agents }, { radar: true });
 
-    expect(rows(drawn(known)).flatMap(([name, end]) => (end ? [`${name} ${end}`] : []))).toEqual([
-      'Radar Working',
-      'Forge Working',
-      'Two Working',
-    ]);
+    expect(
+      rows(drawn(known, { on: 'team' })).flatMap(([name, end]) => (end ? [`${name} ${end}`] : [])),
+    ).toEqual(['Radar Working', 'Forge Working', 'Two Working']);
   });
 
   it('marks one row: the screen that is open, or the list that a task came from', () => {
@@ -154,19 +183,35 @@ describe('Inside', () => {
         ),
       ].map(([, name]) => name);
 
-    expect(marked({ on: 'overview' })).toEqual(['Overview']);
+    expect(marked({ on: 'overview' })).toEqual(['Today']);
     // A chat in the card of the overview is still the overview.
-    expect(marked({ on: 'overview', chat: 4 })).toEqual(['Overview']);
-    expect(marked({ on: 'chats' })).toEqual(['Chats']);
-    expect(marked({ on: 'chat', id: 4 })).toEqual(['Chats']);
-    expect(marked({ on: 'tasks', tab: 'closed' })).toEqual(['Tasks']);
-    expect(marked({ on: 'task', id: 9 })).toEqual(['Tasks']);
-    expect(marked({ on: 'new-task' })).toEqual(['Tasks']);
-    expect(marked({ on: 'drafts', tab: 'sent', id: 3 })).toEqual(['Drafts']);
+    expect(marked({ on: 'overview', chat: 4 })).toEqual(['Today']);
+    expect(marked({ on: 'chats' })).toEqual(['Ask']);
+    expect(marked({ on: 'chat', id: 4 })).toEqual(['Ask']);
+    expect(marked({ on: 'tasks', tab: 'closed' })).toEqual(['Work']);
+    expect(marked({ on: 'task', id: 9 })).toEqual(['Work']);
+    expect(marked({ on: 'new-task' })).toEqual(['Work']);
+    expect(marked({ on: 'drafts', tab: 'sent', id: 3 })).toEqual(['Mail']);
     expect(marked({ on: 'agent', who: 'beacon' })).toEqual(['Beacon']);
     expect(marked({ on: 'agent', who: 2 })).toEqual(['Two']);
     expect(marked({ on: 'new-agent' })).toEqual(['Add agent']);
     expect(marked({ on: 'settings' })).toEqual(['Settings']);
+  });
+
+  it('keeps clicks on unavailable destinations on the current screen', () => {
+    const links = (known: State) => {
+      page.drawn(
+        <Inside project={project} projects={[project]} place={{ on: 'settings' }} state={known} />,
+      );
+      return ['tasks', 'team'].map((path) => page.part('a', (p) => p.href === '#/p/thing/' + path));
+    };
+    for (const link of links(state({ profile: { found: null } }))) {
+      const preventDefault = vi.fn();
+      expect(link['aria-disabled']).toBe(true);
+      (link.onClick as (event: object) => void)({ preventDefault });
+      expect(preventDefault).toHaveBeenCalledOnce();
+    }
+    for (const link of links(state())) expect(link.onClick).toBeUndefined();
   });
 
   it('dims and marks locked screens until the initial project scan finishes', () => {
@@ -178,16 +223,25 @@ describe('Inside', () => {
         ),
       ].map(([, name]) => name);
 
-    const unreadHtml = drawn(state({ profile: { found: null }, agents }));
-    // Overview and Settings remain unlocked during the initial scan.
-    expect(lockedNames(unreadHtml)).toEqual([
-      'Tasks',
+    const unread = state({ profile: { found: null }, agents });
+    const unreadHtml = drawn(unread, { on: 'settings' });
+    expect(lockedNames(drawn(unread, { on: 'tasks', tab: 'open' }))).toEqual([
+      'Work',
+      'Ask',
       'Changes',
       'Pull requests',
+      'Activity',
+    ]);
+    expect(lockedNames(drawn(unread, { on: 'mailbox', talk: null }))).toEqual([
+      'Work',
+      'Ask',
+      'Mail',
       'Drafts',
       'Mailbox',
-      'Activity',
-      'Chats',
+    ]);
+    expect(lockedNames(unreadHtml)).toEqual([
+      'Work',
+      'Ask',
       'Helm',
       'Radar',
       'Forge',
@@ -197,7 +251,9 @@ describe('Inside', () => {
       'Add agent',
     ]);
 
-    const readyHtml = drawn(state({ profile: { found: { summary: 'A product' } }, agents }));
+    const readyHtml = drawn(state({ profile: { found: { summary: 'A product' } }, agents }), {
+      on: 'settings',
+    });
     expect(lockedNames(readyHtml)).toEqual([]);
   });
 });

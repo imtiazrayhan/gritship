@@ -282,17 +282,16 @@ export function paragraphs(text: string): string[] {
 
 /** What stands under the title of the list: how many tasks are open, and how many the board takes. */
 export function load(open: number, takes: number): string {
-  const many = open === 0 ? 'No open task' : open === 1 ? 'One open task' : `${open} open tasks`;
-  if (open > takes) return many + '.';
-  return `${many}. The board takes ${takes}.`;
+  if (open > takes) return `${open} open tasks.`;
+  return `${open} of ${takes} tasks open`;
 }
 
 /** What a view of the list says when it has no task. */
 export function bare(tab: (typeof TASKS)[number]): string {
   return {
-    open: 'No task is open.',
-    waiting: 'No task waits for you.',
-    closed: 'No task is closed.',
+    open: 'No open tasks. Choose Add task to get started.',
+    waiting: 'No tasks need your input.',
+    closed: 'Closed tasks will appear here.',
   }[tab];
 }
 

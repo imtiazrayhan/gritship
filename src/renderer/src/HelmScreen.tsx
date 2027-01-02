@@ -137,7 +137,7 @@ export function HelmScreen({ desk, state, ai }: Screen) {
                 {told.helm.one ? (
                   <p className="body">
                     Autopilot is off for this investigation.{' '}
-                    <a href={to(project.name, { on: 'overview' })}>View result in Harbor</a>
+                    <a href={to(project.name, { on: 'overview' })}>View result in Today</a>
                   </p>
                 ) : (
                   <Itself {...told} turn={(on) => acts.turn('turn', on)} />

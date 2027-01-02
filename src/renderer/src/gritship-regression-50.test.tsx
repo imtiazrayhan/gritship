@@ -91,6 +91,11 @@ it('keeps Codex setup and a running agy test through background refreshes', asyn
   const failed = page.drawn(<App />);
 
   // Visit Projects and return to AI tools before the agy test finishes.
+  await page.does(
+    page.part('input', (p) => p.name === 'setup-tool' && p.value === 'agy'),
+    'onChange',
+  );
+  page.drawn(<App />);
   await page.press('Run the test');
   location.hash = link ?? '#/tools';
   const opened = page.drawn(<App />);

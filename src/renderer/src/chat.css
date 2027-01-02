@@ -233,6 +233,10 @@ main .write textarea {
   line-height: 18px;
 }
 
+.chat-proposal > span {
+  flex-basis: 100%;
+}
+
 .came .icon {
   color: var(--ok);
 }
@@ -417,4 +421,14 @@ main .bar textarea {
 
 .feature-history .hint {
   margin-left: auto;
+}
+
+.ask-page {
+  display: grid;
+  gap: 10px;
+  max-width: 740px;
+  margin-bottom: 12px;
+}
+.ask-page .hint {
+  line-height: 1.5;
 }

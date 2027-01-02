@@ -66,17 +66,18 @@ const NONE = 'Nothing now';
 /** What waits for the user, under its number: "A change, 2 questions and a failed check". */
 export function summed(
   all: readonly Pick<Standing, 'kind'>[],
-  { drafts = 0, asks = false }: { drafts?: number; asks?: boolean } = {},
+  { drafts = 0, asks = false, pulls = 0 }: { drafts?: number; asks?: boolean; pulls?: number } = {},
 ): string {
   const some = [
     ...KINDS.map(([kind, one, more]) => {
       const count = all.filter((stands) => stands.kind === kind).length;
       return { count, text: count === 1 ? one : `${count} ${more}` };
     }),
+    { count: pulls, text: pulls === 1 ? 'a pull request' : `${pulls} pull requests` },
     { count: drafts, text: drafts === 1 ? 'a draft' : `${drafts} drafts` },
     { count: asks ? 1 : 0, text: 'Forge setup' },
   ].filter(({ count }) => count);
-  const total = all.length + drafts + (asks ? 1 : 0);
+  const total = all.length + drafts + pulls + (asks ? 1 : 0);
   // More than three do not fit on one line.
   const said = some.length > 3 ? some.slice(0, 2) : some;
   const left = total - said.reduce((sum, { count }) => sum + count, 0);

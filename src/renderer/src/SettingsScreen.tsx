@@ -516,7 +516,7 @@ export function SettingsScreen({
                   Find one bug keeps changes local until you choose Open PR. Automatic merges and
                   direct pushes are off.
                 </p>
-                <a href={to(project.name, { on: 'overview' })}>See the investigation in Harbor</a>
+                <a href={to(project.name, { on: 'overview' })}>See the investigation in Today</a>
               </div>
             </Panel>
           )}

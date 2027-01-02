@@ -163,7 +163,7 @@ h1:focus {
 /* ---- The window */
 .shell {
   --bar: 52px;
-  --rail: 72px;
+  --rail: clamp(176px, 16vw, 216px);
   --gutter: clamp(26px, 3.25vw, 56px);
   display: grid;
   grid-template-columns: var(--rail) minmax(0, 1fr);
@@ -233,6 +233,35 @@ html {
   padding-left: 16px;
   border-left: 1px solid var(--edge);
 }
+.window-actions .job-toggle:not(.switch) {
+  padding: 6px;
+  font-size: 16px;
+}
+.job-menu {
+  position: fixed;
+  inset: 48px 14px auto auto;
+  margin: 0;
+  width: 328px;
+  padding: 18px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  border-radius: 12px;
+  line-height: 1.5;
+  box-shadow: 0 12px 36px #0006;
+  overflow-wrap: anywhere;
+  -webkit-app-region: no-drag;
+}
+.job-menu p {
+  margin: 6px 0 12px;
+  color: var(--body);
+}
+.window-actions .job-menu button:not(.switch) {
+  text-align: left;
+  color: var(--accent);
+  padding: 8px;
+  width: 100%;
+}
 .autopilot-error {
   position: absolute;
   right: 16px;
@@ -254,6 +283,11 @@ html {
   border: 1px solid var(--edge);
   border-radius: 5px;
 }
+@media (max-width: 1040px) {
+  .window-actions kbd {
+    display: none;
+  }
+}
 .shell > main {
   min-width: 0;
   padding: 34px var(--gutter) 40px;
@@ -271,10 +305,9 @@ html {
   z-index: 13;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 18px;
+  gap: 20px;
   height: calc(100vh - var(--bar));
-  padding: 22px 0 14px;
+  padding: 20px 12px 14px;
   border-right: 1px solid var(--edge);
   background: var(--bg);
   user-select: none;
@@ -310,16 +343,15 @@ html {
 }
 .side > div {
   display: grid;
-  gap: clamp(3px, 1vh, 9px);
-  justify-items: center;
+  gap: 4px;
 }
 .side > div > a {
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-weight: 500;
 }
-.side > div > a:is(:hover, :focus-visible) {
+.side > div > a:not(.locked):is(:hover, :focus-visible) {
   background: var(--soft);
   color: var(--ink);
 }
@@ -331,8 +363,18 @@ html {
   display: grid;
   place-items: center;
 }
-.side > div > a :is(.name, .end),
-.side .pick summary .name,
+.side > div > a .end {
+  margin-left: auto;
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  background: var(--soft);
+}
+.side > div > a[aria-current] .end {
+  background: var(--bg);
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -342,28 +384,38 @@ html {
   white-space: nowrap;
 }
 .side .pick > summary {
-  padding: 0;
+  padding: 6px 10px 6px 6px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 9px;
+  height: auto;
+  background: var(--chrome);
+  font-size: 14px;
+  font-weight: 600;
+}
+.side .monogram {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
   color: #c7531f;
   background: #ffefdd;
-  font-size: 20px;
-  font-weight: 750;
+  font-size: 16px;
 }
-.side .pick > summary:hover {
-  background: #ffdec4;
+.side .pick summary .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .side .pick summary > :last-child {
-  display: none;
+  color: var(--muted);
 }
 .side .pick > div {
-  left: calc(100% + 12px);
-  top: 0;
+  left: 0;
+  top: calc(100% + 6px);
   width: 244px;
   scroll-padding-bottom: 40px;
+  box-shadow: 0 12px 36px #0005;
 }
 .side .pick a {
   color: var(--body);
@@ -382,10 +434,23 @@ html {
     0 -3px var(--card),
     0 -4px var(--rule);
 }
+.side-group p {
+  padding: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  border-top: 1px solid var(--edge);
+}
+.side > div.last {
+  margin-top: auto;
+}
+.side > .team-nav + .last {
+  margin-top: 0;
+}
 .side .team-nav {
   position: relative;
   margin-top: auto;
-  margin-bottom: calc(clamp(3px, 1vh, 9px) - 18px);
+  margin-bottom: -16px;
 }
 .team-nav > div {
   position: absolute;
@@ -434,27 +499,24 @@ html {
 }
 .side a.locked {
   opacity: 0.5;
-}
-.side > div > a {
-  position: relative;
-}
-.side > div > a:is(:hover, :focus-visible) .name {
-  width: max-content;
-  height: auto;
-  left: calc(100% + 8px);
-  color: var(--ink);
-  background: var(--soft);
-  padding: 5px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  clip-path: none;
-  font-size: 13px;
-  pointer-events: none;
-  box-shadow: 0 4px 12px #0002;
+  cursor: not-allowed;
 }
 @media (max-width: 1040px) {
   .shell {
-    --rail: 60px;
+    --rail: 156px;
+  }
+  .side {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .side .pick > summary {
+    font-size: 13px;
+    gap: 6px;
+    padding-right: 6px;
+  }
+  .side > div > a {
+    gap: 8px;
+    padding-inline: 8px;
   }
   .window-bar a {
     padding-inline: 10px;
@@ -468,18 +530,14 @@ html {
 }
 @media (max-height: 680px) {
   .side {
-    padding: 12px 0 8px;
-    gap: 10px;
+    padding-block: 12px 8px;
+    gap: 12px;
   }
   .side > div > a {
     height: 36px;
-    width: 36px;
-  }
-  .side > div {
-    gap: 4px;
   }
   .side .team-nav {
-    margin-bottom: -6px;
+    margin-bottom: -8px;
   }
 }
 
@@ -527,6 +585,46 @@ html {
 .head .back {
   display: inline-block;
   margin-bottom: 6px;
+}
+
+.shell > main > div:has(> .stepper) {
+  max-width: 960px;
+}
+
+.stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.stepper li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stepper li + li::before {
+  content: '';
+  width: 24px;
+  height: 1px;
+  background: var(--line);
+}
+
+.stepper li.done::after {
+  content: '';
+  width: 10px;
+  height: 6px;
+  border: solid var(--ok);
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+.stepper [aria-current] {
+  color: var(--accent);
+  font-weight: 600;
 }
 
 /* ---- Panels */

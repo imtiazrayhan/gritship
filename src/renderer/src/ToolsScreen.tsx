@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import type { AiState } from '../../shared/ai';
+import type { AiState, EngineName } from '../../shared/ai';
 import type { Finding } from '../../shared/doctor';
 import type { UsageBucket, UsageSummary } from '../../shared/usage';
 import { agyCard, claudeCard, codexCard, LEAD, outlook, turns, type Card } from './cards';
 import { Command } from './Command';
 import { Icon } from './Icon';
-import { Badge, Head, More, Panel, Rows, Said, Stats } from './Parts';
+import { Badge, Head, More, Panel, Rows, Said, Stats, Steps, PROJECT_STEPS } from './Parts';
 import { hashOf } from './route';
+import { useTyped, websiteSetup, repositorySetup, type RepositorySetup } from './typed';
 import './settings.css';
 
 const compactTokens = (n: number): string => {
@@ -120,7 +121,8 @@ function Tool({
   asking,
   ask,
   codex,
-}: Pick<Tools, 'asking' | 'ask'> & { card: Card; codex?: AiState['codex'] }) {
+  first,
+}: Pick<Tools, 'asking' | 'ask'> & { card: Card; codex?: AiState['codex']; first?: boolean }) {
   return (
     <Panel title={card.name} right={<Readiness card={card} />}>
       <p className="hint under">{card.about}</p>
@@ -139,11 +141,17 @@ function Tool({
         <div className="body todo">
           <p>{card.todo}</p>
           {card.command && <Command text={card.command} />}
+          {first && card.command && (
+            <p className="hint">
+              Copy the command. Press Command + Space, type Terminal and press Return. Paste the
+              command there, press Return again and follow the prompts.
+            </p>
+          )}
           {codex && (codex.enabled || (codex.current && codex.node && codex.signedIn)) && (
             <div className="row">
               <button
                 type="button"
-                className="button"
+                className={first && !codex.enabled ? 'button primary' : 'button'}
                 disabled={asking !== null}
                 onClick={() => ask(codex.enabled ? 'disableCodex' : 'enableCodex')}
               >
@@ -155,7 +163,7 @@ function Tool({
             <div className="row">
               <button
                 type="button"
-                className="button"
+                className={first ? 'button primary' : 'button'}
                 disabled={asking !== null}
                 onClick={() => ask('test')}
               >
@@ -166,6 +174,67 @@ function Tool({
         </div>
       )}
     </Panel>
+  );
+}
+
+/** A plan choice only shows instructions. Enabling Codex or testing agy still takes a separate press. */
+function Connect({
+  ai,
+  asking,
+  ask,
+  website,
+}: Pick<Tools, 'asking' | 'ask'> & { ai: AiState; website: boolean }) {
+  const [chosen, choose] = useState<EngineName | undefined>(website ? 'claude' : undefined);
+  const { claude, agy, codex } = ai;
+  const plans = [
+    { id: 'claude', name: 'Claude', tool: claude, card: claudeCard(claude) },
+    ...(codex
+      ? [{ id: 'codex' as const, name: 'ChatGPT', tool: codex, card: codexCard(codex) }]
+      : []),
+    { id: 'agy', name: 'Google AI', tool: agy, card: agyCard(agy) },
+  ] as const;
+  const selected =
+    plans.find(({ id }) => id === chosen) ??
+    plans.find(({ tool }) => tool.ready) ??
+    plans.find(
+      ({ id, card }) =>
+        card.test || (id === 'codex' && codex?.current && codex.node && codex.signedIn),
+    ) ??
+    plans.find(({ tool }) => tool.version) ??
+    plans[0];
+  return (
+    <div className="connect-tool">
+      <fieldset disabled={asking !== null}>
+        <legend>Choose your AI plan</legend>
+        {plans.map(({ id, name, tool, card }) => (
+          <label key={id}>
+            <input
+              type="radio"
+              name="setup-tool"
+              value={id}
+              checked={id === selected.id}
+              onChange={() => choose(id)}
+            />
+            <span>
+              {name}
+              <small>{card.name}</small>
+            </span>
+            <small>{tool.ready ? 'Ready' : tool.version ? 'Installed' : 'Get started'}</small>
+          </label>
+        ))}
+        <p className="hint">One plan is enough. Choose Claude for website scans.</p>
+      </fieldset>
+      <div className="tools" aria-live="polite">
+        <Tool
+          key={selected.id}
+          card={selected.card}
+          asking={asking}
+          ask={ask}
+          codex={selected.id === 'codex' ? codex : undefined}
+          first={!ai.models || (website && selected.id === 'claude')}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -261,50 +330,89 @@ function Setup({ asking }: { asking: Tools['asking'] }) {
 
 /** The AI tools on this Mac, and which of them does what. */
 export function ToolsScreen({ ai, asking, said, ask, hasProjects = true, usage = null }: Tools) {
+  const [website] = useTyped(websiteSetup, '');
+  const [repository] = useTyped<RepositorySetup | null>(repositorySetup, null);
   const next = ai ? outlook(ai) : null;
   const ready = next?.canContinue === true;
-  const go = hasProjects ? 'Open projects' : 'Continue to add a project';
+  const waiting = !!website && !ai?.claude.ready;
+  const start = !hasProjects && ready && !waiting;
+  const instructions = ai && <Connect ai={ai} asking={asking} ask={ask} website={!!website} />;
+  let go = hasProjects ? 'Open projects' : 'Continue to add a project';
+  let title = hasProjects ? 'AI tools' : 'Connect an AI tool';
+  let note = next?.note;
+  if (website) {
+    go = 'Return to project setup';
+    title = waiting ? 'Connect Claude Code' : 'Claude Code is ready';
+    note = waiting
+      ? 'Your website address is saved in this window. Sign in to Claude Code, then choose Check again.'
+      : 'Return to your project to start the website scan.';
+  } else if (start && ai) {
+    const connected = cards(ai).filter((card) => card.ready);
+    title = connected.length === 1 ? connected[0]!.name + ' is ready' : 'Your AI tools are ready';
+    note = ai.claude.ready
+      ? 'Paste a GitHub link or a website address on the next screen.'
+      : 'Paste a GitHub project link on the next screen. Website scans need Claude Code.';
+  }
 
+  if (repository) {
+    go = 'Review project';
+    note = ready
+      ? 'Your project and goal are saved in this window. Review them before starting the scan.'
+      : 'Choose one tool to check your project. Your project and goal are saved in this window.';
+  }
   return (
     <>
-      <Head title="AI tools" sub={LEAD}>
+      {!hasProjects &&
+        (website || repository ? (
+          <Steps current={2} labels={PROJECT_STEPS} />
+        ) : (
+          <Steps current={start ? 2 : 1} />
+        ))}
+      <Head title={title} sub={LEAD}>
         <button
           type="button"
-          className={ready ? 'button' : 'button primary'}
+          className={!waiting && (ready || (!hasProjects && ai)) ? 'button' : 'button primary'}
           disabled={asking !== null}
           onClick={() => ask('check')}
         >
           {asking === 'check' ? 'Checking…' : 'Check again'}
         </button>
+        {!ready && (repository || website) && (
+          <a className="button" href={hashOf({ at: 'projects' })}>
+            Edit project
+          </a>
+        )}
         {ready && (
-          <a className="button primary" href={hashOf({ at: 'projects' })}>
+          <a className={waiting ? 'button' : 'button primary'} href={hashOf({ at: 'projects' })}>
             {go}
           </a>
         )}
       </Head>
-      {!hasProjects && (
-        <ol className="stepper" aria-label="Setup steps">
-          <li className={ready ? 'done' : 'now'}>1. Connect AI</li>
-          <li className={ready ? 'now' : undefined}>2. Add project</li>
-          <li>3. First audit</li>
-        </ol>
-      )}
       <Said line={said ? { text: said, problem: true } : null} />
       {ai && (
         <>
           <p className="tool-status" role="status">
-            {next?.note}
+            {note}
             {!ready && ' GritShip checks again automatically when you switch back to this window.'}
           </p>
-          {/* What a check or the test found is read out: it can come minutes after the press. */}
-          <div className="tools" aria-live="polite">
-            <Tool card={claudeCard(ai.claude)} asking={asking} ask={ask} />
-            <Tool card={agyCard(ai.agy)} asking={asking} ask={ask} />
-            {ai.codex && (
-              <Tool card={codexCard(ai.codex)} asking={asking} ask={ask} codex={ai.codex} />
-            )}
-          </div>
           <Setup asking={asking} />
+          {/* What a check or the test found is read out: it can come minutes after the press. */}
+          {hasProjects ? (
+            <div className="tools" aria-live="polite">
+              <Tool card={claudeCard(ai.claude)} asking={asking} ask={ask} first={waiting} />
+              <Tool card={agyCard(ai.agy)} asking={asking} ask={ask} />
+              {ai.codex && (
+                <Tool card={codexCard(ai.codex)} asking={asking} ask={ask} codex={ai.codex} />
+              )}
+            </div>
+          ) : start ? (
+            <More title="Manage AI tools">
+              <p className="note">{next?.note}</p>
+              {instructions}
+            </More>
+          ) : (
+            instructions
+          )}
           {usage && usage.week.runs > 0 && <PlanUsage usage={usage} />}
           {ai.models && <Work models={ai.models} />}
         </>

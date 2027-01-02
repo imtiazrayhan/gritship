@@ -58,6 +58,7 @@ import {
   unsound,
   verifiedCorrection,
   work as begin,
+  workFor,
   workContent as workBeacon,
   type Io,
 } from './forge';
@@ -917,6 +918,35 @@ describe('work', () => {
 
     expect(did.ok).toBe(true);
     expect(ai.jobs[0]?.edit).toBe(true);
+  });
+
+  it('allows one manual start on an owner task without changing automatic eligibility', async () => {
+    const at = projects([
+      old(1, { by: 'you', auto: false }),
+      old(2, { auto: false }),
+      old(3, { by: 'you', auto: false, outside: { able: false } }),
+      old(4, { by: 'you', auto: false, kind: 'content' }),
+      old(5, { by: 'you', auto: true }),
+    ]);
+    const io = { root: at.root, models: () => Promise.resolve(null) };
+    const file = at.board();
+    expect(await work('thing', 1, io)).toMatchObject({ why: 'owner' });
+    expect(await workFor('forge', 'thing', 1, { ...io, localOnly: true })).toMatchObject({
+      why: 'ai',
+    });
+    expect(await workFor('beacon', 'thing', 4, { ...io, localOnly: true })).toMatchObject({
+      why: 'ai',
+    });
+    // Autopilot may have been enabled between the click and the worker reading this task.
+    expect(await workFor('forge', 'thing', 5, { ...io, localOnly: true })).toMatchObject({
+      why: 'failed',
+      detail: expect.stringContaining('changed'),
+    });
+    for (const id of [2, 3])
+      expect(await workFor('forge', 'thing', id, { ...io, localOnly: true })).toMatchObject({
+        why: 'owner',
+      });
+    expect(at.board()).toEqual(file);
   });
 
   it('says at once what stands in the way, and keeps nothing of that', async () => {
@@ -3097,6 +3127,34 @@ describe('the push', () => {
       ask: acts({ edit: fixLink }).ask,
       check: inTurn(passed).check,
     });
+
+  it('keeps a one-time owner change local even after checks and review pass', async () => {
+    const at = projects([old(1, { by: 'you', auto: false })]);
+    signed();
+    const io = {
+      ...roomy,
+      root: at.root,
+      models: readers,
+      ask: acts({ edit: fixLink }, { value: fine }).ask,
+      check: inTurn(passed).check,
+      open: gh().open,
+    };
+    expect(await workFor('forge', 'thing', 1, { ...io, localOnly: true })).toMatchObject({
+      ok: true,
+    });
+    expect(at.task(1)).toMatchObject({
+      auto: false,
+      forged: { ok: true, checks: passed, review: { read: true, found: [] } },
+    });
+    expect(there(at)).toBeNull();
+    expect(await goOn('thing', 1, io)).toMatchObject({ why: 'owner' });
+    expect(
+      await resume('thing', 1, { ...io, models: async () => null, localOnly: true }),
+    ).toMatchObject({ why: 'ai' });
+    expect(await workFor('forge', 'thing', 1, { ...io, localOnly: true })).toMatchObject({
+      why: 'owner',
+    });
+  });
 
   it('commits what Forge left and pushes the branch of the task, after checks that passed and a reading that found nothing', async () => {
     const at = projects();

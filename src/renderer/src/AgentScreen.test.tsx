@@ -168,7 +168,7 @@ describe('the screen of an agent', () => {
       />,
     );
     // It ends the work of the other agents too, and says so.
-    expect(html).toContain('>Stop all running jobs</button>');
+    expect(html).toContain('>Stop jobs in this project</button>');
     expect(html).toContain('>Running · 1m 5s<');
   });
 });

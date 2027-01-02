@@ -13,8 +13,22 @@ import { Command } from './Command';
 import { totalWaiting } from './counting';
 import { looking, words, working, type Facts } from './desk';
 import { unturned } from './forging';
-import { Badge, By, Head, More, Panel, PLAIN, Rows, Said, Stats, Two } from './Parts';
-import { FIVE, to } from './route';
+import {
+  Badge,
+  By,
+  Head,
+  More,
+  Panel,
+  PLAIN,
+  Rows,
+  Said,
+  Stats,
+  Steps,
+  PROJECT_STEPS,
+  Two,
+} from './Parts';
+import { FIVE, hashOf, to } from './route';
+import { useTyped, websiteSetup, repositorySetup, type RepositorySetup } from './typed';
 import './settings.css';
 
 /** What App.tsx knows of the projects on this Mac. */
@@ -57,20 +71,21 @@ export async function enter(
   }
 }
 
-type App = Pick<Bridge, 'board' | 'helm' | 'forge' | 'beacon' | 'signal' | 'agents'>;
+type App = Pick<Bridge, 'board' | 'helm' | 'forge' | 'beacon' | 'signal' | 'agents' | 'sentinel'>;
 
 /** Asks the app what the list shows of a project. No AI is asked. */
 async function look(app: App, name: string): Promise<Facts> {
-  const [board, helm, forge, beacon, signal, agents] = await Promise.all([
+  const [board, helm, forge, beacon, signal, agents, pulls] = await Promise.all([
     app.board.known(name),
     app.helm.known(name),
     app.forge.known(name),
     app.beacon.known(name),
     app.signal.known(name),
     app.agents.known(name),
+    app.sentinel?.known(name).catch(() => null),
   ]);
   return {
-    ...{ board, helm, forge, beacon, signal, agents },
+    ...{ board, helm, forge, beacon, signal, agents, pulls },
     ...{ profile: null, log: null, chats: null, release: null, services: null, mail: null },
   };
 }
@@ -210,20 +225,40 @@ export function Listed({
   );
 }
 
+const examples = [
+  ['Sign up', 'A new user can create an account'],
+  ['Sign in', 'A returning user can sign in'],
+  ['Checkout', 'A buyer can complete checkout'],
+] as const;
+
 /** The form for a new project. */
 function Add({
   first,
+  claudeReady,
+  connecting,
+  saved,
+  remember,
   load,
   cancel,
 }: {
   first: boolean;
+  claudeReady: boolean;
+  connecting: boolean;
+  saved: string;
+  remember: (address: string) => void;
   load: () => Promise<void>;
   cancel?: () => void;
 }) {
-  const [link, setLink] = useState('');
-  const [goal, setGoal] = useState('');
+  const [pending, plan] = useTyped<RepositorySetup | null>(repositorySetup, null);
+  const [link, setLink] = useState(saved || pending?.link || '');
+  const [goal, setGoal] = useState(pending?.goal ?? '');
   const [ongoing, setOngoing] = useState(false);
-  const kind = target(link).kind;
+  const parsed = target(link);
+  const { kind } = parsed;
+  const [checked, setChecked] = useState(false);
+  const invalid = checked && link.trim() && parsed.kind === 'none' && problem(parsed.why, null);
+  const address = useRef<HTMLInputElement>(null);
+  const action = useRef<HTMLInputElement>(null);
   const once = kind === 'repo' && !ongoing;
   const website = kind === 'site';
   const [liveUrl, setLiveUrl] = useState('');
@@ -236,7 +271,9 @@ function Add({
     setConfirmed(false);
   };
   const [selected, change] = useState<Autonomy>();
+  const [standardWebsite, setStandardWebsite] = useState(false);
   const choice = website ? websiteChoice(selected) : ongoing ? selected : undefined;
+  const publicCheck = website && !choice && !standardWebsite;
   const releases = !website && choice && automatic(choice, 'releases');
   const sends = choice?.sender;
   const [busy, setBusy] = useState(false);
@@ -250,6 +287,13 @@ function Add({
   const here = useRef(false);
   useEffect(() => {
     here.current = true;
+    // Consume the address once. Future visits to AI tools can be for another project.
+    if (pending) plan(null);
+    if (saved) {
+      remember('');
+      // App first moves to the page title. The form may be below a long list of projects.
+      if (!first) requestAnimationFrame(() => address.current?.focus());
+    }
     return () => {
       here.current = false;
     };
@@ -257,7 +301,10 @@ function Add({
 
   const updateLink = (value: string) => {
     setLink(value);
+    setChecked(false);
+    setTrouble(null);
     const next = target(value);
+    if (next.kind !== 'site' || !website) setStandardWebsite(false);
     if (next.kind !== 'site') return;
     // While typing github.com, the partial host can already look like a website.
     if ('github.com'.startsWith(next.host) && next.url.endsWith(next.host + '/')) return;
@@ -280,7 +327,19 @@ function Add({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
+    if (kind === 'none') {
+      setChecked(true);
+      address.current?.focus();
+      return;
+    }
     if ((once && !goal.trim()) || needsConfirmation) return;
+    if (connecting) {
+      if (website) remember(link);
+      else plan({ link, goal });
+      window.location.hash = hashOf({ at: 'tools' });
+      return;
+    }
     setBusy(true);
     setTrouble(null);
     const trimmedLive = website ? '' : (page ?? liveUrl.trim());
@@ -288,8 +347,9 @@ function Add({
     const why = await enter(
       link,
       async (given) => {
-        const added =
-          website && !choice
+        const added = publicCheck
+          ? await window.gritship.projects.add(given, undefined, 'website-once')
+          : website && !choice
             ? await window.gritship.projects.add(given)
             : await window.gritship.projects.add(
                 given,
@@ -325,48 +385,73 @@ function Add({
   };
 
   return (
-    <Panel title="Add a project">
+    <Panel title={first ? undefined : 'Add a project'} label="Add a project">
       <div className="body project-setup">
-        <div id="project-starts">
-          {first && !website && <p className="about">{LEAD}</p>}
-          {kind === 'none' && (
-            <p>
-              <strong>Find one bug</strong> in a GitHub repository. Choose a user action and inspect
-              one local fix before anything is pushed. Ongoing maintenance is optional.
-            </p>
-          )}
-          {once ? (
-            <>
+        <div id="project-starts" className={kind === 'none' ? 'intro' : undefined}>
+          <div className="project-guide">
+            {connecting ? (
+              <>
+                <h2>What happens next?</h2>
+                <p>
+                  {website
+                    ? 'Connect Claude Code to check the public pages on this site.'
+                    : once
+                      ? 'Connect an AI tool on this Mac. Then review your goal before starting a one-time check.'
+                      : 'Paste a GitHub project or choose a folder to check one action. A website link lets you check public pages.'}
+                </p>
+                <p className="hint">
+                  Nothing starts until you confirm the scan. This step only keeps your answers in
+                  this window.
+                </p>
+              </>
+            ) : kind === 'none' ? (
+              <>
+                <h2>What happens next?</h2>
+                <p>
+                  With <strong>Find one bug</strong>, pick one action to check. Review any fix
+                  before it goes to GitHub.
+                </p>
+                <p>For a website, Claude Code reads public pages and suggests improvements.</p>
+              </>
+            ) : once ? (
+              <>
+                <h2>What GritShip will check</h2>
+                <p>
+                  GritShip checks your Git and GitHub setup, then looks for a bug in the action you
+                  describe. Your project needs a test command.
+                </p>
+                <p>
+                  Any fix stays on this Mac until you choose to share it on GitHub. Automatic
+                  releases and outreach are off.
+                </p>
+                <p className="hint">
+                  Up to {ONE_LIMIT} AI tool starts on your plan, including retries. Your AI provider
+                  receives the request and the files the tool reads.
+                </p>
+              </>
+            ) : website ? (
+              <>
+                <h2>Website scan</h2>
+                <p>
+                  {publicCheck
+                    ? 'Claude Code reads public pages once and adds suggestions to Work. No recurring work or outreach.'
+                    : 'Agents can keep checking this site on your AI plan. ' +
+                      (sends
+                        ? 'Signal can send outreach from ' + sends.address + '.'
+                        : 'Any outreach stays in drafts.')}{' '}
+                  Website-only projects cannot change code or release it.
+                </p>
+              </>
+            ) : (
+              <h2>Ongoing maintenance</h2>
+            )}
+            {first && !website && !connecting && <p className="about">{LEAD}</p>}
+          </div>
+          {!connecting && !once && !website && (
+            <div className="maintenance">
               <p>
-                <strong>Find one bug</strong>
-              </p>
-              <p>
-                GritShip checks Git, GitHub CLI access and test support, then investigates one user
-                action. Up to {ONE_LIMIT} AI tool starts, including retries. It stops after one
-                local fix or a scan with no clear defect.
-              </p>
-              <p>
-                You decide whether to push the branch and open a PR. Merging, direct releases and
-                outreach are off.
-              </p>
-            </>
-          ) : website ? (
-            <>
-              <p>
-                <strong>Website scan</strong>
-              </p>
-              <p>
-                Claude Code can inspect public pages and draft outreach. Website-only projects
-                cannot change code or release it.
-              </p>
-            </>
-          ) : (
-            <>
-              <p>
-                <strong>
-                  {kind === 'none' && 'If you choose ongoing maintenance · '}
-                  {STARTS.plan}
-                </strong>
+                {kind === 'none' && <strong>Ongoing maintenance is optional. </strong>}
+                {STARTS.plan}
               </p>
               <ul className="bullets">
                 <li>{STARTS.checks}</li>
@@ -386,19 +471,25 @@ function Add({
                     : STARTS.mail}
                 </li>
               </ul>
-            </>
+            </div>
           )}
         </div>
         <div className="project-fields" ref={fields}>
           <form className="add-project" onSubmit={(event) => void submit(event)}>
             <div className="words">
-              <label htmlFor="link">Link to the repo or the website</label>
+              <label htmlFor="link">
+                {first ? 'GitHub project or website address' : 'Link to the repo or the website'}
+              </label>
               <div className="beside">
                 <input
+                  ref={address}
                   id="link"
                   type="text"
                   value={link}
+                  aria-invalid={invalid ? true : undefined}
+                  aria-describedby={invalid ? 'link-error' : 'link-help'}
                   onChange={(event) => updateLink(event.target.value)}
+                  onBlur={() => setChecked(true)}
                   placeholder="github.com/you/your-repo"
                   {...PLAIN}
                   autoFocus={first}
@@ -413,8 +504,27 @@ function Add({
                   Pick folder…
                 </button>
               </div>
+              {invalid ? (
+                <p className="note problem" id="link-error" role="alert">
+                  {invalid.text}
+                </p>
+              ) : (
+                <p id="link-help" className="hint">
+                  {website
+                    ? 'A website scan only reads public pages.'
+                    : 'Paste a link like github.com/you/your-repo or example.com. You can also pick a folder linked to GitHub.'}
+                </p>
+              )}
+              {!connecting && website && !claudeReady && (
+                <p className="note problem" role="status">
+                  <a href={hashOf({ at: 'tools' })} onClick={() => remember(link)}>
+                    Connect Claude Code
+                  </a>{' '}
+                  to scan this website. You can save the project now and scan it later.
+                </p>
+              )}
             </div>
-            {kind === 'repo' && (
+            {!connecting && kind === 'repo' && (
               <div className="words">
                 <label htmlFor="project-mode">What should GritShip do?</label>
                 <select
@@ -433,8 +543,9 @@ function Add({
             )}
             {once && (
               <div className="words">
-                <label htmlFor="goal">Which user action should work?</label>
+                <label htmlFor="goal">What should someone be able to do?</label>
                 <input
+                  ref={action}
                   id="goal"
                   type="text"
                   required
@@ -443,10 +554,27 @@ function Add({
                   value={goal}
                   onChange={(e) => setGoal(e.target.value)}
                   disabled={busy}
+                  aria-describedby="goal-help"
                 />
+                <div className="examples">
+                  <span id="goal-help">Use an example</span>
+                  {examples.map(([label, text]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setGoal(text);
+                        action.current?.focus();
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
-            {!website && (
+            {!connecting && !website && (!first || kind === 'repo') && (
               <div className="words">
                 <label htmlFor="add-live-url">Live website URL (optional)</label>
                 <input
@@ -488,9 +616,28 @@ function Add({
                 )}
               </div>
             )}
-            {(website || (kind === 'repo' && ongoing)) && (
-              <Automation choice={choice} change={change} locked={busy} repo={!website} />
-            )}
+            {!connecting &&
+              (website || (kind === 'repo' && ongoing)) &&
+              (website ? (
+                <details className="shut">
+                  <summary>
+                    Social and outreach automation ·{' '}
+                    {publicCheck ? 'Optional' : choice ? 'Custom settings' : 'Standard autopilot'}
+                  </summary>
+                  <Automation
+                    choice={choice}
+                    change={(next, once) => {
+                      change(next);
+                      setStandardWebsite(!next && !once);
+                    }}
+                    locked={busy}
+                    repo={false}
+                    oneTime={publicCheck}
+                  />
+                </details>
+              ) : (
+                <Automation choice={choice} change={change} locked={busy} repo />
+              ))}
             <div className="row">
               <button
                 type="submit"
@@ -498,7 +645,19 @@ function Add({
                 aria-describedby="project-starts"
                 disabled={busy || !link.trim() || (once && !goal.trim()) || needsConfirmation}
               >
-                {busy ? 'Adding…' : once ? 'Find one bug' : 'Add project'}
+                {connecting
+                  ? website
+                    ? 'Connect Claude Code'
+                    : 'Continue to AI setup'
+                  : busy
+                    ? 'Adding…'
+                    : once
+                      ? 'Find one bug'
+                      : website && !publicCheck
+                        ? 'Enable website automation'
+                        : website && claudeReady
+                          ? 'Scan website'
+                          : 'Add project'}
               </button>
               {cancel && (
                 <button
@@ -510,6 +669,7 @@ function Add({
                     updateLiveUrl('');
                     setGoal('');
                     setOngoing(false);
+                    setStandardWebsite(false);
                     change(undefined);
                     setTrouble(null);
                     cancel();
@@ -550,11 +710,17 @@ function Add({
 /** The projects on this Mac, and the form for a new one. */
 export function ProjectsScreen({ ai, projects, said, load }: Projects) {
   const [seen, setSeen] = useState<ReadonlyMap<string, Seen>>(new Map());
-  const [adding, setAdding] = useState(false);
+  const [saved, remember] = useTyped(websiteSetup, '');
+  const [repository] = useTyped<RepositorySetup | null>(repositorySetup, null);
+  const [returning] = useState(!!repository || !!saved);
+  const [adding, setAdding] = useState(!!saved);
   const button = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLDivElement>(null);
   const listed = !!projects?.length;
+  const first = projects?.length === 0;
+  const connecting = first && ai.models === null;
   const cancel = () => {
+    if (saved) remember('');
     setAdding(false);
     button.current?.focus();
   };
@@ -570,7 +736,23 @@ export function ProjectsScreen({ ai, projects, said, load }: Projects) {
 
   return (
     <>
-      <Head title="All projects">
+      {first && (
+        <Steps
+          current={connecting ? 1 : returning ? 3 : 2}
+          labels={connecting || returning ? PROJECT_STEPS : undefined}
+        />
+      )}
+      <Head
+        title={
+          connecting
+            ? 'Choose your project'
+            : first && returning
+              ? 'Review your project'
+              : first
+                ? 'Add your first project'
+                : 'All projects'
+        }
+      >
         {listed && ai.models !== null && (
           <button
             ref={button}
@@ -591,7 +773,7 @@ export function ProjectsScreen({ ai, projects, said, load }: Projects) {
       </Head>
       <Said line={said ? { text: said, problem: true } : null} />
       {projects && projects.length > 0 && <Listed projects={projects} ai={ai} seen={seen} />}
-      {ai.models === null ? (
+      {!connecting && ai.models === null ? (
         <p className="note">
           Saved projects are available. <a href="#/tools">Connect an AI tool</a> to start new work.
         </p>
@@ -602,7 +784,11 @@ export function ProjectsScreen({ ai, projects, said, load }: Projects) {
       ) : (
         <div ref={form} id="add-project" hidden={listed && !adding}>
           <Add
-            first={projects?.length === 0}
+            first={first}
+            connecting={connecting}
+            claudeReady={ai.claude.ready}
+            saved={saved}
+            remember={remember}
             cancel={listed ? cancel : undefined}
             load={async () => {
               // A first project can be added with a URL warning. Keep it visible after the list loads.

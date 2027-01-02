@@ -1,17 +1,17 @@
 import { useState, type ReactNode, type FormEvent } from 'react';
 import { Compare } from './Compare';
-import type { ReviewItem } from './ReviewQueue';
+import { cause, evidence as delivery, type ReviewItem } from './ReviewQueue';
 import type { Priority, TaskKind } from '../../shared/board';
-import { waitingForStep } from '../../shared/initiative';
+import { canWorkOnce, passed, waitingForStep } from '../../shared/initiative';
 import { repairDependencies } from '../../shared/sentinel';
 import { Evidence } from './Evidence';
 import { Initiative } from './Initiative';
 import { RelatedMail } from './InboxTools';
 import { standing, steps, waitsForYou, waitingDecisions, type Stage } from './counting';
 import { working, type Desk, type Screen } from './desk';
-import { plain, refusal, stopped, watched } from './forging';
+import { named, plain, refusal, remedy, second, ship, stopped, watched } from './forging';
 import { Icon } from './Icon';
-import { By, Columns, Elapsed, Head, nameOf, Panel, Said, Stop, Two } from './Parts';
+import { By, Columns, Elapsed, Head, More, nameOf, Panel, Said, Stop, Two } from './Parts';
 import {
   clock,
   doer,
@@ -27,11 +27,13 @@ import {
   workerOf,
 } from './planning';
 import { to } from './route';
+import { passed as checkResult } from './running';
 import { Standing } from './Standing';
 import { hint, wait } from './steering';
 import { began } from './surveying';
 import { day } from './telling';
 import { spot, useTyped, without } from './typed';
+import { backToWork } from './TasksScreen';
 import { Next, Work } from './Work';
 import './tasks.css';
 
@@ -145,12 +147,12 @@ export function TaskScreen({
   id,
   studio,
 }: Screen & { id: number; studio?: { queue: ReactNode; item: ReviewItem } }) {
-  const [tab, setTab] = useState<'preview' | 'files' | 'checks' | 'task' | null>(null);
+  const [tab, setTab] = useState<'summary' | 'preview' | 'files' | 'checks' | 'task' | null>(null);
   const { project, acts } = desk;
   const { facts, doing, said } = state;
   const { board, forge, beacon, helm, release } = facts;
   const task = board?.tasks.find((one) => one.id === id);
-  const back = { href: to(project.name, { on: 'tasks', tab: 'open' }), text: 'Tasks' };
+  const back = backToWork(desk, id);
   // Null while the form is shut. It holds only the parts that the user changed: Helm can have
   // changed another part since the form was opened, and saving must not undo that.
   const [edit, setEdit] = useTyped<Partial<Record<Part, string>> | null>(
@@ -190,7 +192,8 @@ export function TaskScreen({
   // A change of the user is quick, and one goes on at a time.
   const locked = doing.task !== undefined;
   const busy = working(state);
-  const approval = standing(task, facts)?.kind === 'approval';
+  const issue = standing(task, facts)?.kind;
+  const approval = issue === 'approval';
   const dependency = waitingForStep(board?.tasks ?? [], id);
   const investigation = helm?.one?.task === id ? helm.one : undefined;
   const smith = {
@@ -237,6 +240,8 @@ export function TaskScreen({
       ? task.notes?.findLast((note) => note.by === 'helm')
       : undefined;
 
+  const saved = task.by === 'you' && !task.forged && !approval && active.task !== id;
+  const evidence = !task.outside && <Evidence task={task} strategy={helm?.strategy} />;
   const description = (
     <>
       <dl className="parts">
@@ -288,23 +293,114 @@ export function TaskScreen({
           </div>
         )}
       </dl>
-      {!task.outside && <Evidence task={task} strategy={helm?.strategy} />}
+      {saved && evidence ? <More title="How to check this task">{evidence}</More> : evidence}
       <p className="about">{task.closed ? ending(task.closed) : doer(task)}</p>
     </>
   );
-  const action =
+  const permission = !helm?.one && project.repo && !task.outside && (
+    <label className="check">
+      <input
+        type="checkbox"
+        checked={task.auto}
+        disabled={locked}
+        onChange={(event) => void acts.editTask(id, { auto: event.target.checked })}
+      />
+      <span>{saved ? 'Ready for Autopilot' : who + ' can do this alone'}</span>
+    </label>
+  );
+  const made = task.forged?.ok ? task.forged : undefined;
+  const checks = made?.checks;
+  const hold = watched(made);
+  const review = second(made);
+  const pushing = Boolean(ship(made));
+  const failed =
+    issue === 'check' || (made?.checks?.ran && made.checks.workflow?.status === 'failed');
+  const existing = checks?.ran && !failed && checks.steps.some((step) => !step.ok && step.alone);
+  const manual = !helm?.one && !!project.repo && canWorkOnce(task);
+  const correct = !helm?.one && pushing && issue === 'check' && remedy(task, project, manual);
+  const once = manual && !made && active.task !== id && !question;
+  const effects = manual ? (
+    'Uses your AI plan and keeps the change on this Mac for review. Automatic assignment stays off.'
+  ) : (
+    <>
+      Uses your AI plan and can push changes to GitHub.
+      {release?.on ? ' Automatic releases are on.' : ' You control the merge.'}
+    </>
+  );
+  const sharing = (
+    <>
+      Pushing sends the change to a separate branch on GitHub.{' '}
+      {helm?.sentinel?.requirePull && 'GritShip will also try to open a pull request. '}
+      {release?.on ? 'Automatic releases are on.' : 'It leaves the main branch unchanged.'}
+    </>
+  );
+  const secondary = pushing && (!passed(checks) || !!hold || !!review?.open || !!failed);
+  const next = (
+    <Next
+      {...smith}
+      secondary={secondary}
+      one={helm?.one}
+      requirePull={helm?.sentinel?.requirePull}
+      push={() => acts.forge(id, 'push')}
+      page={() => acts.pull(id)}
+    />
+  );
+  const decision =
     investigation?.phase === 'stopped' && !task.closed ? (
       <a href={to(project.name, { on: 'overview' })} className="button primary">
-        Resume in Harbor
+        Resume in Today
       </a>
     ) : (
-      <Next
-        {...smith}
-        one={helm?.one}
-        push={() => acts.forge(id, 'push')}
-        page={() => acts.pull(id)}
-      />
+      <>
+        {once && (
+          <button
+            type="button"
+            className="button primary"
+            disabled={smith.locked || !!smith.stop || active.task !== null || !!edit}
+            onClick={() =>
+              worker === 'beacon' ? acts.beaconWork(id, 'local') : acts.forge(id, 'code', 'local')
+            }
+          >
+            Start now
+          </button>
+        )}
+        {correct && (
+          <button
+            type="button"
+            className="button primary"
+            disabled={smith.locked || !!smith.stop || active.task !== null}
+            onClick={() => (manual ? acts.forge(id, 'fix', 'local') : acts.forge(id, 'fix'))}
+          >
+            Fix and recheck
+          </button>
+        )}
+        {secondary && !helm?.one ? (
+          <details className="push-override">
+            <summary>More actions</summary>
+            <div>
+              <p>
+                {failed && <strong>Review the failed checks before pushing. </strong>}
+                {sharing}
+              </p>
+              {next}
+            </div>
+          </details>
+        ) : (
+          next
+        )}
+      </>
     );
+  const prompt = (once || (pushing && active.task !== id && !helm?.one)) && !task.closed;
+  const action = !prompt && decision;
+  const blockedBy =
+    active.task !== null && active.task !== id ? (
+      <p>
+        <a href={to(project.name, { on: 'task', id: active.task })}>
+          {nameOf(atWork)} is working on task {active.task}
+        </a>
+        . {once ? 'You can start when it finishes.' : 'You can push when it finishes.'}
+      </p>
+    ) : null;
   const feedback = (
     <>
       <Said
@@ -314,6 +410,58 @@ export function TaskScreen({
         ]}
       />
       <RelatedMail project={project.name} state={state} task={task} />
+      {prompt && (
+        <section className="task-decision" aria-label="Next step">
+          <div className="decision-copy">
+            <strong>
+              {once
+                ? 'Start this task once'
+                : made?.pushed && !made.pushed.ok
+                  ? 'Push unsuccessful · Check GitHub before retrying'
+                  : existing
+                    ? 'Existing check failure · Only on this Mac'
+                    : failed
+                      ? 'Check failed · Only on this Mac'
+                      : hold || review?.open
+                        ? 'Review needed · Only on this Mac'
+                        : !passed(checks)
+                          ? 'Checks incomplete · Only on this Mac'
+                          : 'Checks passed · Only on this Mac'}
+            </strong>
+            {failed && cause(task) && <p>{cause(task)}</p>}
+            {existing && (
+              <p>
+                This check also failed without this change. Review the original failure before
+                pushing.
+              </p>
+            )}
+            {blockedBy ??
+              (once && edit ? (
+                <p>Save or cancel your edits before starting.</p>
+              ) : (once || correct) && smith.stop ? (
+                <p>{smith.stop}</p>
+              ) : null)}
+            <p className="hint">{correct || once ? effects : sharing}</p>
+          </div>
+          <div className="row">{decision}</div>
+        </section>
+      )}
+      {made?.pushed?.ok && (
+        <p className="delivery-note">
+          {delivery(task)}
+          {made.opened && !made.opened.ok && ' · Couldn’t open the pull request'}
+        </p>
+      )}
+      {investigation?.phase === 'review' &&
+        !task.closed &&
+        task.forged?.ok &&
+        !task.forged.pushed?.ok &&
+        !task.forged.cleared && (
+          <p className="note">
+            <strong>Open PR</strong> sends this branch to GitHub for review in a pull request. You
+            decide whether to merge the changes.
+          </p>
+        )}
       {approval && (
         <p className="note" role="status">
           {approvalNote()}
@@ -363,14 +511,18 @@ export function TaskScreen({
       />
     </Panel>
   );
-  const made = task.forged?.ok ? task.forged : null;
   const pictures = made?.pictures;
   const selected = tab === 'preview' && !pictures?.ok ? null : tab;
-  const issue = standing(task, facts)?.kind;
   const view =
     studio && made
       ? (selected ??
-        (issue === 'release' || issue === 'check' ? 'checks' : pictures?.ok ? 'preview' : 'files'))
+        (issue === 'release' || failed || (made.pushed && !made.pushed.ok)
+          ? 'checks'
+          : question
+            ? 'task'
+            : pictures?.ok
+              ? 'preview'
+              : 'summary'))
       : 'task';
   const work = (
     <Work
@@ -381,7 +533,7 @@ export function TaskScreen({
       live={release?.on ? (release.url ?? '') : null}
       script={release?.script}
       check={() => acts.forge(id, 'checks')}
-      mend={() => acts.forge(id, 'fix')}
+      mend={!correct ? () => acts.forge(id, 'fix') : undefined}
       discard={() => acts.discard(id)}
       patch={(path) => acts.patch(id, path)}
       reveal={typeof acts?.reveal === 'function' ? () => acts.reveal(id) : undefined}
@@ -402,13 +554,23 @@ export function TaskScreen({
   );
   if (studio) {
     const { queue, item } = studio;
-    const checks = made?.checks;
-    const hold = watched(made ?? undefined);
+    const [result, problem] = checkResult(checks);
+    const update =
+      made &&
+      task.notes?.findLast((note) => note.by === (made.worker ?? 'forge') && note.at >= made.at);
+    const fileCount = made ? made.files.length + made.more : 0;
     return (
       <div className="studio">
         <aside>
           {queue}
-          {comments}
+          {!question && (
+            <details className="shut review-comment">
+              <summary>
+                {task.notes?.length ? 'Comments (' + task.notes.length + ')' : 'Leave a comment'}
+              </summary>
+              {comments}
+            </details>
+          )}
         </aside>
         <section className="review-pane">
           <div className="review-head">
@@ -438,6 +600,13 @@ export function TaskScreen({
           )}
           {made && (
             <div className="tabs" role="group" aria-label="Review change">
+              <button
+                type="button"
+                aria-pressed={view === 'summary'}
+                onClick={() => setTab('summary')}
+              >
+                Summary
+              </button>
               {pictures?.ok && (
                 <button
                   type="button"
@@ -455,14 +624,60 @@ export function TaskScreen({
                 aria-pressed={view === 'checks'}
                 onClick={() => setTab('checks')}
               >
-                <Icon name="check" /> Checks {checks?.ran && checks.steps.length}
+                <Icon name={problem ? 'warn' : 'check'} /> Checks{' '}
+                {checks?.ran && checks.steps.length}
               </button>
               <button type="button" aria-pressed={view === 'task'} onClick={() => setTab('task')}>
                 <Icon name="tasks" /> Task
               </button>
             </div>
           )}
-          {view === 'preview' && pictures?.ok ? (
+          {view === 'summary' && made ? (
+            <div className="review-summary">
+              {update && (
+                <div>
+                  <h2>From {nameOf(made.worker ?? 'forge')}</h2>
+                  <p>{update.text}</p>
+                </div>
+              )}
+              {(task.why || task.todo) && (
+                <div>
+                  <h2>{task.why ? 'Why this matters' : 'What was requested'}</h2>
+                  <p>{task.why || task.todo}</p>
+                </div>
+              )}
+              {task.done && (
+                <div>
+                  <h2>What to verify</h2>
+                  <p>{task.done}</p>
+                </div>
+              )}
+              <button type="button" onClick={() => setTab('checks')}>
+                <Icon name={problem ? 'warn' : 'list'} />
+                <span>
+                  Project checks<small className={problem ? 'bad' : undefined}>{result}</small>
+                </span>
+                <Icon name="right" />
+              </button>
+              {review?.open && (
+                <p className="note problem">{review.said} See Checks for details.</p>
+              )}
+              <button type="button" onClick={() => setTab('files')}>
+                <Icon name="code" />
+                <span>
+                  {fileCount === 1 ? '1 file changed' : fileCount + ' files changed'}
+                  <small>
+                    {made.files
+                      .slice(0, 3)
+                      .map((file) => named(file.path))
+                      .join(', ')}
+                    {fileCount > 3 && '…'}
+                  </small>
+                </span>
+                <Icon name="right" />
+              </button>
+            </div>
+          ) : view === 'preview' && pictures?.ok ? (
             <Compare
               studio
               key={pictures.at}
@@ -473,7 +688,7 @@ export function TaskScreen({
             />
           ) : view === 'task' ? (
             <>
-              {question && <p className="note">{question.text}</p>}
+              {question && comments}
               <Panel title="Task">
                 <div className="body">{description}</div>
               </Panel>
@@ -494,7 +709,7 @@ export function TaskScreen({
             className="button"
             href={to(project.name, { on: 'studio', item: { kind: 'task', id } })}
           >
-            <Icon name="studio" /> Review in Studio
+            <Icon name="studio" /> Review queue
           </a>
         )}
         {nextWaiting && (
@@ -512,19 +727,31 @@ export function TaskScreen({
             Open again
           </button>
         ) : (
-          <div className="row" role="group" aria-label="Close the task">
-            {(['done', 'unwanted'] as const).map((as) => (
-              <button
-                key={as}
-                type="button"
-                className="button"
-                disabled={locked}
-                onClick={() => acts.close(id, as)}
-              >
-                {verdict(as)}
-              </button>
-            ))}
-          </div>
+          <details className="push-override close-task">
+            <summary>Close task</summary>
+            <div>
+              <p>
+                Close this item on the board. This won’t publish any changes.
+                {task.forged?.ok &&
+                  (task.forged.pushed?.ok
+                    ? ' The copy on GitHub stays available. GritShip can remove the work folder if it holds no other changes.'
+                    : ' Your unpublished changes stay on this Mac until you discard them.')}
+              </p>
+              <div className="row" role="group" aria-label="Close the task">
+                {(['done', 'unwanted'] as const).map((as) => (
+                  <button
+                    key={as}
+                    type="button"
+                    className="button"
+                    disabled={locked}
+                    onClick={() => acts.close(id, as)}
+                  >
+                    {verdict(as)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </details>
         )}
         {active.task === id && typeof acts?.stop === 'function' && (
           <>
@@ -616,62 +843,67 @@ export function TaskScreen({
                 </form>
               ) : (
                 <div className="body">
-                  {!task.closed && (
-                    <div className="task-controls">
-                      <label className="inline-field">
-                        <span>Priority</span>
-                        <select
-                          aria-label="Priority"
-                          value={task.priority}
-                          disabled={locked}
-                          onChange={(event) => {
-                            const priority = PRIORITIES.find((p) => p === event.target.value);
-                            if (priority) void acts.editTask(id, { priority });
-                          }}
-                        >
-                          {PRIORITIES.map((one) => (
-                            <option key={one} value={one}>
-                              {rank(one)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      {project.repo && (
-                        <label className="inline-field">
-                          <span>Type</span>
-                          <select
-                            aria-label="Task type"
-                            value={kind}
-                            disabled={locked}
-                            onChange={(event) => {
-                              const next = KINDS.find((k) => k.value === event.target.value)?.value;
-                              if (next) void acts.editTask(id, { kind: next });
-                            }}
-                          >
-                            {KINDS.map((one) => (
-                              <option key={one.value} value={one.value}>
-                                {one.label}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                      {project.repo && !task.outside && (
-                        <label className="check">
-                          <input
-                            type="checkbox"
-                            checked={task.auto}
-                            disabled={locked}
-                            onChange={(event) =>
-                              void acts.editTask(id, { auto: event.target.checked })
-                            }
-                          />
-                          <span>{`${who} can do this alone`}</span>
-                        </label>
-                      )}
-                    </div>
-                  )}
                   {description}
+                  {!task.closed && (
+                    <>
+                      {saved && permission && (
+                        <div className="saved-task">
+                          {permission}
+                          <p className="hint">
+                            {task.auto
+                              ? 'You can start ' + who + ' now or let Autopilot assign this task.'
+                              : 'Select this to let Autopilot start the task automatically. You can also start it once without selecting this.'}
+                          </p>
+                        </div>
+                      )}
+                      <details className="shut task-settings">
+                        <summary>Task settings</summary>
+                        <div className="task-controls">
+                          <label className="inline-field">
+                            <span>Priority</span>
+                            <select
+                              aria-label="Priority"
+                              value={task.priority}
+                              disabled={locked}
+                              onChange={(event) => {
+                                const priority = PRIORITIES.find((p) => p === event.target.value);
+                                if (priority) void acts.editTask(id, { priority });
+                              }}
+                            >
+                              {PRIORITIES.map((one) => (
+                                <option key={one} value={one}>
+                                  {rank(one)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          {project.repo && (
+                            <label className="inline-field">
+                              <span>Type</span>
+                              <select
+                                aria-label="Task type"
+                                value={kind}
+                                disabled={locked}
+                                onChange={(event) => {
+                                  const next = KINDS.find(
+                                    (k) => k.value === event.target.value,
+                                  )?.value;
+                                  if (next) void acts.editTask(id, { kind: next });
+                                }}
+                              >
+                                {KINDS.map((one) => (
+                                  <option key={one.value} value={one.value}>
+                                    {one.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                          {!saved && permission}
+                        </div>
+                      </details>
+                    </>
+                  )}
                 </div>
               )}
             </Panel>

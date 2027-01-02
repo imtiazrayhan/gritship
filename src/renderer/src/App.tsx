@@ -111,7 +111,7 @@ export function App() {
   }, [ask]);
 
   const savedProjects = !!projects?.length;
-  const route = shown(asked, ai, fault !== null, savedProjects);
+  const route = shown(asked, ai, fault !== null, savedProjects, projects?.length === 0);
   const known = ai !== null;
   const answered = fresh !== null;
   const landed = useRef(false);
@@ -194,7 +194,7 @@ export function App() {
     return () => window.removeEventListener('focus', onFocus);
   }, [route?.at, ai?.models, asking, ask]);
 
-  if (!route) {
+  if (!route || (!asked && ai && !ai.models && projects === null && !unlisted)) {
     return (
       <Shell side={<Side />}>
         <p className="note" role="status">

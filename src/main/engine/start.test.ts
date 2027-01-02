@@ -32,7 +32,7 @@ import { known as releaseOf, turn as turnRelease } from './release';
 import { policy } from './sentinelPolicy';
 import { known as servicesOf, turnGithub, turnSpeed } from './services';
 import { known as signalOf } from './signal';
-import { add, known, read, type Io } from './start';
+import { add, known, read, resumeOne, type Io } from './start';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -194,6 +194,39 @@ function origin(): string {
 
 describe('Find one bug', () => {
   const goal = 'A buyer completes checkout';
+  it('starts a new action only from the displayed clean result and keeps both in Work after maintenance', async () => {
+    const { io, root, put, good } = world();
+    const scan = vi.fn(async (name: string, action: string) => {
+      put(name, 'board.json', { tasks: [], last: { ...good(0), summary: action.repeat(100) } });
+      return boardOf(name, root);
+    });
+    const run = { ...io, preflight: async () => null, scan };
+    await add(REPO, run, undefined, { mode: 'once', goal });
+    const get = () => helmOf('thing', root);
+    await vi.waitFor(() => expect(get().one?.phase).toBe('clean'));
+    expect(get().results).toMatchObject([{ goal, detail: expect.stringContaining('No new') }]);
+    const next = { previous: goal, goal: 'Sign in with email' };
+    for (const bad of [
+      { ...next, previous: 'stale' },
+      { ...next, goal: ' ' },
+      { ...next, goal: 'a'.repeat(301) },
+      true,
+    ]) {
+      resumeOne('thing', run, undefined, bad);
+      expect(get().one?.phase).toBe('clean');
+    }
+    resumeOne('thing', run, undefined, next);
+    resumeOne('thing', run, undefined, next);
+    await vi.waitFor(() => expect(get().one).toMatchObject({ phase: 'clean', goal: next.goal }));
+    expect(scan.mock.calls.map((x) => x[1])).toEqual([goal, next.goal]);
+    expect(get().on).toBe(false);
+    expect(turn('thing', true, root).on).toBe(true);
+    expect(get().one).toBeUndefined();
+    expect(get().results?.map((x) => x.goal)).toEqual([next.goal, goal]);
+    put('thing', 'scan-results.json', [{ goal: 'forged', detail: 'invalid', used: -1, at: 'bad' }]);
+    expect(get().results).toBeUndefined();
+  });
+
   it.each(['clean', 'missing tests', 'unproved'] as const)(
     'stops after a %s result without recurring work',
     async (result) => {
@@ -1427,6 +1460,22 @@ describe('the defaults of a new project', () => {
       expect(servicesOf('thing', root).speed).toBe(false);
     },
   );
+
+  it('checks public pages once without scheduling any work or outreach', async () => {
+    const { root, io, order, over } = world();
+    expect((await add(REPO, io, undefined, 'website-once')).ok).toBe(false);
+    expect((await add(SITE, io, undefined, 'website-once')).ok).toBe(true);
+    await over(SITE);
+    expect(known(SITE, root).starts).toBeUndefined();
+    expect(helmOf(SITE, root)).toMatchObject({
+      on: false,
+      signal: { on: false },
+      beacon: { on: false },
+    });
+    expect(boardOf(SITE, root).last).toMatchObject({ ok: true, added: 2 });
+    await tick({ ...io.helm, root, pulls: async () => [] });
+    expect(order).toEqual(['read example.com', 'radar example.com']);
+  });
 
   it('measures a website without enabling repository work or release', async () => {
     const { root, io, order, over } = world();

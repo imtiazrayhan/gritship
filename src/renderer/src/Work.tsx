@@ -152,7 +152,7 @@ interface Smith {
   start: () => void;
 }
 
-/** The one thing that comes next for a task, as the filled button of its screen. */
+/** The main task action stays available when a review calls for attention first. */
 export function Next({
   task,
   project,
@@ -164,7 +164,11 @@ export function Next({
   push,
   page,
   one,
+  secondary = false,
+  requirePull,
 }: Smith & {
+  secondary?: boolean;
+  requirePull?: boolean;
   /** Commits the change and pushes its branch to GitHub. */
   push: () => void;
   /** Opens the pull request on GitHub, or the page there on which it is made. */
@@ -181,8 +185,21 @@ export function Next({
     code: { off: !!one || busy || stop !== null, does: start },
   }[what.act];
   return (
-    <button type="button" className="button primary" disabled={off} onClick={does}>
-      {one && what.act === 'push' ? 'Open PR' : what.text}
+    <button
+      type="button"
+      className={secondary ? 'button' : 'button primary'}
+      disabled={off}
+      onClick={does}
+    >
+      {what.act !== 'push'
+        ? what.text
+        : one
+          ? 'Open PR'
+          : requirePull
+            ? 'Push and open pull request'
+            : requirePull === false
+              ? 'Push branch to GitHub'
+              : what.text}
     </button>
   );
 }
@@ -469,7 +486,9 @@ export function Work({
                 {cure && (
                   <button
                     type="button"
-                    className="button"
+                    className={
+                      view === 'checks' && !change.pushed?.ok ? 'button primary' : 'button'
+                    }
                     disabled={busy || stop !== null}
                     onClick={mend}
                   >

@@ -10,8 +10,11 @@ import { permissions } from '../../shared/autonomy';
 import { LEAD } from './adding';
 import { type Desk, LOOK } from './desk';
 import { unturned } from './forging';
+import { screen as sample } from './agentsFixture';
 import * as page from './pressFixture';
 import { enter, Listed, ProjectsScreen, watch, type Seen } from './ProjectsScreen';
+import { ToolsScreen } from './ToolsScreen';
+import { forget } from './typed';
 
 vi.mock('react', async (real) => (await import('./pressFixture')).holding(await real()));
 vi.mock('react/jsx-dev-runtime', async (real) =>
@@ -349,6 +352,181 @@ it.each(['full', 'custom'] as const)(
 
 describe('the live website URL of a new project', () => {
   afterEach(() => vi.unstubAllGlobals());
+  it('keeps the first project and checkout goal through tool setup without starting a scan', async () => {
+    const given = vi.fn();
+    const location = { hash: '#/projects' };
+    vi.stubGlobal('window', { location, gritship: { projects: { add: given } } });
+    const before = (
+      <ProjectsScreen
+        ai={{ ...ai, models: null }}
+        projects={[]}
+        said={null}
+        load={async () => {}}
+      />
+    );
+    expect(page.drawn(before)).toContain('Choose your project');
+    await page.does(
+      page.part('input', (p) => p.id === 'link'),
+      'onChange',
+      'github.com/o/thing',
+    );
+    page.drawn(before);
+    await page.press('Checkout');
+    page.drawn(before);
+    await page.does(page.part('form'), 'onSubmit');
+    expect(location.hash).toBe('#/tools');
+    page.reset();
+    const tools = page.drawn(
+      <ToolsScreen ai={sample().ai} hasProjects={false} asking={null} said={null} ask={() => {}} />,
+    );
+    expect(tools).toContain('Review project');
+    page.reset();
+    const after = page.drawn(
+      <ProjectsScreen ai={ai} projects={[]} said={null} load={async () => {}} />,
+    );
+    expect(after).toContain('aria-current="step">3. First scan');
+    expect(after).toContain('value="github.com/o/thing"');
+    expect(after).toContain('value="A buyer can complete checkout"');
+    expect(given).not.toHaveBeenCalled();
+    forget('');
+  });
+
+  it('asks for one link first, then offers editable examples without starting work', async () => {
+    const given = vi.fn();
+    vi.stubGlobal('window', { gritship: { projects: { add: given } } });
+    const screen = <ProjectsScreen ai={ai} projects={[]} said={null} load={async () => {}} />;
+    const first = page.drawn(screen);
+    expect(first).toContain('aria-current="step">2. Add project');
+    expect(first).not.toContain('id="add-live-url"');
+    await page.does(
+      page.part('input', (p) => p.id === 'link'),
+      'onChange',
+      'github.com/o/thing',
+    );
+    expect(page.drawn(screen)).toContain('id="add-live-url"');
+    await page.press('Checkout');
+    page.drawn(screen);
+    expect(page.part('input', (p) => p.id === 'goal').value).toBe('A buyer can complete checkout');
+    expect(page.part('button', (p) => p.type === 'submit').disabled).toBe(false);
+    expect(given).not.toHaveBeenCalled();
+    await page.does(
+      page.part('input', (p) => p.id === 'goal'),
+      'onChange',
+      'Pay with a gift card',
+    );
+    page.drawn(screen);
+    await page.does(page.part('form'), 'onSubmit');
+    expect(given).toHaveBeenCalledWith('github.com/o/thing', undefined, {
+      mode: 'once',
+      goal: 'Pay with a gift card',
+    });
+  });
+
+  it('explains an incomplete GitHub link at the field and clears the error on correction', async () => {
+    const given = vi.fn();
+    vi.stubGlobal('window', { gritship: { projects: { add: given } } });
+    const screen = <ProjectsScreen ai={ai} projects={[]} said={null} load={async () => {}} />;
+    page.drawn(screen);
+    await page.does(
+      page.part('input', (p) => p.id === 'link'),
+      'onChange',
+      'github.com/o',
+    );
+    page.drawn(screen);
+    await page.does(page.part('form'), 'onSubmit');
+    const error = page.drawn(screen);
+    expect(given).not.toHaveBeenCalled();
+    expect(error).toContain('Add the name of the repo');
+    const link = page.part('input', (p) => p.id === 'link');
+    expect(link['aria-invalid']).toBe(true);
+    expect(link['aria-describedby']).toBe('link-error');
+    await page.does(link, 'onChange', 'github.com/o/thing');
+    expect(page.drawn(screen)).not.toContain('link-error');
+  });
+
+  it('points to AI tools before a website-only project is added without Claude Code', async () => {
+    const other = { ...ai, claude: { ...ai.claude, ready: false } };
+    const screen = <ProjectsScreen ai={other} projects={[]} said={null} load={async () => {}} />;
+    page.drawn(screen);
+    await page.does(
+      page.part('input', (p) => p.id === 'link'),
+      'onChange',
+      'example.com',
+    );
+    expect(page.drawn(screen)).toContain('href="#/tools">Connect Claude Code</a>');
+    await page.does(
+      page.part('input', (p) => p.id === 'link'),
+      'onChange',
+      'github.com/o/thing',
+    );
+    expect(page.drawn(screen)).not.toContain('Connect Claude Code');
+  });
+
+  it('keeps the website address through Claude setup and forgets it on cancel', async () => {
+    const other = {
+      ...ai,
+      claude: { ...ai.claude, version: null, ready: false },
+      agy: { ready: true, version: '1' },
+    } as AiState;
+    const screen = (
+      <ProjectsScreen ai={other} projects={[code]} said={null} load={async () => {}} />
+    );
+    try {
+      page.drawn(screen);
+      await page.does(
+        page.part('input', (p) => p.id === 'link'),
+        'onChange',
+        'example.com',
+      );
+      page.drawn(screen);
+      await page.does(
+        page.part('a', (p) => p.children === 'Connect Claude Code'),
+        'onClick',
+      );
+      page.reset();
+      const setup = page.drawn(<ToolsScreen ai={other} asking={null} said={null} ask={() => {}} />);
+      expect(setup).toContain('Install Claude Code');
+      expect(setup).toContain('href="#/projects">Return to project setup');
+      page.reset();
+      const back = page.drawn(screen);
+      expect(back).not.toContain('id="add-project" hidden');
+      expect(page.part('input', (p) => p.id === 'link').value).toBe('example.com');
+      await page.press('Cancel');
+      page.reset();
+      expect(page.drawn(screen)).toContain('id="add-project" hidden');
+      expect(page.part('input', (p) => p.id === 'link').value).toBe('');
+    } finally {
+      forget('');
+    }
+  });
+
+  it.each(['once', 'standard'])(
+    'submits the chosen website check with %s permissions',
+    async (mode) => {
+      const given = vi.fn(async () => ({ ok: true, project: site }));
+      vi.stubGlobal('window', { gritship: { projects: { add: given } } });
+      const view = <ProjectsScreen ai={ai} projects={[]} said={null} load={async () => {}} />;
+      page.drawn(view);
+      await page.does(
+        page.part('input', (p) => p.id === 'link'),
+        'onChange',
+        'example.com',
+      );
+      const html = page.drawn(view);
+      expect(html).toContain('No recurring work or outreach');
+      const options = page.part('select', (p) => p.id === 'website-automation');
+      expect(options.value).toBe('once');
+      if (mode === 'standard') {
+        await page.does(options, 'onChange', 'standard');
+        expect(page.drawn(view)).toContain('Enable website automation');
+      }
+      await page.does(page.part('form'), 'onSubmit');
+      expect(given.mock.calls).toEqual([
+        mode === 'once' ? ['example.com', undefined, 'website-once'] : ['example.com'],
+      ]);
+    },
+  );
+
   it('defaults a repository to a focused local investigation, and keeps repository work out of a website scan', async () => {
     const given = vi.fn(async () => ({ ok: true, project: code }));
     vi.stubGlobal('window', { gritship: { projects: { add: given } } });
@@ -776,8 +954,9 @@ describe('the live website URL of a new project', () => {
     );
     expect(page.drawn(screen)).not.toContain('id="verify-page"');
     expect(page.part('button', (p) => p.type === 'submit').disabled).toBe(false);
+    expect(page.part('select', (p) => p.id === 'website-automation').value).toBe('once');
     await page.does(page.part('form'), 'onSubmit');
-    expect(given.mock.calls).toEqual([['example.com']]);
+    expect(given.mock.calls).toEqual([['example.com', undefined, 'website-once']]);
   });
 
   const add = async (result: () => Promise<Added>) => {
@@ -857,13 +1036,13 @@ describe('watch', () => {
 
   /** A stand-in for the app: each part answers for a project, and nothing else can be asked. */
   const standIn = (known: (name: string, part: string) => Promise<unknown>) => {
-    const parts = ['board', 'helm', 'forge', 'beacon', 'signal', 'agents'];
+    const parts = ['board', 'helm', 'forge', 'beacon', 'signal', 'agents', 'sentinel'];
     return Object.fromEntries(
       parts.map((part) => [part, { known: (name: string) => known(name, part) }]),
     ) as unknown as Parameters<typeof watch>[0];
   };
 
-  it('asks for the six parts of each project at once and then every 10 seconds, until it is stopped', async () => {
+  it('includes the saved pull request report with the other six parts of each project at once and then every 10 seconds, until it is stopped', async () => {
     vi.useFakeTimers();
     const asked: string[] = [];
     const heard: string[] = [];
@@ -873,18 +1052,18 @@ describe('watch', () => {
     });
     const stop = watch(app, ['a', 'b'], (name, { facts }) => {
       heard.push(name);
-      expect(facts).toMatchObject({ board: 'board', agents: 'agents' });
+      expect(facts).toMatchObject({ board: 'board', agents: 'agents', pulls: 'sentinel' });
     });
 
     await vi.advanceTimersByTimeAsync(0);
-    expect(asked).toHaveLength(12);
+    expect(asked).toHaveLength(14);
     expect(heard).toEqual(['a', 'b']);
     await vi.advanceTimersByTimeAsync(LOOK);
     expect(heard).toHaveLength(4);
 
     stop();
     await vi.advanceTimersByTimeAsync(LOOK * 3);
-    expect(asked).toHaveLength(24);
+    expect(asked).toHaveLength(28);
   });
 
   it('tells of a fault in one project, and still shows the others', async () => {
@@ -909,7 +1088,7 @@ describe('watch', () => {
     const stop = watch(app, ['a'], (name) => heard.push(name));
 
     await vi.advanceTimersByTimeAsync(LOOK * 2);
-    expect(answers).toHaveLength(6);
+    expect(answers).toHaveLength(7);
     stop();
     for (const answer of answers) answer();
     await vi.advanceTimersByTimeAsync(0);

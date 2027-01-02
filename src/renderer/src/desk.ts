@@ -27,6 +27,7 @@ import type { OutreachAction, OutreachResult } from '../../shared/outreach';
 import type { ProfileEdit, Profile, Read } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import type { Release } from '../../shared/release';
+import type { Sentinel } from '../../shared/sentinel';
 import type { Services } from '../../shared/services';
 import type { Signal, Sought } from '../../shared/signal';
 import type { Line } from './beaconing';
@@ -79,6 +80,8 @@ export interface Facts {
   profile: { found: Profile | null; starts?: true } | null;
   board: Board | null;
   helm: Helm | null;
+  /** The last local GitHub report. No network refresh on navigation. */
+  pulls?: Pick<Sentinel, 'at' | 'pulls' | 'error'> | null;
   /** At rest until the app said otherwise. */
   forge: Forge;
   beacon: Beacon | null;
@@ -222,7 +225,10 @@ export interface Acts {
   /** Sets the hours in which Helm starts nothing by itself, or takes them away with null. */
   quiet(hours: Quiet | null): void;
   limit(count: number): void;
-  resume(review?: { task: number; used: number }): void;
+  resume(
+    review?: { task: number; used: number },
+    another?: import('../../shared/one').AnotherAction,
+  ): void;
   social(): void;
   autonomy(choice: NonNullable<Helm['autonomy']> | 'standard'): void;
   look(): void;
@@ -238,9 +244,9 @@ export interface Acts {
    * Has Forge change the code for a task, or only run the checks again, or only push the
    * change. fix: has the agent that made the change go on with it, and correct it.
    */
-  forge(id: number, step: 'code' | 'checks' | 'push' | 'fix' | 'revise'): void;
+  forge(id: number, step: 'code' | 'checks' | 'push' | 'fix' | 'revise', mode?: 'local'): void;
   /** Has Beacon write or edit content for a content task. */
-  beaconWork(id: number): void;
+  beaconWork(id: number, mode?: 'local'): void;
   discard(id: number): void;
   /** What git shows of the change to one file of a task, or why it shows none. It never fails. */
   patch(id: number, file: string): Promise<Patch>;
@@ -305,7 +311,7 @@ export interface Acts {
   tell(to: Destination, words: string): Promise<number | null>;
   decide(chat: number, proposal: string, choice: Choice): void;
   /** Has done what an answer waits for with a button. `at` is the moment of that answer. */
-  allow(chat: number, at: string): void;
+  allow(chat: number, at: string, choice?: 'dismiss'): void;
   /** Takes away one thing that an agent was told for all its runs. The chat says why when it did not work. */
   forget(direction: number, chat: number): void;
 }
@@ -372,7 +378,11 @@ const STANDS: {
   // Under the field in which the message was written: the card of the overview, or the bar of
   // the chat.
   chat: ({ at }, place) =>
-    place.on === 'overview' ? (place.chat ?? null) === at : place.on === 'chat' && place.id === at,
+    place.on === 'overview'
+      ? (place.chat ?? null) === at
+      : place.on === 'chats'
+        ? at === null
+        : place.on === 'chat' && place.id === at,
 };
 
 /** What is still said after the user left a place. */
@@ -440,6 +450,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
    * before that is older, and must not be put over it.
    */
   let stamp = 0;
+  let pullRead = 0;
   let stopLooking: (() => void) | undefined;
   let stopPush: (() => void) | undefined;
   let stopActing: (() => void) | undefined;
@@ -521,6 +532,17 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       });
     }
     // These three belong together: Helm and Forge name tasks of the board.
+    if (project.repo && app.sentinel?.known) {
+      const reading = ++pullRead;
+      void app.sentinel
+        .known(name)
+        .catch(() => null)
+        .then((report) => {
+          if (reading !== pullRead || !listeners.size) return;
+          const pulls = report && { at: report.at, pulls: report.pulls, error: report.error };
+          set({ facts: { ...state.facts, pulls } });
+        });
+    }
     const status = app.helm.known(name);
     void see(['radar', text], async () => {
       const [board, helm, forge] = await Promise.all([
@@ -731,14 +753,16 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
           });
         },
       ),
-    resume: (review) =>
+    resume: (review, another) =>
       void act(
         ['helm', 'resume'],
         ['helm', (words) => ({ text: words, problem: true })],
         async () => {
           const helm = review
             ? await app.helm.reviewAgain(name, review.task, review.used)
-            : await app.helm.resume(name);
+            : another
+              ? await app.helm.resume(name, another)
+              : await app.helm.resume(name);
           take({ helm });
         },
       ),
@@ -792,6 +816,10 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         async () => {
           await app.helm.pauseAll();
           take({ helm: await app.helm.known(name) });
+          say('helm', {
+            text: 'Automatic starts paused in all projects. Current jobs can finish.',
+            problem: false,
+          });
         },
       ),
     answer: (start) => {
@@ -816,7 +844,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       app.forge
         .patch(name, id, file)
         .catch((error: unknown) => ({ ok: false, why: 'failed', detail: words(error) })),
-    forge: (id, step) => {
+    forge: (id, step, mode) => {
       const task = state.facts.board?.tasks.find((one) => one.id === id);
       const isBeacon = step !== 'code' && task !== undefined && makerOf(task) === 'beacon';
       const ask = {
@@ -836,7 +864,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         take({ forge: { task: id, step: shown } });
       }
       say('task', null);
-      void ask(name, id)
+      void (mode ? ask(name, id, mode) : ask(name, id))
         .then(
           (did) => {
             if (did.ok) take({ board: did.board });
@@ -869,12 +897,11 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         )
         .then(glance);
     },
-    beaconWork: (id) => {
+    beaconWork: (id, mode) => {
       const current = state.facts.beacon;
       if (current) take({ beacon: { ...current, work: { task: id, step: 'code' } } });
       say('task', null);
-      void app.beacon
-        .work(name, id)
+      void (mode ? app.beacon.work(name, id, mode) : app.beacon.work(name, id))
         .then(
           (did) => {
             if (did.ok) take({ board: did.board });
@@ -1175,9 +1202,11 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         if (did.ok) take({ board: did.board });
         else say('chat', { at: chat, text: refusal(did.why, did.detail) });
       }),
-    allow: (chat, at) =>
+    allow: (chat, at, choice) =>
       void act(['chat', chat], ['chat', (words) => ({ at: chat, text: words })], async () => {
-        const did = await app.chat.allow(name, chat, at);
+        const did = await (choice
+          ? app.chat.allow(name, chat, at, choice)
+          : app.chat.allow(name, chat, at));
         if (did.ok) take({ chats: did.chats });
         else say('chat', { at: chat, text: untaken(did.why, did.detail) });
       }),

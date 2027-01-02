@@ -26,6 +26,7 @@ const places: [Place, string][] = [
   [{ on: 'overview', agent: 'radar' }, '?agent=radar'],
   [{ on: 'overview', agent: 4 }, '?agent=4'],
   [{ on: 'chats' }, '/chats'],
+  [{ on: 'chats', agent: 'radar' }, '/chats?agent=radar'],
   [{ on: 'chat', id: 7 }, '/chats/7'],
   [{ on: 'chat', id: 7, message: 3 }, '/chats/7?message=3'],
   [{ on: 'tasks', tab: 'open' }, '/tasks'],
@@ -34,6 +35,7 @@ const places: [Place, string][] = [
   [{ on: 'new-task' }, '/tasks/new'],
   [{ on: 'changes' }, '/changes'],
   [{ on: 'pulls' }, '/pulls'],
+  [{ on: 'pulls', review: 24 }, '/pulls/24'],
   [{ on: 'drafts', tab: 'waiting', id: null }, '/drafts'],
   [{ on: 'drafts', tab: 'sent', id: 3 }, '/drafts/3?tab=sent'],
   [{ on: 'mailbox', talk: null }, '/mailbox'],
@@ -162,6 +164,14 @@ describe('the screen that the app shows', () => {
     }
   });
 
+  it('asks for project intent on a known empty Mac without granting project access', () => {
+    expect(shown(null, none, false, false, true)).toEqual({ at: 'projects' });
+    expect(shown({ at: 'projects' }, none, false, false, true)).toEqual({ at: 'projects' });
+    expect(shown({ at: 'tools' }, none, false, false, true)).toEqual({ at: 'tools' });
+    expect(
+      shown({ at: 'project', name: 'thing', place: { on: 'overview' } }, none, false, false, true),
+    ).toEqual({ at: 'tools' });
+  });
   it('keeps saved projects, tools and preferences usable without a ready model', () => {
     for (const route of [...asked, { at: 'preferences' } as const])
       expect(shown(route, none, false, true)).toEqual(route);

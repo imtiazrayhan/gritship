@@ -15,6 +15,15 @@ const drawn = (more: object = {}) =>
   );
 
 describe('the form for a new task', () => {
+  it('starts with a title and keeps optional details and priority out of the way', () => {
+    const html = drawn();
+    expect(html).toContain('placeholder="');
+    expect(html).toMatch(
+      /id="own-title".*<details[^>]*><summary>.*id="own-todo".*id="own-priority".*<\/details>/,
+    );
+    expect(html).not.toContain('name="timing"');
+  });
+
   it('asks for the title, for more about it and for the priority', () => {
     const html = drawn();
     const labels = [...html.matchAll(/<label for="([^"]*)">([^<]*)</g)];
@@ -40,7 +49,7 @@ describe('the form for a new task', () => {
     expect(drawn({ said })).toContain('<p class="note problem">Write a few words first.</p>');
   });
 
-  it('offers Forge-ready and immediate Forge start checkboxes when the project has a repo', () => {
+  it('offers ready and immediate start options when the project has a repo', () => {
     const html = renderToStaticMarkup(
       <NewTaskScreen
         {...({
@@ -52,7 +61,7 @@ describe('the form for a new task', () => {
     expect(html).toContain('Code (Forge)');
     expect(html).toContain('Content (Beacon)');
     expect(html).toContain('Forge can do this alone');
-    expect(html).toContain('Start Forge immediately after adding');
+    expect(html).toContain('Run this task once');
   });
 });
 
@@ -78,6 +87,23 @@ describe('add', () => {
     await add(desk(asked), own);
     expect(asked).toHaveBeenCalledWith(own);
     expect(location.hash).toBe('#/p/my%20shop/tasks/22');
+  });
+
+  it('can request just one run without marking the task ready for automatic starts', async () => {
+    const forge = vi.fn(),
+      editTask = vi.fn();
+    await add(
+      desk(
+        vi.fn(async () => 22),
+        forge,
+        editTask,
+        'https://github.com/o/shop',
+      ),
+      own,
+      { startForge: true },
+    );
+    expect(forge).toHaveBeenCalledWith(22, 'code', 'local');
+    expect(editTask).not.toHaveBeenCalled();
   });
 
   it('marks Forge-ready and starts Forge immediately when requested on a repo project', async () => {

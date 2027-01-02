@@ -187,6 +187,7 @@ export function came(led: Led, name: string, who: Partner): Came | null {
     case 'not':
       return { text: undone(led, name, who), problem: true, task: led.task };
     case 'ran':
+    case 'suggested':
     case 'asks':
       return null;
   }

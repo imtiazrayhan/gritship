@@ -317,12 +317,12 @@ export function Screens({ desk, state }: Screen) {
   );
   return (
     <>
-      <Head title="Screens" sub={name} />
+      <Head title="All screens" sub={name} />
       <div className="directory">
         <section>
           <h2>Project</h2>
-          {link('Harbor', { on: 'overview' })}
-          {link('Studio', { on: 'studio' })}
+          {link('Today', { on: 'overview' })}
+          {link('Review queue', { on: 'studio' })}
           {link('Progress', { on: 'progress' })}
           {SCREENS.filter(
             (s) =>

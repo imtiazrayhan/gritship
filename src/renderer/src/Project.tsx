@@ -56,7 +56,7 @@ function drawn(place: Place, screen: Screen): ReactNode {
     case 'overview':
       return <OverviewScreen {...screen} chat={place.chat ?? null} agent={place.agent} />;
     case 'chats':
-      return <ChatsScreen key={screen.desk.project.name} {...screen} />;
+      return <ChatsScreen agent={place.agent} key={screen.desk.project.name} {...screen} />;
     case 'chat':
       return <ChatScreen {...screen} id={place.id} message={place.message} />;
     case 'tasks':
@@ -66,7 +66,7 @@ function drawn(place: Place, screen: Screen): ReactNode {
     case 'new-task':
       return <NewTaskScreen {...screen} />;
     case 'pulls':
-      return <PullsScreen key={screen.desk.project.name} {...screen} />;
+      return <PullsScreen review={place.review} key={screen.desk.project.name} {...screen} />;
     case 'changes':
       return <ChangesScreen {...screen} />;
     case 'drafts':
@@ -98,8 +98,18 @@ function called(place: Place, { board, agents, chats }: Facts): string {
     }
     case 'task':
       return board?.tasks.find(({ id }) => id === place.id)?.title ?? `Task ${place.id}`;
+    case 'overview':
+      return 'Today';
+    case 'tasks':
+      return 'Work';
+    case 'chats':
+      return 'Ask';
     case 'team':
       return 'Agents';
+    case 'studio':
+      return 'Review queue';
+    case 'screens':
+      return 'All screens';
     case 'pulls':
       return 'Pull requests';
     case 'new-task':
@@ -178,7 +188,7 @@ export function View({
           why="GritShip has not read this project yet."
           href={to(project.name, { on: 'overview' })}
           // The first reading of a project begins by itself, and then there is nothing to press.
-          link={screen.state.doing.read ? 'Show the overview' : 'Read it on the overview'}
+          link={screen.state.doing.read ? 'Show Today' : 'Open Today to read this project'}
         />
       ) : land.on !== place.on ? (
         <Instead
@@ -196,10 +206,10 @@ export function View({
           href={to(project.name, land)}
           link={
             place.on === 'task'
-              ? 'Show the tasks'
+              ? 'Back to Work'
               : place.on === 'chat'
-                ? 'Show the chats'
-                : 'Show the overview'
+                ? 'Back to Ask'
+                : 'Show Today'
           }
         />
       ) : (

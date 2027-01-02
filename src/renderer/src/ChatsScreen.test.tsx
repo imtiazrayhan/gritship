@@ -51,6 +51,7 @@ describe('ChatsScreen', () => {
     };
     const html = drawn({ chats: [chat], directions: [], readable: true, limits });
     expect(html).toContain('Team Chat');
+    expect(html).toContain('href="#/p/thing/chats?agent=radar"');
     expect(html).toContain('Forge: Found it.');
     expect(html).toContain('href="#/p/thing/chats/7"');
   });
@@ -72,16 +73,17 @@ describe('ChatsScreen', () => {
     ]);
   });
 
-  it('has the way to a new chat as its one filled button, and one title', () => {
+  it('has a composer for a new chat, one filled button and one title', () => {
     const html = drawn();
     expect(html.match(/<h1/g)).toHaveLength(1);
     expect(html.match(/button primary/g)).toHaveLength(1);
-    expect(html).toContain('<a class="button primary" href="#/p/thing">New chat</a>');
+    expect(html).toContain('aria-label="Message to Team Chat"');
+    expect(html).toContain('Plan a feature');
   });
 
   it('says where a chat begins while there is none', () => {
     expect(drawn({ chats: [], directions: [], readable: true, limits })).toContain(
-      'No chat yet. Write to an agent on the overview, and the chat is kept here.',
+      'Your conversations will appear here.',
     );
   });
 
@@ -93,7 +95,7 @@ describe('ChatsScreen', () => {
 
   it('shows the title alone until the app said what chats there are', () => {
     const html = drawn(null);
-    expect(html).toContain('>Chats</h1>');
+    expect(html).toContain('>Ask</h1>');
     expect(html).not.toContain('<section');
   });
 });

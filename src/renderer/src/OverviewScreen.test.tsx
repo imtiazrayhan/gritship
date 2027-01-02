@@ -105,6 +105,82 @@ const talk = (id: number, who: unknown, messages: object[], answering = false) =
   messages,
 });
 const words = (html: string) => html.split(/<[^>]*>/).filter(Boolean);
+it('shows a live Sentinel operation even when no other agent is working', () => {
+  const html = drawn({
+    forge: { task: null, step: null },
+    helm: { ...facts.helm, sentinel: { busy: 'Rechecking #12' } },
+  }).split('<summary>Team map')[0]!;
+  expect(html).toContain('>In progress<');
+  expect(html).toContain('href="#/p/thing/pulls"');
+  expect(html).toContain('Rechecking #12');
+});
+
+it('leads with inspecting a local fix and separates retries and ongoing work', () => {
+  const one = {
+    goal: 'Complete checkout',
+    limit: 6,
+    used: 4,
+    phase: 'review',
+    task: 7,
+    detail: 'Checks passed.',
+  };
+  const html = drawn({
+    board: { ...facts.board, tasks: [task(7, { defect: true, ...made() })] },
+    helm: { ...facts.helm, on: false, one },
+  });
+  const visible = html.replace(/<details.*?<\/details>/g, '');
+  expect(visible).toContain(
+    '<li class="done">Read project</li><li class="done">Check action</li><li class="done">Prepare fix</li><li aria-current="step">Review results</li>',
+  );
+  expect(visible).toContain('href="#/p/thing/studio/task/7">Inspect fix and checks');
+  expect(visible).toContain('Open PR');
+  expect(visible).not.toContain('Review again');
+  expect(visible).not.toContain('Enable ongoing maintenance');
+  expect(html).toContain('Review again · 2 starts left');
+  expect(html).toContain('Enable ongoing maintenance');
+});
+
+it('offers a way to reconnect instead of leaving a disabled Resume button unexplained', () => {
+  const one = {
+    goal: 'Complete checkout',
+    limit: 6,
+    used: 0,
+    phase: 'stopped',
+    detail: 'The run was interrupted.',
+  };
+  const html = drawn({ helm: { ...facts.helm, on: false, one } }, {}, repo, { models: null });
+  expect(html).toContain('href="#/tools">Reconnect an AI tool</a>');
+  expect(html).toContain('Resume · 6 starts left');
+});
+
+it('links directly to the task while a working fix is outside the review queue', () => {
+  const one = {
+    goal: 'Complete checkout',
+    task: 14,
+    phase: 'preparing',
+    used: 3,
+    limit: 6,
+    detail: 'Preparing a fix.',
+  };
+  const html = drawn({ helm: { ...facts.helm, on: false, one } });
+  expect(html).toContain('href="#/p/thing/tasks/14">View task');
+  expect(html).not.toContain('studio/task/14');
+});
+
+it('names the current investigation step and tells the owner when a decision is needed', () => {
+  for (const [phase, step] of [
+    ['reading', 'Read project'],
+    ['scanning', 'Check action'],
+    ['preparing', 'Prepare fix'],
+  ]) {
+    const one = { phase, goal: 'Complete checkout', limit: 6, used: 1, detail: 'Working.' };
+    const html = drawn({ helm: { ...facts.helm, on: false, one } });
+    expect(html).toContain(`aria-current="step">${step}`);
+    expect(html).toContain('You can leave this screen');
+    expect(html).not.toContain('Enable ongoing maintenance');
+  }
+});
+
 it('reports a clean single run and a stopped preflight without starting autopilot', () => {
   const one = {
     goal: 'Complete checkout',
@@ -115,9 +191,15 @@ it('reports a clean single run and a stopped preflight without starting autopilo
   };
   const clean = drawn({ helm: { ...facts.helm, on: false, one } });
   expect(clean).toContain('Complete checkout');
+  expect(clean).toContain('This result covers only the action you described');
   expect(clean).toContain('2 of 6 AI tool starts');
   expect(clean).toContain('Enable ongoing maintenance');
   expect(clean).toContain('Run again');
+  expect(clean).toContain('Check another action');
+  expect(clean).toContain('Start check · up to 6 AI tool starts');
+  expect(clean).toContain('href="#/p/thing/tasks"');
+  expect(clean).toContain('href="#/projects">Done</a>');
+  expect(clean).not.toMatch(/class="button primary"[^>]*>Run again/);
   const review = drawn({
     board: {
       ...facts.board,
@@ -175,6 +257,7 @@ it('shows each Git setup command on its own line above Resume', () => {
     }).replaceAll('&quot;', '"');
     expect(html).toContain('Investigation paused');
     expect(html).toContain(`<p role="status" style="white-space:pre-wrap">${one.detail}</p>`);
+    expect(html).toContain('href="#/tools">Check setup on this Mac</a>');
     expect(html).toContain('Resume · 6 starts left');
   }
 });
@@ -489,7 +572,9 @@ describe('OverviewScreen', () => {
     const acts = { stop: () => {} };
     const calm = { forge: { task: null, step: null } };
     const stops = (known: object, doing: object = {}) =>
-      drawn({ ...calm, ...known }, { doing }, repo, {}, {}, acts).includes('Stop all running jobs');
+      drawn({ ...calm, ...known }, { doing }, repo, {}, {}, acts).includes(
+        'Stop jobs in this project',
+      );
     // Nobody knows anything of the project yet.
     expect(stops({ profile: null })).toBe(false);
     expect(stops({}, { read: 'save' })).toBe(false);
@@ -776,7 +861,9 @@ describe('OverviewScreen', () => {
 
   it('says in one line of each list that it is empty', () => {
     const html = drawn({ board: { tasks: [], limits: { open: 40, run: 5 } }, log: [] });
-    expect(part(html, 'Waiting for you')).toContain('Nothing waits for you.');
+    expect(part(html, 'Waiting for you')).toContain(
+      'No tasks or drafts to review. Pull request status is unknown.',
+    );
     expect(part(html, 'Changes pushed')).toContain('No change was pushed in the last 14 days.');
     expect(part(html, 'Latest activity')).toContain('The agents did nothing in this project yet.');
     expect(html).not.toContain('Show all activity');
@@ -793,7 +880,7 @@ describe('OverviewScreen', () => {
   it('claims nothing before the app answered, and says why it did not', () => {
     const unknown = { board: null, helm: null, log: null, profile: null };
     const html = drawn(unknown);
-    expect(html).toContain('Overview</h1>');
+    expect(html).toContain('Today</h1>');
     expect(html).not.toContain('Nothing waits');
     expect(html).not.toContain('did nothing');
     expect(html).not.toContain('Read the project');
@@ -959,6 +1046,17 @@ describe('OverviewScreen of a project that was not read', () => {
     const none = drawn(unread, {}, repo, { models: null });
     expect(none).toContain('No AI tool is ready.');
     expect(button(none)).toContain('disabled=""');
+  });
+
+  it('links to the missing tool when a saved website cannot start its first scan', () => {
+    const html = drawn(
+      unread,
+      {},
+      { ...repo, repo: null, site: 'https://example.com' },
+      { claude: { ready: false } },
+    );
+    expect(html).toContain('href="#/tools">Connect Claude Code</a>');
+    expect(button(html)).toContain('disabled=""');
   });
 
   it('says why a reading failed, and lets the user try again', () => {

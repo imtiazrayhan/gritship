@@ -426,9 +426,9 @@ describe('refusal', () => {
 describe('load', () => {
   it('counts the open tasks beside what the board takes', () => {
     expect(load(92, 40)).toBe('92 open tasks.');
-    expect(load(15, 40)).toBe('15 open tasks. The board takes 40.');
-    expect(load(1, 40)).toBe('One open task. The board takes 40.');
-    expect(load(0, 40)).toBe('No open task. The board takes 40.');
+    expect(load(15, 40)).toBe('15 of 40 tasks open');
+    expect(load(1, 40)).toBe('1 of 40 tasks open');
+    expect(load(0, 40)).toBe('0 of 40 tasks open');
   });
 });
 

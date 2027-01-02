@@ -1,10 +1,19 @@
 // The way from one screen to another. Each row is a link, so the address says where the user is.
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import type { Project } from '../../shared/project';
+import { totalWaiting } from './counting';
 import { working, type State } from './desk';
 import { Icon } from './Icon';
 import { Dot, nameOf, Picker, roleOf } from './Parts';
 import { FIVE, hashOf, to, type Place } from './route';
+
+const unavailable = {
+  className: 'locked',
+  'aria-disabled': true,
+  title: 'Available once the initial project scan finishes',
+  tabIndex: -1,
+  onClick: (event: MouseEvent) => event.preventDefault(),
+};
 
 /** One row: what it opens, optional plain-English subtitle, and at its end a number or state. */
 function Row({
@@ -29,13 +38,7 @@ function Row({
   children: string;
 }) {
   return (
-    <a
-      href={href}
-      className={locked ? 'locked' : undefined}
-      aria-disabled={locked || undefined}
-      aria-current={on ? 'page' : undefined}
-      title={locked ? 'Available once the initial project scan finishes' : undefined}
-    >
+    <a href={href} {...(locked && unavailable)} aria-current={on ? 'page' : undefined}>
       <span className="mark">{mark}</span>
       {sub ? (
         <span className="label">
@@ -101,9 +104,9 @@ export function Outside({
 
 /** The screens of a project that have a row of their own, and the places that belong to each. */
 export const SCREENS = [
-  { name: 'Overview', icon: 'overview', place: { on: 'overview' }, holds: ['overview'] },
+  { name: 'Today', icon: 'overview', place: { on: 'overview' }, holds: ['overview'] },
   {
-    name: 'Tasks',
+    name: 'Work',
     icon: 'tasks',
     place: { on: 'tasks', tab: 'open' },
     holds: ['tasks', 'task', 'new-task'],
@@ -118,7 +121,7 @@ export const SCREENS = [
   },
   { name: 'Mailbox', icon: 'mailbox', place: { on: 'mailbox', talk: null }, holds: ['mailbox'] },
   { name: 'Activity', icon: 'activity', place: { on: 'activity', who: null }, holds: ['activity'] },
-  { name: 'Chats', icon: 'chats', place: { on: 'chats' }, holds: ['chats', 'chat'] },
+  { name: 'Ask', icon: 'chats', place: { on: 'chats' }, holds: ['chats', 'chat'] },
 ] as const satisfies {
   name: string;
   icon: Parameters<typeof Icon>[0]['name'];
@@ -144,11 +147,33 @@ export function Inside({
   const waiting = (all: readonly { closed?: unknown }[] = []) =>
     all.filter(({ closed }) => !closed).length;
   const ends: Partial<Record<Place['on'], number>> = {
+    overview: totalWaiting(state.facts),
     tasks: waiting(board?.tasks),
     drafts: waiting(signal?.drafts),
   };
   const leads = (there: Place) => to(project.name, there);
   const at = place.on === 'agent' ? place.who : null;
+  const settings =
+    place.on === 'team' ||
+    !!at ||
+    place.on === 'new-agent' ||
+    place.on === 'settings' ||
+    place.on === 'pulse';
+  const work = ['tasks', 'task', 'new-task', 'changes', 'pulls', 'activity'].includes(place.on);
+  const mail = place.on === 'mailbox' || place.on === 'drafts';
+  const showMail = mail || !!state.facts.mail?.length || !!signal?.drafts.length;
+  const row = (screen: (typeof SCREENS)[number]) => (
+    <Row
+      key={screen.name}
+      href={leads(screen.place)}
+      on={(screen.holds as readonly Place['on'][]).includes(place.on)}
+      mark={<Icon name={screen.icon} size={20} />}
+      end={ends[screen.place.on]}
+      locked={unread && screen.place.on !== 'overview'}
+    >
+      {screen.name}
+    </Row>
+  );
 
   return (
     <Side>
@@ -185,77 +210,108 @@ export function Inside({
         ]}
       />
       <div>
-        {/* A website without a repo has no code that Forge could change. */}
-        {SCREENS.filter(
-          ({ place }) => (place.on !== 'changes' && place.on !== 'pulls') || project.repo,
-        ).map((screen) => (
+        {SCREENS.filter((s) => ['overview', 'tasks', 'chats'].includes(s.place.on)).map(row)}
+        {showMail && (
           <Row
-            key={screen.name}
-            href={leads(screen.place)}
-            on={(screen.holds as readonly Place['on'][]).includes(place.on)}
-            mark={<Icon name={screen.icon} size={20} />}
-            end={ends[screen.place.on]}
-            locked={unread && screen.place.on !== 'overview'}
-          >
-            {screen.name}
-          </Row>
-        ))}
-      </div>
-      <div className="team-nav">
-        <a
-          href={leads({ on: 'team' })}
-          title="Agents"
-          aria-label="Agents"
-          aria-current={place.on === 'team' ? 'page' : undefined}
-          className={
-            at || place.on === 'new-agent' || place.on === 'pulse' ? 'selected' : undefined
-          }
-        >
-          <Icon name="team" size={20} />
-        </a>
-        <div role="group" aria-labelledby="side-agents">
-          <p id="side-agents">Agents</p>
-          {FIVE.map((who) => (
-            <Row
-              key={who}
-              href={leads({ on: 'agent', who })}
-              on={at === who}
-              mark={<Dot who={who} />}
-              sub={roleOf(who)}
-              end={
-                (who === 'forge'
-                  ? works.forge !== null
-                  : who === 'beacon'
-                    ? works.beacon || works.beaconWork !== null
-                    : works[who]) && 'Working'
-              }
-              locked={unread}
-            >
-              {nameOf(who)}
-            </Row>
-          ))}
-          {agents?.agents.map(({ id, name }) => (
-            <Row
-              key={id}
-              href={leads({ on: 'agent', who: id })}
-              on={at === id}
-              mark={<Dot who={id} />}
-              end={works.own.some((one) => one.id === id) && 'Working'}
-              locked={unread}
-            >
-              {name}
-            </Row>
-          ))}
-          <Row
-            href={leads({ on: 'new-agent' })}
-            on={place.on === 'new-agent'}
-            mark={<Icon name="add" />}
+            href={leads(
+              ends.drafts || !state.facts.mail?.length
+                ? { on: 'drafts', tab: 'waiting', id: null }
+                : { on: 'mailbox', talk: null },
+            )}
+            on={mail}
+            mark={<Icon name="mailbox" size={20} />}
+            end={ends.drafts}
             locked={unread}
           >
-            Add agent
+            Mail
           </Row>
-        </div>
+        )}
       </div>
+      {work && (
+        <div className="side-group">
+          <p>Work</p>
+          {SCREENS.filter(
+            ({ place }) =>
+              place.on === 'activity' ||
+              (project.repo && (place.on === 'changes' || place.on === 'pulls')),
+          ).map(row)}
+        </div>
+      )}
+      {mail && (
+        <div className="side-group">
+          <p>Mail</p>
+          {SCREENS.filter(({ place }) => place.on === 'drafts' || place.on === 'mailbox').map(
+            (s) => (
+              <Row
+                key={s.name}
+                href={leads(s.place)}
+                on={false}
+                mark={<Icon name={s.icon} />}
+                locked={unread}
+              >
+                {s.name}
+              </Row>
+            ),
+          )}
+        </div>
+      )}
+      {settings && (
+        <div className="team-nav">
+          <a
+            href={leads({ on: 'team' })}
+            aria-current={place.on === 'team' ? 'page' : undefined}
+            className={
+              at || place.on === 'new-agent' || place.on === 'pulse' ? 'selected' : undefined
+            }
+            {...(unread && unavailable)}
+          >
+            <Icon name="team" size={20} />
+            Agents
+          </a>
+          <div role="group" aria-labelledby="side-agents">
+            <p id="side-agents">Agents</p>
+            {FIVE.map((who) => (
+              <Row
+                key={who}
+                href={leads({ on: 'agent', who })}
+                on={at === who}
+                mark={<Dot who={who} />}
+                sub={roleOf(who)}
+                end={
+                  (who === 'forge'
+                    ? works.forge !== null
+                    : who === 'beacon'
+                      ? works.beacon || works.beaconWork !== null
+                      : works[who]) && 'Working'
+                }
+                locked={unread}
+              >
+                {nameOf(who)}
+              </Row>
+            ))}
+            {agents?.agents.map(({ id, name }) => (
+              <Row
+                key={id}
+                href={leads({ on: 'agent', who: id })}
+                on={at === id}
+                mark={<Dot who={id} />}
+                end={works.own.some((one) => one.id === id) && 'Working'}
+                locked={unread}
+              >
+                {name}
+              </Row>
+            ))}
+            <Row
+              href={leads({ on: 'new-agent' })}
+              on={place.on === 'new-agent'}
+              mark={<Icon name="add" />}
+              locked={unread}
+            >
+              Add agent
+            </Row>
+          </div>
+        </div>
+      )}
       <div className="last">
         <Row
           href={leads({ on: 'settings' })}

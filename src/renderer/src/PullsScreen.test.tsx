@@ -44,6 +44,25 @@ const report: Sentinel = {
   history: [],
 };
 
+it('opens just the requested pull request with an explicit route to the whole list', () => {
+  const review = (number: number) =>
+    renderToStaticMarkup(
+      <PullsView
+        review={number}
+        name="thing"
+        report={{ ...report, pulls: [{ ...pr, number: 30, title: 'Other item' }, pr] }}
+        helm
+        deploy={false}
+        send={vi.fn()}
+        stop={vi.fn()}
+      />,
+    );
+  expect(review(24)).toContain('Improve &lt;docs&gt;');
+  expect(review(24)).not.toContain('Other item');
+  expect(review(24)).toContain('href="#/p/thing/pulls"');
+  expect(review(23)).toContain('is missing from the latest report');
+});
+
 it('explains which separately opened repair can be published while its merge stays manual', () => {
   const html = draw(
     { mode: 'autonomous', repairForReview: true, finishRepairs: true },

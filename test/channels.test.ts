@@ -240,10 +240,10 @@ describe('the channels between the page and the app', () => {
     );
     expect(main).toContain("answer('projects:known', (name) => known(name));");
     expect(main).toMatch(
-      /answer\('helm:resume', \(name\) => \{\s*resumeOne\(name, alone\);\s*return helmOf\(name\);\s*\}\);/,
+      /answer\('helm:resume', \(name, another\) => \{\s*resumeOne\(name, alone, undefined, another\);\s*return helmOf\(name\);\s*\}\);/,
     );
     expect(read('preload/index.ts')).toContain(
-      "resume: (name) => ipcRenderer.invoke('helm:resume', name),",
+      "resume: (name, another) => ipcRenderer.invoke('helm:resume', name, another),",
     );
     expect(read('preload/index.ts')).toContain(
       "read: (name, going) => ipcRenderer.invoke('projects:read', name, going),",
@@ -290,12 +290,15 @@ describe('the channels between the page and the app', () => {
   // A message can start a run. The chat gets the three that each round of Helm gets, so such a run
   // measures the live page, asks a search engine and reads the inbox like any other. The tests
   // above and below hold that nothing starts an agent in another way.
-  it('lets the page chat with an agent, and starts a run for a message with what Helm starts it with', () => {
+  it('requires confirmation in desktop chat and passes the same tools as Helm to approved runs', () => {
     expect(main).toMatch(
-      /answer\('chat:send', \(name, to, text\) =>\s+sendChat\(name, to, text, \{ \.\.\.alone\.helm, changed: notifyChanged \}\),?\s+\);/,
+      /answer\('chat:send', \(name, to, text\) =>\s+sendChat\(name, to, text, \{ \.\.\.alone\.helm, confirmActions: true, changed: notifyChanged \}\),?\s+\);/,
     );
     expect(main).toContain(
-      "answer('chat:allow', (name, id, at) => allow(name, id, at, alone.helm));",
+      "answer('chat:allow', (name, id, at, choice) => allow(name, id, at, alone.helm, choice));",
+    );
+    expect(read('preload/index.ts')).toContain(
+      "allow: (name, chat, at, choice) => ipcRenderer.invoke('chat:allow', name, chat, at, choice),",
     );
     // The page gives a message, and the number of a chat or of an agent. It gives no way to run.
     expect(read('preload/index.ts')).toContain(

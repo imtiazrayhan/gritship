@@ -47,6 +47,20 @@ const answer = (id: number, when: string): Entry => ({
 const board = { ...screen().state.facts.board!, tasks: [task(9), task(12), task(14)] };
 
 describe('the screen of Helm', () => {
+  it('links a one-time investigation to the overview', () => {
+    const one = {
+      goal: 'Open docs',
+      task: 9,
+      phase: 'review' as const,
+      used: 5,
+      limit: 6,
+      detail: '',
+    };
+    expect(drawn({ helm: { ...helm, one, on: false } })).toContain(
+      'href="#/p/thing">View result in Today',
+    );
+  });
+
   it('shows the drain and permits an explicit choice of one, two or three changes', () => {
     const html = drawn({ helm: { ...helm, capacity: { used: 9, limit: 1 } } });
     expect(html).toContain('9 unfinished changes');

@@ -246,6 +246,96 @@ describe('what the user typed', () => {
     forget('crew');
   });
 
+  it.each(['board', 'auto', 'now'])(
+    'uses only the selected timing for a new task (%s)',
+    async (timing) => {
+      const form = <NewTaskScreen {...screen('timing-' + timing)} />;
+      drawn(form);
+      type(
+        part('input', ({ id }) => id === 'own-title'),
+        'Fix checkout',
+      );
+      const choice = (value: string) =>
+        part('input', (p) => p.name === 'timing' && p.value === value);
+      drawn(form);
+      type(choice('now'), 'now');
+      drawn(form);
+      type(choice(timing), timing);
+      const html = drawn(form);
+      expect(html.match(/type="radio"/g)).toHaveLength(3);
+      expect(html.match(/checked=""/g)).toHaveLength(1);
+      expect(html.includes('Add &amp; start Forge')).toBe(timing === 'now');
+      expect(acts.addTask).not.toHaveBeenCalled();
+      await send(part('form'));
+      expect(acts.addTask).toHaveBeenCalledOnce();
+      expect(acts.editTask).toHaveBeenCalledTimes(timing === 'auto' ? 1 : 0);
+      expect(acts.forge).toHaveBeenCalledTimes(timing === 'now' ? 1 : 0);
+    },
+  );
+
+  it.each(['busy', 'disconnected'])(
+    'can still save a task when immediate work is unavailable (%s)',
+    async (reason) => {
+      const props = screen('blocked-' + reason);
+      if (reason === 'busy') props.state.facts.forge = { task: 8, step: 'code' };
+      else props.ai.models = null;
+      const form = <NewTaskScreen {...props} />;
+      drawn(form);
+      type(
+        part('input', ({ id }) => id === 'own-title'),
+        'Fix checkout',
+      );
+      drawn(form);
+      type(
+        part('input', (p) => p.value === 'now'),
+        'now',
+      );
+      expect(drawn(form)).toContain(
+        reason === 'busy' ? 'Forge is working on task 8' : 'Connect an AI tool',
+      );
+      expect(part('button', (p) => p.type === 'submit').disabled).toBe(true);
+      await send(part('form'));
+      expect(acts.addTask).not.toHaveBeenCalled();
+      type(
+        part('input', (p) => p.value === 'board'),
+        'board',
+      );
+      drawn(form);
+      await send(part('form'));
+      expect(acts.addTask).toHaveBeenCalledOnce();
+      expect(acts.editTask).not.toHaveBeenCalled();
+      expect(acts.forge).not.toHaveBeenCalled();
+      forget('blocked-' + reason);
+    },
+  );
+
+  it('shows which agent will work and the release setting before a task starts', () => {
+    const props = screen('timing-content');
+    props.state.facts.helm!.on = false;
+    props.state.facts.release = { on: true } as NonNullable<Screen['state']['facts']['release']>;
+    const form = <NewTaskScreen {...props} />;
+    drawn(form);
+    type(
+      part('select', (p) => p.id === 'own-kind'),
+      'content',
+    );
+    drawn(form);
+    type(
+      part('input', (p) => p.value === 'auto'),
+      'auto',
+    );
+    expect(drawn(form)).toContain('Autopilot is paused');
+    type(
+      part('input', (p) => p.value === 'now'),
+      'now',
+    );
+    const start = drawn(form);
+    expect(start).toContain('Add &amp; start Beacon');
+    expect(start).toContain('Automatic releases are on');
+    expect(start).toContain('keep the change on this Mac for your review');
+    forget('timing-content');
+  });
+
   it('for a new task stays, with what was chosen for it, until the task was added', async () => {
     const form = <NewTaskScreen {...screen()} />;
     drawn(form);

@@ -750,6 +750,11 @@ describe('openDesk', () => {
     await settle();
     expect(resume).toHaveBeenCalledWith(project.name);
     expect(reviewAgain).toHaveBeenCalledOnce();
+
+    const another = { previous: 'Open docs', goal: 'Find a page' };
+    desk.acts.resume(undefined, another);
+    await settle();
+    expect(resume).toHaveBeenLastCalledWith(project.name, another);
   });
 
   it('opens Tasks when the first reading succeeds between looks at the overview', async () => {
@@ -1209,6 +1214,22 @@ describe('openDesk', () => {
     expect(desk.now().said.task).toMatchObject({ at: 1 });
   });
 
+  it('sends the local-only request for an owner start and repair to the right worker', async () => {
+    const work = vi.fn(async () => ({ ok: false as const, why: 'ai' as const, detail: null }));
+    const mend = vi.fn(work);
+    const content = vi.fn(work);
+    const desk = openDesk(project, app({ forge: { work, mend }, beacon: { work: content } }));
+    desk.listen(() => {});
+    desk.acts.forge(1, 'code', 'local');
+    expect(work).toHaveBeenCalledWith('thing', 1, 'local');
+    await settle();
+    desk.acts.forge(1, 'fix', 'local');
+    expect(mend).toHaveBeenCalledWith('thing', 1, 'local');
+    await settle();
+    desk.acts.beaconWork(2, 'local');
+    expect(content).toHaveBeenCalledWith('thing', 2, 'local');
+    await settle();
+  });
   it('has Forge go on with a change, and shows the checks as what begins', async () => {
     const mend = later();
     const asked = vi.fn(() => mend.promise);

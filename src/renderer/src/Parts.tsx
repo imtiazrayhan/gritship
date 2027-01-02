@@ -96,6 +96,33 @@ export function Head({
   );
 }
 
+/** The same setup path follows the owner from choosing a tool to adding the first project. */
+export const PROJECT_STEPS = ['1. Choose project', '2. Connect AI', '3. First scan'] as const;
+
+export function Steps({
+  current,
+  name = 'Setup steps',
+  labels = ['1. Connect AI', '2. Add project', '3. First scan'],
+}: {
+  current: number;
+  name?: string;
+  labels?: readonly string[];
+}) {
+  return (
+    <ol className="stepper" aria-label={name}>
+      {labels.map((label, index) => (
+        <li
+          key={label}
+          className={index + 1 < current ? 'done' : undefined}
+          aria-current={index + 1 === current ? 'step' : undefined}
+        >
+          {label}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** A white part of a screen. `label` names one that shows no title. */
 export function Panel({
   title,
@@ -358,7 +385,7 @@ export function Elapsed({ since }: { since?: string }) {
 export function Stop({ stop }: { stop: () => void }) {
   return (
     <button type="button" className="button" onClick={stop}>
-      Stop all running jobs
+      Stop jobs in this project
     </button>
   );
 }

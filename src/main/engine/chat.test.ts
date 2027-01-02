@@ -167,6 +167,57 @@ async function said(
 
 const last = (chats: Chats, id = 1) => chats.chats.find((chat) => chat.id === id)?.messages.at(-1);
 
+describe('actions proposed in the app', () => {
+  it('waits for approval, uses the original message and keeps the task link', async () => {
+    const root = projects();
+    const { io } = world(root, says('Add it?', 'task'));
+    const words = 'Handle expired checkout links';
+    const asked = last(await said(root, { who: 'helm' }, words, { ...io, confirmActions: true }));
+    expect(asked).toMatchObject({ led: { did: 'suggested', what: 'task' } });
+    await said(root, { chat: 1 }, 'Thanks', world(root).io);
+    expect(boardOf('thing', root).tasks).toHaveLength(3);
+    expect((await allow('thing', 1, asked?.at, io, 'invalid')).ok).toBe(false);
+    const both = await Promise.all([
+      allow('thing', 1, asked?.at, io),
+      allow('thing', 1, asked?.at, io),
+    ]);
+    expect(both.map((x) => x.ok)).toEqual([true, false]);
+    expect(boardOf('thing', root).tasks.at(-1)).toMatchObject({ id: 4, todo: words });
+    expect(known('thing', root).chats[0]?.messages[1]).toMatchObject({
+      led: { did: 'added', task: 4 },
+    });
+  });
+
+  it.each(['keep', 'keep for all', 'run', 'begin', 'note'])(
+    'can dismiss %s without a side effect, even for a named task',
+    async (what) => {
+      const root = projects();
+      const { io, started } = world(root, says('Confirm?', what, 1));
+      const who = what === 'begin' ? 'forge' : 'radar';
+      const asked = last(
+        await said(root, { who }, 'Prioritize task 1', { ...io, confirmActions: true }),
+      );
+      expect(asked).toMatchObject({ led: { what } });
+      expect((await allow('thing', 1, asked?.at, io, 'dismiss')).ok).toBe(true);
+      expect((await allow('thing', 1, asked?.at, io)).ok).toBe(false);
+      expect(last(known('thing', root))).not.toHaveProperty('led');
+      expect(known('thing', root).directions).toEqual([]);
+      expect(boardOf('thing', root).tasks[0]?.notes ?? []).toEqual([]);
+      expect(started).toEqual([]);
+    },
+  );
+
+  it('remembers a direction for the speaker who suggested it in a team chat', async () => {
+    const root = projects();
+    const { io } = world(root, says('Remember?', 'keep'));
+    const words = '@Radar Look at checkout first.';
+    const asked = last(await said(root, { who: 'team' }, words, { ...io, confirmActions: true }));
+    expect(known('thing', root).directions).toEqual([]);
+    expect((await allow('thing', 1, asked?.at, io)).ok).toBe(true);
+    expect(known('thing', root).directions).toMatchObject([{ who: 'radar', text: words }]);
+  });
+});
+
 describe('Team Chat', () => {
   const team = { who: 'team' };
 

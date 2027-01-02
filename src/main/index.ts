@@ -690,7 +690,7 @@ function start(): void {
   answer('beacon:known', (name) => beaconOf(name));
   answer('beacon:editorial', (name) => editorial(name));
   answer('beacon:run', (name) => startBeacon(name));
-  answer('beacon:work', (name, id) => workContent(name, id));
+  answer('beacon:work', (name, id, mode) => workContent(name, id, { localOnly: mode === 'local' }));
   answer('agents:known', (name) => agentsOf(name));
   // The name and the assignment of an agent are checked where they are read. Its number is only
   // compared with the numbers on the record, and only the words for how often, the names of the
@@ -722,8 +722,8 @@ function start(): void {
   answer('helm:content', (name, on) => turnContent(name, on));
   answer('helm:signal', (name, on) => turnSignal(name, on));
   // Two times of the day are taken, or null, and nothing else.
-  answer('helm:resume', (name) => {
-    resumeOne(name, alone);
+  answer('helm:resume', (name, another) => {
+    resumeOne(name, alone, undefined, another);
     return helmOf(name);
   });
   answer('helm:review-again', (name, task, used) => {
@@ -749,9 +749,9 @@ function start(): void {
   answer('sentinel:act', (name, request) => decidePull(name, request));
   answer('sentinel:page', (name, id) => open(pullPage(name, id)));
   answer('forge:known', (name) => forgeOf(name));
-  answer('forge:work', (name, id) => work(name, id));
+  answer('forge:work', (name, id, mode) => work(name, id, { localOnly: mode === 'local' }));
   answer('forge:check', (name, id) => recheck(name, id));
-  answer('forge:mend', (name, id) => mend(name, id));
+  answer('forge:mend', (name, id, mode) => mend(name, id, { localOnly: mode === 'local' }));
   answer('forge:revise', (name, id) => revise(name, id));
   answer('forge:discard', (name, id) => discard(name, id));
   // The path of a file is only compared with the paths that the task names.
@@ -777,11 +777,11 @@ function start(): void {
   // message of the owner, and the number of a chat or of an agent is only compared with the
   // ones on the disk. A run that a message starts is started as Helm starts it.
   answer('chat:send', (name, to, text) =>
-    sendChat(name, to, text, { ...alone.helm, changed: notifyChanged }),
+    sendChat(name, to, text, { ...alone.helm, confirmActions: true, changed: notifyChanged }),
   );
   answer('chat:decide', (name, id, proposal, choice) => decideFeature(name, id, proposal, choice));
   answer('chat:answered', (name, id) => answered(name, id));
-  answer('chat:allow', (name, id, at) => allow(name, id, at, alone.helm));
+  answer('chat:allow', (name, id, at, choice) => allow(name, id, at, alone.helm, choice));
   answer('chat:forget', (name, id) => forget(name, id));
   answer('browser-checks:known', checks.known);
   answer('browser-checks:turn', checks.turn);

@@ -3,7 +3,16 @@ import { TeamMap } from './Team';
 import { Watch, Recent } from './ReviewQueue';
 import { BrowserChecksPanel } from './BrowserChecksPanel';
 import { Ask } from './Ask';
-import { chart, pushes, totalWaiting, waitingDrafts, waitingDecisions, week } from './counting';
+import {
+  chart,
+  standing,
+  pushes,
+  totalWaiting,
+  waitingDrafts,
+  waitingDecisions,
+  pullDecisions,
+  week,
+} from './counting';
 import { working, type Screen } from './desk';
 import { Chart } from './Chart';
 import { Facts } from './Facts';
@@ -19,16 +28,20 @@ import {
   Columns,
   Dot,
   Head,
+  More,
   nameOf,
   Panel,
   roleOf,
   Rows,
   Said,
   Stats,
+  Steps,
   Stop,
   Two,
 } from './Parts';
-import { filer } from './planning';
+import { resting, UNTIL } from './steering';
+import { filer, ordered, workerOf } from './planning';
+import { Icon } from './Icon';
 import { blocked } from './reading';
 import { FIVE, hashOf, to, type Who } from './route';
 import { whom } from './signaling';
@@ -67,6 +80,11 @@ function Unread({ desk, state, ai }: Screen) {
         <Facts project={project} />
         <Said line={unread(project, ai, state)} />
         <div className="row">
+          {!project.repo && !ai.claude.ready && (
+            <a className="button primary" href={hashOf({ at: 'tools' })}>
+              Connect Claude Code
+            </a>
+          )}
           <button
             type="button"
             className="button primary"
@@ -78,6 +96,48 @@ function Unread({ desk, state, ai }: Screen) {
         </div>
       </div>
     </Panel>
+  );
+}
+
+function AnotherAction({
+  desk,
+  state,
+  ai,
+  previous,
+  limit,
+}: Screen & { previous: string; limit: number }) {
+  const [value, setValue] = useState('');
+  const goal = value.trim();
+  const ready = !!ai.models && !state.doing.helm && goal.length > 0 && goal.length <= 300;
+  return (
+    <More title="Check another action">
+      <form
+        className="another-action"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready) desk.acts.resume(undefined, { previous, goal });
+        }}
+      >
+        <div className="words">
+          <label htmlFor="next-goal">What should someone be able to do?</label>
+          <input
+            id="next-goal"
+            name="next-goal"
+            maxLength={300}
+            placeholder="A customer can reset their password"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+          />
+        </div>
+        <p className="hint">
+          Your AI tool reads the relevant files. Any fix stays on this Mac for review. Autopilot
+          stays off.
+        </p>
+        <button type="submit" className="button primary" disabled={!ready}>
+          {`Start check · up to ${limit} AI tool starts`}
+        </button>
+      </form>
+    </More>
   );
 }
 
@@ -109,6 +169,7 @@ export function OverviewScreen({
   const uncertain = drafts.filter((d) => d.tried);
   const waitingTotal = totalWaiting(state.facts, waits.length);
   const recentDigest = !first ? digest(log) : null;
+  const pulls = pullDecisions(state.facts, waits);
   const waitingRows = [
     ...waits.map(({ task, stands, count }) => {
       const sub = stands.kind === 'approval' ? about(task) + ' · Review to approve' : about(task);
@@ -131,6 +192,31 @@ export function OverviewScreen({
         ],
       };
     }),
+    ...pulls.map((p) => ({
+      key: 'pull-' + p.number,
+      href: to(project.name, { on: 'pulls', review: p.number }),
+      cells: [
+        <Two
+          title={'#' + p.number + ' ' + p.title}
+          sub={p.problem || p.blockers[0] || p.manual[0] || 'Review pull request'}
+        />,
+        <Badge tone="amber">Review pull request</Badge>,
+        <By who="sentinel" />,
+      ],
+    })),
+    ...(helm?.asks
+      ? [
+          {
+            key: 'helm-setup',
+            href: to(project.name, { on: 'agent', who: 'helm' }),
+            cells: [
+              <Two title="Decide whether to start work" sub="Review automatic assignments" />,
+              <Badge tone="blue">Setup</Badge>,
+              <By who="helm" />,
+            ],
+          },
+        ]
+      : []),
     ...uncertain.map((draft) => ({
       key: 'delivery-' + draft.id,
       href: to(project.name, { on: 'studio', item: { kind: 'draft', id: draft.id } }),
@@ -177,7 +263,9 @@ export function OverviewScreen({
   ];
 
   const works = working(state);
+  const sentinel = helm?.sentinel?.busy;
   const anyWorking =
+    Boolean(sentinel) ||
     state.doing.read === 'read' ||
     works.helm ||
     works.radar ||
@@ -224,8 +312,42 @@ export function OverviewScreen({
       : left === 1
         ? '1 start left'
         : left + ' starts left';
+    const inspect = patch && waits.some(({ task }) => task.id === fix?.id);
+    const localReview = review && one.phase === 'review';
+    const pausedAtSetup = one.phase === 'stopped' && !one.used && !fix;
+    const edits = review && !running && (
+      <p className="note">Stage your edits in the work folder before requesting another review.</p>
+    );
+    const retry = !running &&
+      one.goal &&
+      (!patch?.pushed?.ok || fix?.closed) &&
+      (review || one.phase === 'clean' || one.phase === 'stopped' || fix?.closed) && (
+        <button
+          className={one.phase === 'clean' ? 'button' : 'button primary'}
+          type="button"
+          disabled={!ai.models || !!state.doing.helm || (!!review && works.forge !== null)}
+          onClick={() => desk.acts.resume(review)}
+        >
+          {action + ' · ' + allowance}
+        </button>
+      );
     return (
       <>
+        {(running || localReview) && (
+          <Steps
+            name="Scan progress"
+            labels={['Read project', 'Check action', 'Prepare fix', 'Review results']}
+            current={
+              one.phase === 'reading'
+                ? 1
+                : one.phase === 'scanning'
+                  ? 2
+                  : one.phase === 'preparing'
+                    ? 3
+                    : 4
+            }
+          />
+        )}
         <Head title="Find one bug" sub={one.goal}>
           {running && typeof desk.acts.stop === 'function' && <Stop stop={desk.acts.stop} />}
         </Head>
@@ -248,14 +370,9 @@ export function OverviewScreen({
                           : 'Investigation paused'
           }
         >
-          <div className="body">
+          <div className="body investigation">
             {fix && <h3>{fix.title}</h3>}
             {fix?.why && <p>{fix.why}</p>}
-            {patch?.regression && (
-              <p className="note">
-                Regression test · <code>{patch.regression.file}</code>
-              </p>
-            )}
             <p role="status" style={{ whiteSpace: 'pre-wrap' }}>
               {pull?.end
                 ? 'See the task for the recorded GitHub result.'
@@ -265,27 +382,54 @@ export function OverviewScreen({
                     ? 'Check GitHub before trying to open a pull request again.'
                     : one.detail}
             </p>
-            <p className="note">
+            {one.phase === 'clean' && (
+              <p className="hint">
+                This result covers only the action you described.{' '}
+                <a href={to(project.name, { on: 'tasks', tab: 'open' })}>
+                  View scan results in Work
+                </a>
+              </p>
+            )}
+            {running && (
+              <p className="note">
+                You can leave this screen. Closing the window keeps GritShip running. Come back to
+                Today to see the result and decide whether to share a fix.
+              </p>
+            )}
+            {localReview && (
+              <p>
+                The fix is on this Mac. Inspect it first, then choose <strong>Open PR</strong> if
+                you want to share it on GitHub.
+              </p>
+            )}
+            {patch?.regression && (
+              <p className="note">
+                Regression test · <code>{patch.regression.file}</code>
+              </p>
+            )}
+            <p className="hint">
               {one.used} of {one.limit} AI tool starts used · Autopilot is off
             </p>
-            {review && !running && (
+            {retry && !ai.models && (
               <p className="note">
-                Stage your edits in the work folder before requesting another review.
+                <a href={hashOf({ at: 'tools' })}>Reconnect an AI tool</a> to continue this
+                investigation.
               </p>
             )}
-            {one.phase === 'stopped' && !one.used && !fix && (
+            {pausedAtSetup && ai.models && (
               <p className="note">
-                Example only · A test reproduces a broken checkout link. The patch passes that test
-                and a second review. You inspect the diff before opening a PR.
+                <a href={hashOf({ at: 'tools' })}>Check setup on this Mac</a> for missing tools.
+                Return to Today and choose Resume when ready.
               </p>
             )}
+            {!localReview && edits}
             <div className="row">
               {fix && (
                 <a
-                  className="button primary"
+                  className={retry && !localReview ? 'button' : 'button primary'}
                   href={to(
                     project.name,
-                    !fix.closed && patch
+                    inspect
                       ? { on: 'studio', item: { kind: 'task', id: fix.id } }
                       : { on: 'task', id: fix.id },
                   )}
@@ -294,27 +438,48 @@ export function OverviewScreen({
                     ? 'View result'
                     : pull
                       ? 'View pull request details'
-                      : patch
+                      : inspect
                         ? 'Inspect fix and checks'
                         : 'View task'}
                 </a>
               )}
-              {!running &&
-                one.goal &&
-                (!patch?.pushed?.ok || fix?.closed) &&
-                (review || one.phase === 'clean' || one.phase === 'stopped' || !!fix?.closed) && (
-                  <button
-                    className="button primary"
-                    type="button"
-                    disabled={
-                      !ai.models || !!state.doing.helm || (!!review && works.forge !== null)
-                    }
-                    onClick={() => desk.acts.resume(review)}
-                  >
-                    {action + ' · ' + allowance}
-                  </button>
-                )}
-              {known && !running && one.phase !== 'stopped' && (
+              {one.phase === 'clean' && (
+                <a className="button primary" href={hashOf({ at: 'projects' })}>
+                  Done
+                </a>
+              )}
+              {!localReview && retry}
+            </div>
+            {one.phase === 'clean' && (
+              <AnotherAction
+                key={one.goal}
+                desk={desk}
+                state={state}
+                ai={ai}
+                previous={one.goal}
+                limit={one.limit}
+              />
+            )}
+            {pausedAtSetup && (
+              <More title="What does a finished scan look like?">
+                <p className="note">
+                  Example only · A test reproduces a broken checkout link. The fix passes that test
+                  and a second review. You inspect the changes before opening a pull request.
+                </p>
+              </More>
+            )}
+            {localReview && (
+              <More title="Request another review after editing the fix">
+                {edits}
+                {retry}
+              </More>
+            )}
+            {known && !running && one.phase !== 'stopped' && (
+              <More title="Set up ongoing maintenance">
+                <p className="note">
+                  Agents can keep looking for issues on your AI plan, push checked changes and open
+                  pull requests. You decide whether to merge. Outreach stays off.
+                </p>
                 <button
                   type="button"
                   className="button"
@@ -323,13 +488,7 @@ export function OverviewScreen({
                 >
                   Enable ongoing maintenance
                 </button>
-              )}
-            </div>
-            {known && !running && one.phase !== 'stopped' && (
-              <p className="note">
-                Ongoing maintenance lets Radar find tasks and Forge push checked changes and open
-                pull requests. You merge them. Outreach stays off.
-              </p>
+              </More>
             )}
           </div>
         </Panel>
@@ -337,12 +496,246 @@ export function OverviewScreen({
       </>
     );
   }
-  const controls = (
+  const daily = known && !first && !progress;
+  const active = daily ? team.filter(({ who }) => atWork(who, state)) : [];
+  const jobs = active.length + Number(!!sentinel);
+  const inProgress = jobs > 0;
+  const open =
+    daily && !inProgress
+      ? ordered(tasks.filter((task) => !task.closed && !standing(task, state.facts))).slice(0, 3)
+      : [];
+  const quiet = helm && resting(helm);
+  const delay = !helm?.on
+    ? null
+    : quiet
+      ? 'Quiet hours until ' + quiet + '.'
+      : helm.strain
+        ? helm.strain === 'battery'
+          ? 'Low battery. Plug in your Mac to resume automatic work.'
+          : 'New work waits ' + UNTIL[helm.strain] + '.'
+        : helm.saves
+          ? 'Weekly AI limit reached.' +
+            (helm.saves.until ? ' Next check ' + when(helm.saves.until) + '.' : '')
+          : null;
+  const reason = (task: (typeof tasks)[number]) => {
+    if (!project.repo || !helm || delay || !helm.on) return null;
+    if (!task.forged?.ok && task.forged?.why === 'later')
+      return 'Deferred · Waiting for an AI tool';
+    if (!task.auto && task.by === 'you' && !task.outside)
+      return 'Awaiting assessment · Open to start now';
+    if (task.auto) {
+      const code = workerOf(task) === 'forge';
+      const agent = code ? helm.forge : helm.content;
+      if (agent && !agent.on) return code ? 'Automatic coding is off' : 'Automatic writing is off';
+      if (agent?.next === task.id) return 'Next in line';
+      return 'No start time yet';
+    }
+    return null;
+  };
+  const conversation =
+    known &&
+    !progress &&
+    (ai.models ? (
+      <Ask desk={desk} state={state} chat={chat} agent={agent} />
+    ) : (
+      <p className="reconnect">
+        <a href={hashOf({ at: 'tools' })}>Reconnect an AI tool</a> to ask an agent or start new
+        work.
+      </p>
+    ));
+  const report = !blank && (
     <>
+      {board && helm && (
+        <Stats
+          items={[
+            {
+              name: 'Waiting for you',
+              value: waitingTotal,
+              words: summed(
+                waits.map(({ stands }) => stands),
+                { drafts: uncertain.length, pulls: pulls.length, asks: helm.asks === true },
+              ),
+            },
+            {
+              name: 'Open tasks',
+              value: tasks.filter(({ closed }) => !closed).length,
+              of:
+                tasks.filter((t) => !t.closed).length > board.limits.open
+                  ? undefined
+                  : board.limits.open,
+              words: adds(tasks),
+            },
+            // A website without a repo has no code that Forge could change.
+            ...(project.repo
+              ? [
+                  {
+                    name: 'Changes this week',
+                    value: week(pushed).length,
+                    words: landing(week(pushed), tasks, log),
+                  },
+                  {
+                    name: 'Tasks for Forge today',
+                    value: helm.forge.today,
+                    words: gives(helm),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      )}
+      {!first && known && board && helm?.radar && !anyWorking && (
+        <Panel title="What’s next">
+          <div className="body">
+            <div className="outlook">
+              {outlook(helm, tasks, project, ai, waits).map(({ place, text }) => (
+                <a key={text} href={to(project.name, place)}>
+                  {text}
+                </a>
+              ))}
+            </div>
+          </div>
+        </Panel>
+      )}
+      <Columns
+        wide={
+          <>
+            <Panel title="Waiting for you">
+              {waitingRows.length > 0 ? (
+                <div className="waiting-list">
+                  <Rows cols="minmax(0, 1fr) fit-content(40%)" first={6} items={waitingRows} />
+                </div>
+              ) : (
+                board && (
+                  <p className="body note">
+                    {project.repo && (!state.facts.pulls?.at || state.facts.pulls.error)
+                      ? 'No tasks or drafts to review. Pull request status is unknown.'
+                      : 'Nothing waits for you.'}
+                  </p>
+                )
+              )}
+            </Panel>
+            {outreachRows.length > 0 && (
+              <Panel title="Outreach">
+                <Rows cols="minmax(0, 1fr) fit-content(40%)" first={6} items={outreachRows} />
+              </Panel>
+            )}
+            {!first && known && project.repo && (
+              <ProjectProgress name={project.name} tasks={tasks} />
+            )}
+            {project.repo && (
+              <Panel title="Changes pushed" right={span(days[0]?.day ?? 0, days.at(-1)?.day ?? 0)}>
+                {days.some(({ count }) => count) ? (
+                  <Chart days={days} />
+                ) : (
+                  board &&
+                  log && <p className="body note">No change was pushed in the last 14 days.</p>
+                )}
+              </Panel>
+            )}
+          </>
+        }
+        side={
+          <>
+            {/* The first run says the same of each agent, and more. */}
+            {!first && (
+              <Panel title="Agents" right={autopilot}>
+                <ul className="team-list">
+                  {team.map(({ who, name }) => {
+                    const role = roleOf(who);
+                    const busy = atWork(who, state);
+                    const switchInfo =
+                      helm && typeof desk.acts?.turn === 'function'
+                        ? who === 'helm'
+                          ? { which: 'turn' as const, on: helm.on, locked: false }
+                          : who === 'forge' && project.repo
+                            ? {
+                                which: 'give' as const,
+                                on: helm.forge.on,
+                                locked: !helm.on,
+                              }
+                            : who === 'radar' || who === 'beacon' || who === 'signal'
+                              ? {
+                                  which: who,
+                                  on: helm[who]?.on === true,
+                                  locked: !helm.on,
+                                }
+                              : null
+                        : null;
+                    return (
+                      <li key={who}>
+                        <a className="team-link" href={to(project.name, { on: 'agent', who })}>
+                          <Dot who={who} />
+                          <span className="team-info">
+                            <span className="team-name">
+                              <span>{name}</span>
+                              {role && <span className="role">{role}</span>}
+                            </span>
+                            <span className="hint">{lately(who, state, project)}</span>
+                          </span>
+                          {busy && <Badge tone="violet">Working</Badge>}
+                          <span className="go" aria-hidden="true">
+                            ›
+                          </span>
+                        </a>
+                        {switchInfo && (
+                          <button
+                            type="button"
+                            role="switch"
+                            className="switch"
+                            aria-checked={switchInfo.on}
+                            aria-label={`Autopilot for ${name}`}
+                            disabled={state.doing.helm !== undefined || switchInfo.locked}
+                            onClick={() => desk.acts.turn(switchInfo.which, !switchInfo.on)}
+                          />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Panel>
+            )}
+            <Panel title="Latest activity">
+              {recentDigest && <p className="body hint">{recentDigest}</p>}
+              {lines.length > 0 ? (
+                <>
+                  <Rows
+                    cols={`${clocks ? 44 : 88}px 84px minmax(0, 1fr)`}
+                    items={lines.map((entry, n) => {
+                      const { place } = line(entry, state.facts);
+                      return {
+                        key: n,
+                        href: place ? to(project.name, place) : undefined,
+                        cells: [
+                          <span className="about">{when(entry.at)}</span>,
+                          <By who={entry.who} />,
+                          brief(entry, state.facts),
+                        ],
+                      };
+                    })}
+                  />
+                  <a className="foot" href={to(project.name, { on: 'activity', who: null })}>
+                    Show all activity
+                  </a>
+                </>
+              ) : (
+                log && <p className="body note">{narrowed(null)}</p>
+              )}
+            </Panel>
+          </>
+        }
+      />
+      <BrowserChecksPanel key={'browser-' + project.name} name={project.name} compact />
+      <OutcomesPanel key={'outcomes-' + project.name} name={project.name} />
+      <PulsePanel key={'pulse-' + project.name} name={project.name} onClicks={setClicks} />
+    </>
+  );
+  return (
+    <>
+      {first && !progress && <Steps current={3} />}
       <Head
-        title={progress ? 'Progress' : 'Overview'}
+        title={progress ? 'Progress' : 'Today'}
         sub={today()}
-        back={progress ? { href: to(project.name, { on: 'overview' }), text: 'Harbor' } : undefined}
+        back={progress ? { href: to(project.name, { on: 'overview' }), text: 'Today' } : undefined}
       >
         {anyWorking && typeof desk.acts?.stop === 'function' && <Stop stop={desk.acts.stop} />}
         {first?.read && autopilot}
@@ -352,230 +745,127 @@ export function OverviewScreen({
           </a>
         )}
         {known && (
-          // The filled button of this screen is the one that sends a message.
           <a className="button" href={to(project.name, { on: 'new-task' })}>
             Add task
           </a>
         )}
       </Head>
-      <Now state={state} />
-      {known &&
-        !progress &&
-        (ai.models ? (
-          <Ask desk={desk} state={state} chat={chat} agent={agent} />
-        ) : (
-          <p className="reconnect">
-            <a href={hashOf({ at: 'tools' })}>Reconnect an AI tool</a> to ask an agent or start new
-            work.
-          </p>
-        ))}
-      {/* A turn of a switch says nothing when it worked. Words about a look belong to Helm's screen. */}
       <Said line={state.said.helm?.problem ? state.said.helm : null} />
-    </>
-  );
-  return (
-    <>
-      {known && !first && !progress ? (
+      {!blank && <Said line={faults(state, ['radar', 'log'])} />}
+      {daily ? (
         <div className="harbor">
-          <Watch desk={desk} state={state} waits={waits} />
-          <div className="chartroom">
-            <Recent key={project.name} name={project.name} facts={state.facts} />
-            <details className="team-view">
+          <div className="day">
+            {helm?.on === false && (inProgress || waitingTotal > 0 || drafts.length > 0) && (
+              <p className="daily-wait" role="status">
+                Automatic starts are paused.{' '}
+                {inProgress
+                  ? (jobs === 1 ? '1 job still running in ' : jobs + ' jobs still running in ') +
+                    project.name +
+                    '.'
+                  : 'Resume Autopilot when you’re ready.'}
+              </p>
+            )}
+            <Watch desk={desk} state={state} waits={waits} />
+            {delay && (
+              <a className="daily-wait" href={to(project.name, { on: 'progress' })}>
+                <Icon name="activity" />
+                <span>{delay}</span>
+                <Icon name="right" />
+              </a>
+            )}
+            {(inProgress || open.length > 0) && (
+              <div className="today-work">
+                <div className="watch-heading">
+                  <h2>{inProgress ? 'In progress' : 'On your board'}</h2>
+                  <a href={to(project.name, { on: 'tasks', tab: 'open' })}>
+                    View tasks <Icon name="right" size={14} />
+                  </a>
+                </div>
+                {active.map(({ who, name }) => {
+                  const id =
+                    who === 'forge' ? works.forge : who === 'beacon' ? works.beaconWork : null;
+                  const task = tasks.find((task) => task.id === id);
+                  const text =
+                    task?.title ??
+                    (who === 'helm'
+                      ? 'Reviewing tasks'
+                      : who === 'radar'
+                        ? 'Checking the project'
+                        : who === 'beacon'
+                          ? 'Looking for content ideas'
+                          : who === 'signal'
+                            ? 'Preparing outreach'
+                            : 'Working');
+                  return (
+                    <a
+                      key={who}
+                      href={to(
+                        project.name,
+                        task ? { on: 'task', id: task.id } : { on: 'agent', who },
+                      )}
+                    >
+                      <Dot who={who} />
+                      <span>{text}</span>
+                      <small>{name}</small>
+                    </a>
+                  );
+                })}
+                {sentinel && (
+                  <a href={to(project.name, { on: 'pulls' })}>
+                    <Dot who="sentinel" />
+                    <span>{sentinel}</span>
+                    <small>Sentinel</small>
+                  </a>
+                )}
+                {open.map((task) => (
+                  <a key={task.id} href={to(project.name, { on: 'task', id: task.id })}>
+                    <Icon name="tasks" />
+                    <span>
+                      {task.title}
+                      {reason(task) && <small>{reason(task)}</small>}
+                    </span>
+                    <small>#{task.id}</small>
+                  </a>
+                ))}
+              </div>
+            )}
+            <Now state={state} />
+            <details className="shut team-view">
               <summary>Team map</summary>
               <TeamMap desk={desk} state={state} clicks={clicks} />
             </details>
-            {controls}
+          </div>
+          <div className="chartroom">
+            {!chat && !agent && (
+              <Recent key={project.name} name={project.name} facts={state.facts} />
+            )}
+            <header className="watch-heading">
+              <h2>{chat ? 'Conversation' : 'Ask your team'}</h2>
+              <a href={to(project.name, { on: 'chats' })}>
+                Chats <Icon name="right" size={14} />
+              </a>
+            </header>
+            {conversation}
+            {(chat || agent) && (
+              <Recent key={project.name} name={project.name} facts={state.facts} />
+            )}
           </div>
         </div>
       ) : (
-        controls
+        <>
+          <Now state={state} />
+          {conversation}
+        </>
       )}
       {first && <FirstRun first={first} desk={desk} state={state} ai={ai} />}
-      {blank ? (
-        !first && <Unread desk={desk} state={state} ai={ai} />
+      {blank && !first && <Unread desk={desk} state={state} ai={ai} />}
+      {daily ? (
+        <details className="shut project-report">
+          <summary>Project details and reports</summary>
+          <div>{report}</div>
+        </details>
       ) : (
-        <>
-          <Said line={faults(state, ['radar', 'log'])} />
-          {board && helm && (
-            <Stats
-              items={[
-                {
-                  name: 'Waiting for you',
-                  value: waitingTotal,
-                  words: summed(
-                    waits.map(({ stands }) => stands),
-                    { drafts: uncertain.length, asks: helm.asks === true },
-                  ),
-                },
-                {
-                  name: 'Open tasks',
-                  value: tasks.filter(({ closed }) => !closed).length,
-                  of:
-                    tasks.filter((t) => !t.closed).length > board.limits.open
-                      ? undefined
-                      : board.limits.open,
-                  words: adds(tasks),
-                },
-                // A website without a repo has no code that Forge could change.
-                ...(project.repo
-                  ? [
-                      {
-                        name: 'Changes this week',
-                        value: week(pushed).length,
-                        words: landing(week(pushed), tasks, log),
-                      },
-                      {
-                        name: 'Tasks for Forge today',
-                        value: helm.forge.today,
-                        words: gives(helm),
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-          )}
-          {!first && known && board && helm?.radar && !anyWorking && (
-            <Panel title="What’s next">
-              <div className="body">
-                <div className="outlook">
-                  {outlook(helm, tasks, project, ai, waits).map(({ place, text }) => (
-                    <a key={text} href={to(project.name, place)}>
-                      {text}
-                    </a>
-                  ))}
-                </div>
-              </div>
-            </Panel>
-          )}
-          <Columns
-            wide={
-              <>
-                <Panel title="Waiting for you">
-                  {waitingRows.length > 0 ? (
-                    <div className="waiting-list">
-                      <Rows cols="minmax(0, 1fr) fit-content(40%)" first={6} items={waitingRows} />
-                    </div>
-                  ) : (
-                    board && <p className="body note">Nothing waits for you.</p>
-                  )}
-                </Panel>
-                {outreachRows.length > 0 && (
-                  <Panel title="Outreach">
-                    <Rows cols="minmax(0, 1fr) fit-content(40%)" first={6} items={outreachRows} />
-                  </Panel>
-                )}
-                {!first && known && project.repo && (
-                  <ProjectProgress name={project.name} tasks={tasks} />
-                )}
-                {project.repo && (
-                  <Panel
-                    title="Changes pushed"
-                    right={span(days[0]?.day ?? 0, days.at(-1)?.day ?? 0)}
-                  >
-                    {days.some(({ count }) => count) ? (
-                      <Chart days={days} />
-                    ) : (
-                      board &&
-                      log && <p className="body note">No change was pushed in the last 14 days.</p>
-                    )}
-                  </Panel>
-                )}
-              </>
-            }
-            side={
-              <>
-                {/* The first run says the same of each agent, and more. */}
-                {!first && (
-                  <Panel title="Agents" right={autopilot}>
-                    <ul className="team-list">
-                      {team.map(({ who, name }) => {
-                        const role = roleOf(who);
-                        const busy = atWork(who, state);
-                        const switchInfo =
-                          helm && typeof desk.acts?.turn === 'function'
-                            ? who === 'helm'
-                              ? { which: 'turn' as const, on: helm.on, locked: false }
-                              : who === 'forge' && project.repo
-                                ? {
-                                    which: 'give' as const,
-                                    on: helm.forge.on,
-                                    locked: !helm.on,
-                                  }
-                                : who === 'radar' || who === 'beacon' || who === 'signal'
-                                  ? {
-                                      which: who,
-                                      on: helm[who]?.on === true,
-                                      locked: !helm.on,
-                                    }
-                                  : null
-                            : null;
-                        return (
-                          <li key={who}>
-                            <a className="team-link" href={to(project.name, { on: 'agent', who })}>
-                              <Dot who={who} />
-                              <span className="team-info">
-                                <span className="team-name">
-                                  <span>{name}</span>
-                                  {role && <span className="role">{role}</span>}
-                                </span>
-                                <span className="hint">{lately(who, state, project)}</span>
-                              </span>
-                              {busy && <Badge tone="violet">Working</Badge>}
-                              <span className="go" aria-hidden="true">
-                                ›
-                              </span>
-                            </a>
-                            {switchInfo && (
-                              <button
-                                type="button"
-                                role="switch"
-                                className="switch"
-                                aria-checked={switchInfo.on}
-                                aria-label={`Autopilot for ${name}`}
-                                disabled={state.doing.helm !== undefined || switchInfo.locked}
-                                onClick={() => desk.acts.turn(switchInfo.which, !switchInfo.on)}
-                              />
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </Panel>
-                )}
-                <Panel title="Latest activity">
-                  {recentDigest && <p className="body hint">{recentDigest}</p>}
-                  {lines.length > 0 ? (
-                    <>
-                      <Rows
-                        cols={`${clocks ? 44 : 88}px 84px minmax(0, 1fr)`}
-                        items={lines.map((entry, n) => {
-                          const { place } = line(entry, state.facts);
-                          return {
-                            key: n,
-                            href: place ? to(project.name, place) : undefined,
-                            cells: [
-                              <span className="about">{when(entry.at)}</span>,
-                              <By who={entry.who} />,
-                              brief(entry, state.facts),
-                            ],
-                          };
-                        })}
-                      />
-                      <a className="foot" href={to(project.name, { on: 'activity', who: null })}>
-                        Show all activity
-                      </a>
-                    </>
-                  ) : (
-                    log && <p className="body note">{narrowed(null)}</p>
-                  )}
-                </Panel>
-              </>
-            }
-          />
-          <BrowserChecksPanel key={'browser-' + project.name} name={project.name} compact />
-          <OutcomesPanel key={'outcomes-' + project.name} name={project.name} />
-          <PulsePanel key={'pulse-' + project.name} name={project.name} onClicks={setClicks} />
-        </>
+        report
       )}
     </>
   );

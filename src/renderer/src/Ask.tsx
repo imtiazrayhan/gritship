@@ -11,9 +11,11 @@ export function Ask({
   state,
   chat: open,
   agent,
+  direct = false,
 }: Pick<Screen, 'desk' | 'state'> & {
   /** The number of the chat that is open, or null. */
   chat: number | null;
+  direct?: boolean;
   /** The agent that a new chat is with. */
   agent?: Who;
 }) {
@@ -55,9 +57,12 @@ export function Ask({
           state={state}
           goes={{ who: chosen.who }}
           name={chosen.name}
-          // The chat stays here, in this card, with its number in the address.
+          // The conversation on Today stays in its card. Ask opens the full thread.
           sent={(taken) => {
-            location.hash = to(name, { on: 'overview', chat: taken });
+            location.hash = to(
+              name,
+              direct ? { on: 'chat', id: taken } : { on: 'overview', chat: taken },
+            );
           }}
         >
           <Picker
@@ -67,7 +72,10 @@ export function Ask({
             items={all.map((one) => ({
               key: one.who,
               text: one.name,
-              href: to(name, { on: 'overview', agent: one.who === 'team' ? undefined : one.who }),
+              href: to(name, {
+                on: direct ? 'chats' : 'overview',
+                agent: one.who === 'team' ? undefined : one.who,
+              }),
               on: one.who === chosen.who,
               dot: one.who,
             }))}

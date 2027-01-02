@@ -124,6 +124,13 @@ describe('SettingsScreen', () => {
     expect(drawn()).not.toContain('Research article sources');
   });
 
+  it('links a one-time investigation to the overview', () => {
+    const one = { goal: 'Open docs', task: 9, phase: 'review', used: 5, limit: 6, detail: '' };
+    expect(drawn({ known: { helm: { ...helm, one, on: false } } })).toContain(
+      'href="#/p/thing">See the investigation in Today',
+    );
+  });
+
   it('shows one group at a time without unmounting unfinished forms', () => {
     const general = drawn();
     expect(general).toContain('href="#/p/thing/settings" aria-current="page">Project</a>');

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { ONE_LIMIT } from '../../shared/one';
 import type { Task } from '../../shared/board';
 import { standing, waitsForYou } from './counting';
 import type { Screen } from './desk';
@@ -14,6 +15,28 @@ const TABS = { open: 'Open', waiting: 'Waiting for you', closed: 'Closed' };
 const INITIAL_ROWS = 20;
 
 type QuickFilter = 'all' | 'p1' | 'auto' | 'content' | 'needs-you' | `from:${string}`;
+
+// Search terms may contain private information. Keep them off the URL and disk.
+type Position = {
+  tab: (typeof TASKS)[number];
+  id: number;
+  index: number;
+  scroll: number;
+  layout: 'list' | 'board';
+  query: string;
+  chosen: QuickFilter;
+  filtering: boolean;
+  whole: (typeof TASKS)[number] | false;
+};
+const positions = new WeakMap<Screen['desk'], Position>();
+export function backToWork(desk: Screen['desk'], id: number) {
+  const previous = positions.get(desk);
+  const tab = previous?.id === id ? previous.tab : 'open';
+  return {
+    href: to(desk.project.name, { on: 'tasks', tab }),
+    text: tab === 'open' ? 'Work' : TABS[tab],
+  };
+}
 
 export function filterTasks(
   list: readonly Task[],
@@ -39,6 +62,19 @@ export function filterTasks(
       if (label !== target) return false;
     }
     if (!q) return true;
+    const change = task.forged?.ok ? task.forged : undefined;
+    if (
+      change &&
+      (change.branch.toLowerCase().includes(q) ||
+        change.files.some((f) => f.path.toLowerCase().includes(q)) ||
+        (change.opened?.ok &&
+          [
+            String(change.opened.number),
+            '#' + change.opened.number,
+            'pr #' + change.opened.number,
+          ].includes(q)))
+    )
+      return true;
     const who = filer(task, allTasks);
     const label = who === 'you' ? 'you' : nameOf(who).toLowerCase();
     return (
@@ -73,7 +109,9 @@ function Board({
   tasks,
   facts,
   name,
+  remember,
 }: {
+  remember: (id: number) => void;
   tasks: Task[];
   facts: Screen['state']['facts'];
   name: string;
@@ -106,7 +144,11 @@ function Board({
                 {label} <small>{cards.length}</small>
               </h2>
               {cards.map((task) => (
-                <a key={task.id} href={to(name, { on: 'task', id: task.id })}>
+                <a
+                  key={task.id}
+                  onClick={() => remember(task.id)}
+                  href={to(name, { on: 'task', id: task.id })}
+                >
                   <div>
                     #{task.id}
                     <span className={task.priority} title={rank(task.priority)}>
@@ -132,15 +174,18 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
   const { name } = desk.project;
   const { facts, doing, said } = state;
   const { board } = facts;
+  const results = facts.helm?.results;
   const tasks = board?.tasks ?? [];
   const { open, closed } = split(tasks);
-  const [layout, setLayout] = useState<'list' | 'board'>('list');
-  const [query, setQuery] = useState('');
-  const [chosen, setChosen] = useState<QuickFilter>('all');
-  const [filtering, setFiltering] = useState(false);
+  const old = positions.get(desk);
+  const saved = old?.tab === tab ? old : undefined;
+  const [layout, setLayout] = useState<'list' | 'board'>(saved?.layout ?? 'list');
+  const [query, setQuery] = useState(saved?.query ?? '');
+  const [chosen, setChosen] = useState<QuickFilter>(saved?.chosen ?? 'all');
+  const [filtering, setFiltering] = useState(saved?.filtering ?? false);
   const search = useRef<HTMLInputElement>(null);
   // The view in which the user asked for all rows.
-  const [whole, setWhole] = useState<typeof tab | false>(false);
+  const [whole, setWhole] = useState<typeof tab | false>(saved?.whole ?? false);
   const showAll = whole === tab;
   // The rows from when the pointer or the focus came to them, and the list that they are of. A task
   // can be closed or change its place at any time, and a press must not get another task than the
@@ -200,6 +245,37 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
   const found = filterTasks(sorted, tasks, facts, query, filter);
   const shown = kept?.of === of ? steady(found, kept.rows, tasks) : found;
   const visible = showAll ? shown : shown.slice(0, INITIAL_ROWS);
+  const remember = (id: number) =>
+    positions.set(desk, {
+      tab,
+      id,
+      query,
+      chosen,
+      filtering,
+      layout,
+      whole,
+      index: found.findIndex((t) => t.id === id),
+      scroll: globalThis.scrollY ?? 0,
+    });
+  useEffect(() => {
+    if (!saved) return;
+    // Restore after the normal screen arrival has focused the title.
+    const frame = requestAnimationFrame(() => {
+      if (positions.get(desk) !== saved) return;
+      positions.delete(desk);
+      const links = Array.from(
+        document.querySelectorAll<HTMLAnchorElement>('main .task-table a.line, main .task-board a'),
+      );
+      const link =
+        links.find((a) => a.hash === to(name, { on: 'task', id: saved.id })) ??
+        links[Math.min(saved.index, links.length - 1)];
+      if (!link) return;
+      window.scrollTo(0, saved.scroll);
+      link.focus({ preventScroll: true });
+      link.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [desk, name, saved]);
   const hold = () => setKept((now) => (now?.of === of ? now : { of, tab, rows: visible }));
   const release = ({ currentTarget, relatedTarget }: FocusEvent | PointerEvent) => {
     if (relatedTarget instanceof Node && currentTarget.contains(relatedTarget)) return;
@@ -220,12 +296,30 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
 
   return (
     <>
-      <Head title="Tasks" sub={board ? load(open.length, board.limits.open) : undefined}>
+      <Head
+        title="Work"
+        sub={board && open.length ? load(open.length, board.limits.open) : undefined}
+      >
         <a className="button primary" href={to(name, { on: 'new-task' })}>
           Add task
         </a>
       </Head>
       <Said line={why.flatMap((text) => (text ? [{ text, problem: true }] : []))} />
+      {tab === 'open' && results?.length ? (
+        <details className="shut scan-results" open={tasks.length === 0}>
+          <summary>Scan results · {results.length}</summary>
+          {results.map(({ at, goal, detail, used }) => (
+            <article key={at + goal}>
+              <h3>{goal}</h3>
+              <p>{detail}</p>
+              <p className="hint">
+                <time dateTime={at}>{new Date(at).toLocaleString()}</time> · {used} of {ONE_LIMIT}{' '}
+                AI tool starts · Code check only
+              </p>
+            </article>
+          ))}
+        </details>
+      ) : null}
       <div className="task-toolbar">
         <Tabs
           items={TASKS.map((one) => ({
@@ -243,7 +337,7 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                 ref={search}
                 type="search"
                 aria-label="Filter tasks"
-                placeholder="Search tasks…"
+                placeholder="Search tasks, files or PRs…"
                 value={query}
                 onChange={(event) => {
                   setQuery(event.target.value);
@@ -308,7 +402,7 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
       </div>
       {tab === 'closed' && closed.length > 0 && <p className="note">{tally(closed.length)}</p>}
       {board && layout === 'board' && found.length > 0 ? (
-        <Board name={name} tasks={found} facts={facts} />
+        <Board remember={remember} name={name} tasks={found} facts={facts} />
       ) : (
         board && (
           <div
@@ -328,7 +422,7 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                     {
                       '--cols': '48px minmax(0, 1fr) 85px 120px 164px',
                       '--narrow': '48px minmax(0, 1fr) 148px',
-                      '--acts': '128px',
+                      '--acts': '150px',
                     } as React.CSSProperties
                   }
                 >
@@ -342,7 +436,11 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                   <ul ref={list}>
                     {visible.map((task) => (
                       <li key={task.id}>
-                        <a className="line" href={to(name, { on: 'task', id: task.id })}>
+                        <a
+                          className="line"
+                          onClick={() => remember(task.id)}
+                          href={to(name, { on: 'task', id: task.id })}
+                        >
                           <span className="about">{task.id}</span>
                           <span>
                             <Two title={task.title} sub={paragraphs(task.todo || task.why)[0]} />
@@ -369,11 +467,17 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                             className="quick-acts"
                             aria-label={`Quick actions for task ${task.id}`}
                           >
-                            {isOpen(task) && standing(task, facts)?.kind === 'approval' ? (
+                            {isOpen(task) &&
+                            (task.forged?.ok || standing(task, facts)?.kind === 'approval') ? (
                               <a
+                                onClick={() => remember(task.id)}
                                 className="button quick-btn"
                                 href={to(name, { on: 'task', id: task.id })}
-                                aria-label={`Review task ${task.id} for approval`}
+                                aria-label={
+                                  task.forged?.ok
+                                    ? `Review changes for task ${task.id}`
+                                    : `Review task ${task.id} for approval`
+                                }
                               >
                                 Review
                               </a>
@@ -384,17 +488,19 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                                 disabled={locked || !isOpen(task)}
                                 onClick={() => desk.acts.close(task.id, 'done')}
                               >
-                                Done
+                                Close task
                               </button>
                             )}
-                            <button
-                              type="button"
-                              className="button quick-btn"
-                              disabled={locked || !isOpen(task)}
-                              onClick={() => desk.acts.close(task.id, 'unwanted')}
-                            >
-                              Dismiss
-                            </button>
+                            {!task.forged?.ok && (
+                              <button
+                                type="button"
+                                className="button quick-btn"
+                                disabled={locked || !isOpen(task)}
+                                onClick={() => desk.acts.close(task.id, 'unwanted')}
+                              >
+                                Dismiss
+                              </button>
+                            )}
                           </div>
                         )}
                       </li>

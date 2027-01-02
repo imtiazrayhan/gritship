@@ -117,7 +117,13 @@ import { inert, open, type Form } from './pull';
 import { altered, listed, pack, uses, type Shown } from './reading';
 import { redact } from './redact';
 import { approvedVersions, catalog, provide, resourceSchema } from './resources';
-import { passed, initiativeOf, verified, waitingForStep } from '../../shared/initiative';
+import {
+  canWorkOnce,
+  passed,
+  initiativeOf,
+  verified,
+  waitingForStep,
+} from '../../shared/initiative';
 import { runWorkflow, workflowHold } from './workflow';
 import { AWAY, fine, holds, hosts, online, PACE, effective as releaseOf } from './release';
 import { autonomyOf } from './autonomy';
@@ -835,6 +841,8 @@ export interface Io {
   supply: typeof provide;
   /** Helm is retrying a task that previously stalled. */
   recovery?: boolean;
+  /** Only the task screen and the new task form can request unscheduled work. */
+  localOnly?: boolean;
   /** Harbor requested a fresh review of the staged files without any corrections. */
   reviewOnly?: boolean;
   /** The folder that holds the projects. */
@@ -2139,6 +2147,8 @@ async function draw(project: Project, folder: string, id: number, io: Io): Promi
 /** What goes on for a project: which task, and which step of the work on it. */
 interface Going {
   id: number;
+  /** Keep an unscheduled run local even if the owner changes eligibility during the run. */
+  local?: boolean;
   step: NonNullable<Forge['step']>;
   /** True from the moment when the log says that Forge began. */
   began?: true;
@@ -3301,7 +3311,7 @@ async function once(
 
   /** The push of a change that needs no look of the owner first, and what follows a push that worked. */
   async function offered(): Promise<Forging> {
-    if (!after.ok || halted() || oneOf(folder)) return after;
+    if (!after.ok || halted() || oneOf(folder) || now.local) return after;
     const task = after.board.tasks.find((one) => one.id === id);
     const change = task?.forged;
     if (!task || !change?.ok || !proved(change) || stays(change)) return after;
@@ -4255,8 +4265,16 @@ const ready = (io: Partial<Io>, worker: Worker = 'forge'): Io => ({
 });
 
 /** Why Forge does not work on a task, or null when it can. */
-const unfit = (project: Project, task: Task | undefined) =>
-  !task ? 'gone' : !project.repo ? 'repo' : task.closed ? 'closed' : !able(task) ? 'owner' : null;
+const unfit = (project: Project, task: Task | undefined, local: boolean) =>
+  !task
+    ? 'gone'
+    : !project.repo
+      ? 'repo'
+      : task.closed
+        ? 'closed'
+        : !able(task) && !local
+          ? 'owner'
+          : null;
 
 /**
  * What the `.git` file of a work folder holds, when it is the file that git made for it: one
@@ -4318,11 +4336,16 @@ function goOn(
   const slot = slotOf(folder, worker);
   const now = going.get(slot);
   if (now)
-    return !correction && !io.reviewOnly && now.id === id
+    return !correction && !io.reviewOnly && now.id === id && (!io.localOnly || now.local)
       ? now.done
       : Promise.resolve(no('busy', String(now.id)));
-  const refused = unfit(project, task);
+  const local = !!io.localOnly && !revise && !!task && canWorkOnce(task);
+  const refused = unfit(project, task, local);
   if (!task || refused) return Promise.resolve(no(refused ?? 'gone'));
+  if (io.localOnly && !local)
+    return Promise.resolve(
+      no('failed', 'The task changed. Check its settings before starting again.'),
+    );
   if (outsideInvestigation(folder, task.id))
     return Promise.resolve(
       no('failed', 'Resume this investigation in Harbor to continue within its AI allowance.'),
@@ -4354,7 +4377,7 @@ function goOn(
   if (!change?.ok || mark === null) {
     return Promise.resolve(no('failed', 'This task has no change in its folder to correct.'));
   }
-  const begun: Going = { id: task.id, step: revise ? 'fix' : 'checks' };
+  const begun: Going = { id: task.id, local, step: revise ? 'fix' : 'checks' };
   const from = { change, mark, revise, correction };
   const done = withScope(project.name, () =>
     once(project, folder, task.id, at, begun, worker, from),
@@ -4389,14 +4412,23 @@ export function workFor(
   const folder = path.join(at.root, project.name);
   const slot = slotOf(folder, worker);
   const now = going.get(slot);
-  if (now) return now.id === id ? now.done : Promise.resolve(no('busy', String(now.id)));
+  if (now)
+    return now.id === id && (!io.localOnly || now.local)
+      ? now.done
+      : Promise.resolve(no('busy', String(now.id)));
   // The number from the page is only compared with the numbers on the board. From here the
   // number of the task that was found is used.
   const tasks = boardOf(project.name, at.root).tasks;
   const task = tasks.find((one) => one.id === id);
   const expected = worker === 'beacon' ? 'content' : 'code';
-  const refused = unfit(project, task) ?? (task && kindOf(task) !== expected ? 'kind' : null);
+  const local = !!io.localOnly && !!task && !task.forged?.ok && canWorkOnce(task);
+  const refused = unfit(project, task, local);
   if (!task || refused) return Promise.resolve(no(refused ?? 'gone'));
+  if (io.localOnly && !local)
+    return Promise.resolve(
+      no('failed', 'The task changed. Check its settings before starting again.'),
+    );
+  if (kindOf(task) !== expected) return Promise.resolve(no('kind'));
   if (outsideInvestigation(folder, task.id))
     return Promise.resolve(
       no('failed', 'Resume this investigation in Harbor to continue within its AI allowance.'),
@@ -4405,7 +4437,7 @@ export function workFor(
   if (hold) return Promise.resolve(no('failed', hold));
   const other = going.get(slotOf(folder, otherOf(worker)));
   if (other?.id === task.id) return Promise.resolve(no('busy', String(other.id)));
-  const begun: Going = { id: task.id, step: 'code' };
+  const begun: Going = { id: task.id, local, step: 'code' };
   const done = withScope(project.name, () =>
     once(project, folder, task.id, at, begun, worker),
   ).finally(() => {

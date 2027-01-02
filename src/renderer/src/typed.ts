@@ -14,6 +14,11 @@ const listen = (heard: () => void) => {
 export const spot = (project: string, ...what: (string | number)[]): string =>
   JSON.stringify([project, ...what]);
 
+// This address belongs to a project that does not have a name yet.
+export const websiteSetup = spot('', 'connect Claude Code');
+export const repositorySetup = spot('', 'connect for repository');
+export type RepositorySetup = { link: string; goal: string };
+
 /**
  * What stands in a form, and how it is changed. `empty` is the form without words, and must be the
  * same value each time. A change can come after the screen of the form is gone, such as the one

@@ -72,12 +72,12 @@ export interface Bridge {
     list(): Promise<Project[]>;
     /**
      * Makes a project from a link. For a repo this clones it, which can take minutes. The project
-     * starts on its own. A verified live URL enables auto-deploy for a new repo.
+     * can start one investigation, one public website check, or ongoing work.
      */
     add(
       link: string,
       liveUrl?: string,
-      choice?: Helm['autonomy'] | import('./one').OneRequest | 'maintenance',
+      choice?: Helm['autonomy'] | import('./one').OneRequest | 'maintenance' | 'website-once',
     ): Promise<Added>;
     /** What is known of a project, and whether an AI reads it now. No AI is asked. */
     known(name: string): Promise<Known>;
@@ -120,7 +120,7 @@ export interface Bridge {
     /** Has Beacon run once, on the user's plan, and returns how the run ended. Its tasks are on the board. This can take minutes. */
     run(name: string): Promise<Beacon>;
     /** Has Beacon write or edit content for one content task, on the user's plan. This can take minutes. */
-    work(name: string, id: number): Promise<Forging>;
+    work(name: string, id: number, mode?: 'local'): Promise<Forging>;
   };
   agents: {
     /** The agents of the user's own for a project, how the last run of each ended, and which run now. No AI is asked. */
@@ -141,7 +141,7 @@ export interface Bridge {
   helm: {
     /** The switches of Helm for a project, what its last rounds did, whether one goes on, when the next runs of Radar, of Beacon, of Signal and of the user's own agents are due, and the task that it would give Forge next. No AI is asked. */
     known(name: string): Promise<Helm>;
-    resume(name: string): Promise<Helm>;
+    resume(name: string, another?: import('./one').AnotherAction): Promise<Helm>;
     reviewAgain(name: string, task: number, used: number): Promise<Helm>;
     limit(name: string, limit: number): Promise<Helm>;
     /** Switches Helm on or off for a project. */
@@ -193,14 +193,14 @@ export interface Bridge {
     /** The task of a project that Forge works on now, if any, and what goes on for it. No AI is asked. */
     known(name: string): Promise<Forge>;
     /** Has Forge change the code for one task, on the user's plan. This can take minutes. */
-    work(name: string, id: number): Promise<Forging>;
+    work(name: string, id: number, mode?: 'local'): Promise<Forging>;
     /** Runs the checks of the project again on the change of a task. No AI is asked. This can take minutes. */
     check(name: string, id: number): Promise<Forging>;
     /**
      * Has Forge go on with the change that a task has: the checks run again, and an AI corrects
      * the change while one fails because of it, on the user's plan. This can take minutes.
      */
-    mend(name: string, id: number): Promise<Forging>;
+    mend(name: string, id: number, mode?: 'local'): Promise<Forging>;
     /**
      * Has the agent that made the change of a task revise it, as the newest words of the user under
      * the task ask, on the user's plan. The change stays when that fails. This can take minutes.
@@ -309,7 +309,7 @@ export interface Bridge {
      * Does what an answer waits for with a button: the message of the user goes under the task
      * that the agent named, or Forge begins on it. `at` is the moment of that answer.
      */
-    allow(name: string, chat: number, at: string): Promise<Taken>;
+    allow(name: string, chat: number, at: string, choice?: 'dismiss'): Promise<Taken>;
     /** Takes away one thing that an agent was told for all its runs. */
     forget(name: string, direction: number): Promise<Chats>;
   };

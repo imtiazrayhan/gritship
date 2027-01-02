@@ -10,6 +10,8 @@ export interface PaletteItem {
   id: string;
   label: string;
   sub?: string;
+  /** Keep previous screen names searchable without adding them to the menu. */
+  alias?: string;
   shortcut?: string;
   href: string;
   /** True for what shows only once something is typed: there can be hundreds of them. */
@@ -34,14 +36,16 @@ export function buildCommands(
     items.push(
       {
         id: 'overview',
-        label: 'Overview',
-        sub: 'Harbor · ' + p,
+        label: 'Today',
+        sub: p,
+        alias: 'Overview Harbor',
         shortcut: '⌘1',
         href: to(p, { on: 'overview' }),
       },
       {
         id: 'tasks',
-        label: 'Tasks',
+        label: 'Work',
+        alias: 'Tasks',
         sub: p,
         shortcut: '⌘2',
         href: to(p, { on: 'tasks', tab: 'open' }),
@@ -92,13 +96,20 @@ export function buildCommands(
       },
       {
         id: 'chats',
-        label: 'Chats',
+        label: 'Ask',
+        alias: 'Chats',
         sub: p,
         href: to(p, { on: 'chats' }),
       },
-      { id: 'studio', label: 'Studio', sub: 'Review queue · ' + p, href: to(p, { on: 'studio' }) },
+      {
+        id: 'studio',
+        label: 'Review queue',
+        sub: p,
+        alias: 'Studio',
+        href: to(p, { on: 'studio' }),
+      },
       { id: 'team', label: 'Agents', sub: p, href: to(p, { on: 'team' }) },
-      { id: 'screens', label: 'Screens', sub: p, href: to(p, { on: 'screens' }) },
+      { id: 'screens', label: 'All screens', sub: p, href: to(p, { on: 'screens' }) },
       { id: 'progress', label: 'Project progress', sub: p, href: to(p, { on: 'progress' }) },
       { id: 'pulse', label: 'Pulse', sub: 'Organic search · ' + p, href: to(p, { on: 'pulse' }) },
       { id: 'settings', label: 'Project settings', sub: p, href: to(p, { on: 'settings' }) },
@@ -167,7 +178,7 @@ export function filterCommands(items: readonly PaletteItem[], query: string): Pa
     return (text.startsWith(` ${q}`) ? 1 : 2) + (sought ? 2 : 0);
   };
   return items
-    .filter((item) => has(`${item.label} ${item.sub ?? ''}`, number ?? q))
+    .filter((item) => has(`${item.label} ${item.sub ?? ''} ${item.alias ?? ''}`, number ?? q))
     .sort((a, b) => rank(a) - rank(b));
 }
 
