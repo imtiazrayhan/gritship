@@ -3600,9 +3600,13 @@ async function looks(
 
 /**
  * The first released regression test that the change of a task does not keep: its folder must hold
- * the test as it was released, and the checks must report a pass for it. A test that neither the
- * commit the work began from nor the folder holds is not asked for. It was released later, so the
- * change did not remove it, and the checks of the proposed merge run it.
+ * the test as it was released or as the commit the work began from holds it, and the checks must
+ * report a pass for it. The version of that commit counts because the change did not make it. An
+ * agent's change to such a test waits for the owner, so another version on the main branch came from
+ * outside GritShip or with the owner's approval. If only the released version counted, each later
+ * change would wait for a correction that cannot exist. A test that neither that commit nor the
+ * folder holds is not asked for. It was released later, so the change did not remove it, and the
+ * checks of the proposed merge run it.
  */
 async function unkept(
   admin: string,
@@ -3617,14 +3621,17 @@ async function unkept(
   const index = await inWork(admin, work, ['ls-files', '--stage', '-z', '--', ...files]);
   if (index.code !== 0) return tests[0];
   const staged = index.out.split('\0');
-  const names = ['ls-tree', '-r', '-z', '--name-only', baseOf(id), '--', ...files];
-  const base = await inWork(admin, work, names);
+  const base = await inWork(admin, work, ['ls-tree', '-r', '-z', baseOf(id), '--', ...files]);
   // Without the list of the base nobody can tell which tests came later.
-  const begun = base.code === 0 ? base.out.split('\0') : files;
+  const begun = base.code === 0 ? base.out.split('\0') : null;
   const passed = new Set(passing(checks)?.regressions);
   return tests.find(({ file, blob }) => {
-    const due = begun.includes(file) || staged.some((row) => row.endsWith('\t' + file));
-    return due && !(staged.includes('100644 ' + blob + ' 0\t' + file) && passed.has(file));
+    const names = (row: string) => row.endsWith('\t' + file);
+    const began = begun?.find(names);
+    const due = !begun || !!began || staged.some(names);
+    const versions = [blob, /^100644 blob (\w+)\t/.exec(began ?? '')?.[1]];
+    const kept = versions.some((one) => one && staged.includes('100644 ' + one + ' 0\t' + file));
+    return due && !(kept && passed.has(file));
   });
 }
 
