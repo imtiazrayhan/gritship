@@ -1561,6 +1561,34 @@ describe('the GitHub requests of Sentinel', () => {
     for (const op of [api.list, () => api.view(5), api.list, () => api.view(1), api.list])
       await expect(op()).rejects.toThrow(/incomplete/);
   });
+  it.each([true, false])(
+    'tells a repository that moved from a broken answer, with administer %s',
+    async (ours) => {
+      const moved = { nameWithOwner: 'New-Org/site.app', viewerCanAdminister: ours };
+      response(graph({ ...moved, pullRequest: row }), graph(moved));
+      const place = { to: 'https://github.com/New-Org/site.app', ours };
+      await expect(api.view(5)).rejects.toMatchObject(place);
+      await expect(api.list()).rejects.toMatchObject(place);
+    },
+  );
+  it.each([
+    ['New-Org', true],
+    ['New-Org/site/more', true],
+    ['New-Org/site.git', true],
+    ['New-Org/si te', true],
+    ['New-Org/site?tab=1', true],
+    ['-org/site', true],
+    ['New-Org/..', true],
+    ['', true],
+    [7, true],
+    ['New-Org/site', undefined],
+    ['New-Org/site', 'true'],
+  ])('takes no move from the name %j with administer %j', async (nameWithOwner, admin) => {
+    response({ ...graph({ nameWithOwner, viewerCanAdminister: admin, pullRequest: row }) });
+    const error: unknown = await api.view(5).catch((e: unknown) => e);
+    expect(error).toMatchObject({ message: expect.stringContaining('incomplete') as string });
+    expect(error).not.toHaveProperty('to');
+  });
   it('reads the merge commit separately from the reviewed head', async () => {
     const mergedAt = '2026-12-01T12:00:00.000Z';
     const mergeCommit = 'c'.repeat(40);
