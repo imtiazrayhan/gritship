@@ -41,6 +41,7 @@ import {
   due,
   entry,
   fromGitHub,
+  leftToGitHub,
   linked,
   mayRepair,
   preview,
@@ -121,11 +122,12 @@ export function configure(value: unknown, next: unknown, root = projectsRoot) {
   return known(value, root);
 }
 
-/** Names the checks that count because GitHub ran them, as the end of a line in the history. */
-function credit(steps: readonly Step[], taken: readonly string[]) {
+/** Names the checks that count because GitHub ran them, as the end of a line in the history. After
+ * failed CI a step can have been left out, so GitHub only `runs` the check then. */
+function credit(steps: readonly Step[], taken: readonly string[], ran: 'ran' | 'runs' = 'ran') {
   const names = steps.filter((s) => judgedByGitHub(s, taken)).map((s) => s.name);
   if (!names.length) return '';
-  return ` GitHub ran the check${names.length > 1 ? 's' : ''} ${few(names)}, which this Mac cannot judge.`;
+  return ` GitHub ${ran} the check${names.length > 1 ? 's' : ''} ${few(names)}, which this Mac cannot judge.`;
 }
 
 // Store neither the PR body nor the patch. A change in intent also invalidates a
@@ -949,10 +951,11 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       const forReview =
         automatic && repairs && (item.sensitive || (item.review.owner && !item.behindOnly));
       const resume = automatic && now.resuming;
-      // GitHub ran these on the head that the edit replaces, and judges the new head as well.
-      const taken = linkedTask && now.managed ? fromGitHub(pr, linkedTask, tasks()) : [];
+      // GitHub judges these on the head that the edit replaces, and on the new head as well.
+      const taken = linkedTask && now.managed ? leftToGitHub(pr, linkedTask, tasks()) : [];
       const last = linkedTask?.forged?.ok && linkedTask.forged.checks;
-      const credited = last && last.ran ? credit(last.steps, taken) : '';
+      const credited =
+        last && last.ran ? credit(last.steps, taken, pr.ci === 'failed' ? 'runs' : 'ran') : '';
       const recovery =
         automatic && repairForReview && item.attempts === 2 && !continuous() && !resume;
       const integrate =
@@ -1016,7 +1019,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
               bound?.id === task.id &&
               bound.added === linkedTask?.added &&
               current(latest, all).context === item.context &&
-              used.every((name) => fromGitHub(latest, bound, all).includes(name))
+              used.every((name) => leftToGitHub(latest, bound, all).includes(name))
             );
           },
           ...(pr.merge === 'conflicts' && { base: pr.base }),

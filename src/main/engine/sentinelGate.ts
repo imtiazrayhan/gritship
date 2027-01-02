@@ -77,6 +77,14 @@ export function fromGitHub(pr: PullRequest, task: Task, tasks: readonly Task[]) 
     : [];
 }
 
+/** The checks that do not keep a correction on this Mac, because GitHub judges the new commit. After
+ * failed CI it is enough that GitHub judges them on this head. That is never a reason to merge. */
+export function leftToGitHub(pr: PullRequest, task: Task, tasks: readonly Task[]) {
+  return pr.ci === 'failed' && !pr.ciUnavailable
+    ? (pr.runs ?? []).filter((name) => !repairsCheck(task, name, pr.base, tasks))
+    : fromGitHub(pr, task, tasks);
+}
+
 function missingEvidence(
   saved: RecordOfPull,
   task: Task,
@@ -385,6 +393,7 @@ export function entry(
     repairCauses(tasks).get(task.repairs.script);
   const managed = task && manages(folder, task, saved);
   const taken = managed ? fromGitHub(pr, task, tasks) : [];
+  const left = managed ? leftToGitHub(pr, task, tasks) : [];
   const failedLocally = local?.checks?.ran
     ? local.checks.steps.filter(
         (s) => !s.ok && s.alone && !repairsCheck(task, s.name, pr.base, tasks),
@@ -397,7 +406,7 @@ export function entry(
     failedLocally.length &&
     repairKey(
       pr,
-      failedLocally.filter((s) => !judgedByGitHub(s, taken)),
+      failedLocally.filter((s) => !judgedByGitHub(s, left)),
       local.checks?.at ?? local.at,
       tasks,
     )
@@ -470,10 +479,17 @@ export function entry(
     saved.failure?.shared && repairsCheck(task, saved.failure.script, pr.base, tasks);
   const failedOnMerge = saved.failure && (!saved.failure.shared || failedRepair);
   const needsEdits = fixRegression || needsEvidence || failedOnMerge || !!pending;
+  // What GitHub failed can be the check that this Mac cannot judge. An update has nobody look for it.
+  const unseen =
+    pr.ci === 'failed' &&
+    made?.ok &&
+    made.checks?.ran &&
+    made.checks.steps.some((s) => judgedByGitHub(s, left));
   const update =
     rechecked &&
     !independent &&
     !needsEdits &&
+    !unseen &&
     outdated(saved) &&
     review &&
     !review.findings.length &&
@@ -589,7 +605,9 @@ export function entry(
       !!reviewed &&
       !reread &&
       (repairForReview || (!manual.length && !saved.sensitive));
-    const base = baseline(saved, failed, tasks, task, taken);
+    // A correction waits for no check that GitHub judges. The blockers above are about a merge.
+    const open = failed.filter((s) => !judgedByGitHub(s, left));
+    const base = baseline(saved, open, tasks, task, left);
     sharedWait = !!(
       policy.mode === 'autonomous' &&
       managed &&

@@ -2259,8 +2259,9 @@ async function mergeTree(clone: string, base: string, head: string) {
 interface Correction {
   head: string;
   existing?: true;
-  /** The checks that GitHub ran on `head`. One that fails here without the change too does not
-   * keep the correction on this Mac: GitHub judges the new head as well. */
+  /** The checks that GitHub judges on `head`, also when its checks failed there. One that fails
+   * here without the change too does not keep the correction on this Mac: GitHub judges the new
+   * head as well. */
   taken?: readonly string[];
   /** Sentinel checks the PR again after the potentially lengthy local work. It gets the checks
    * that failed here and for which the push relies on GitHub. */
@@ -2291,7 +2292,7 @@ export function repairableHolds(task: Task): boolean {
 }
 
 /** An interrupted push needs the same checks and independent reading as a new one. `taken` names
- * the checks that GitHub ran on the published head. Only their own hold may stand. */
+ * the checks that GitHub judges on the published head. Only their own hold may stand. */
 export function verifiedCorrection(task: Task, taken: readonly string[] = []) {
   const candidate = task.forged;
   if (!candidate?.ok || !candidate.repair) return false;
