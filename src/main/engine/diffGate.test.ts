@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Held, Step } from '../../shared/board';
 import {
+  changesDatabase,
   few,
   generated,
   guarded,
@@ -489,6 +490,20 @@ describe('weigh', () => {
     expect(stillHeld([...guards, ...others], true)).toEqual(others);
     expect(stillHeld([...guards, ...others], false)).toEqual([...guards, ...others]);
     expect(stillHeld(undefined, true)).toEqual([]);
+  });
+
+  it('knows its hold on a change to the database, and takes no other one for it', () => {
+    const database = weigh(
+      change({ 'schema.sql': [null, 'x'], 'db/migrations/1.ts': [null, 'x'] }),
+    );
+    expect(database.map(changesDatabase)).toEqual([true]);
+    expect(database.map(({ said }) => changesDatabase({ stops: 'push', said }))).toEqual([false]);
+    // An agent chooses the names of its files, and the hold on the host begins with the same words.
+    const host = weigh(change({ 'the database, in a/vercel.json': ['{}', '{ "a": 1 }'] }));
+    expect(host.map(({ said }) => said)).toEqual([
+      'It changes the database, in a/vercel.json, which the task does not name. The host of the site obeys it.',
+    ]);
+    expect(host.map(changesDatabase)).toEqual([false]);
   });
 
   it('releases no change by itself that no check proves', () => {

@@ -3945,7 +3945,7 @@ describe('the push', () => {
         'It changes the database, in schema.sql. An undo of the release does not undo that.',
       ],
     ])(
-      'is held for %s, and with full autonomy it is not held for the settings of a check',
+      'is held for %s and gets its branch, and with full autonomy it is not held for the settings of a check',
       async (file, said) => {
         for (const full of [true, false]) {
           const at = projects();
@@ -3956,15 +3956,10 @@ describe('the push', () => {
           await sound(at, (dir) => fs.writeFileSync(path.join(dir, file), 'x\n'));
 
           const made = at.task(1)?.forged;
-          if (full && file === 'vitest.config.ts') {
-            expect(made).not.toHaveProperty('held');
-            expect(made).toMatchObject({ pushed: { ok: true } });
-            expect(there(at)).toBe(local(at));
-          } else {
-            expect(made).toMatchObject({ held: [{ stops: 'release', said }] });
-            // With full autonomy a change that is held stays here.
-            expect(there(at)).toBe(full ? null : local(at));
-          }
+          if (full && file === 'vitest.config.ts') expect(made).not.toHaveProperty('held');
+          else expect(made).toMatchObject({ held: [{ stops: 'release', said }] });
+          expect(made).toMatchObject({ pushed: { ok: true } });
+          expect(there(at)).toBe(local(at));
         }
       },
     );
@@ -6754,6 +6749,122 @@ describe('the push', () => {
         expect(job?.prompt).not.toContain('It brings in @some/one');
         expect(at.task(1)?.forged).not.toHaveProperty('held');
         expect(at.task(1)?.forged).toMatchObject({ opened: { ...there12, routed: there(at) } });
+      });
+
+      const database = {
+        stops: 'release',
+        said: 'It changes the database, in schema.sql. An undo of the release does not undo that.',
+      };
+      const host = {
+        stops: 'release',
+        said: 'It changes vercel.json, which the task does not name. The host of the site obeys it.',
+      };
+      const migrate = (dir: string) => {
+        fixLink(dir);
+        fs.writeFileSync(path.join(dir, 'schema.sql'), 'create table links (url text);\n');
+      };
+      const both = (dir: string) => {
+        migrate(dir);
+        fs.writeFileSync(path.join(dir, 'vercel.json'), '{}');
+      };
+
+      it.each(['by pull request', 'by direct push'])(
+        'opens a pull request for a change to the database and leaves it to the owner when it releases %s',
+        async (way) => {
+          const at = autonomous();
+          if (way === 'by direct push') {
+            fs.rmSync(path.join(at.root, 'thing', 'sentinel-policy.json'));
+            on(at, 'direct');
+          }
+          const before = tip(at);
+          const github = gh();
+
+          await releasing(at, live(true), waits(), migrate, github.open);
+
+          const change = at.task(1)?.forged;
+          expect(change).toMatchObject({
+            held: [database],
+            pushed: { ok: true, commit: there(at) },
+            opened: there12,
+          });
+          // Without this mark the pull request was never cleared for a merge by GritShip.
+          expect(change).not.toHaveProperty('opened.routed');
+          expect(change).not.toHaveProperty('released');
+          expect(tip(at)).toBe(before);
+          expect(github.got.map(({ form }) => form.body)).toEqual([
+            expect.stringContaining(`Look at this in the change first:\n- ${database.said}`),
+          ]);
+        },
+      );
+
+      it('opens that pull request also when a check fails without the change too', async () => {
+        const at = autonomous();
+        await work('thing', 1, {
+          root: at.root,
+          models: readers,
+          ask: acts({ edit: migrate }, { value: fine }).ask,
+          check: scripts((name) => (name === 'test' ? 'Broken test' : null)).check,
+        });
+
+        const change = at.task(1)?.forged;
+        expect(change?.ok && change.held).toHaveLength(2);
+        expect(change).toMatchObject({ opened: there12 });
+        expect(change).not.toHaveProperty('opened.routed');
+      });
+
+      it.each([
+        ['has another hold', {}, both, [host, database]],
+        [
+          'comes from outside',
+          { auto: false, outside: { able: true } } as Partial<Task>,
+          migrate,
+          [database],
+        ],
+      ])('keeps a change to the database on this Mac when it %s', async (_, more, change, held) => {
+        const at = autonomous(more);
+
+        await releasing(at, live(true), waits(), change);
+
+        expect(at.task(1)?.forged).toMatchObject({ held });
+        expect(at.task(1)?.forged).not.toHaveProperty('pushed');
+        expect(there(at)).toBeNull();
+      });
+
+      it('asks for no correction of a change that waits only because of the database', async () => {
+        const at = autonomous();
+        // Nobody read this change, so it is still on this Mac.
+        await work('thing', 1, {
+          root: at.root,
+          models,
+          ask: acts({ edit: migrate }).ask,
+          check: checks().check,
+        });
+        expect(at.task(1)?.forged).toMatchObject({ held: [database] });
+        expect(there(at)).toBeNull();
+
+        expect((await again(at, { value: fine })).map((job) => job.skill)).toEqual(['review']);
+
+        expect(at.task(1)?.forged).toMatchObject({ held: [database], opened: there12 });
+        expect(at.task(1)?.forged).not.toHaveProperty('opened.routed');
+        expect(gitIn(at.from, 'show', `${there(at)}:schema.sql`)).toContain('create table links');
+      });
+
+      it('asks for a correction of everything but the database', async () => {
+        const at = autonomous();
+        await releasing(at, live(true), waits(), both);
+        expect(at.task(1)?.forged).toMatchObject({ held: [host, database] });
+
+        const [job] = await again(
+          at,
+          { edit: (dir) => fs.rmSync(path.join(dir, 'vercel.json')) },
+          { value: fine },
+        );
+
+        expect(job?.skill).toBe('forge');
+        expect(job?.prompt).toContain(host.said);
+        expect(job?.prompt).not.toContain('It changes the database');
+        expect(at.task(1)?.forged).toMatchObject({ held: [database], opened: there12 });
+        expect(at.task(1)?.forged).not.toHaveProperty('opened.routed');
       });
     });
 
