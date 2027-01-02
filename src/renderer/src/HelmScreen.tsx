@@ -77,32 +77,6 @@ export function HelmScreen({ desk, state, ai }: Screen) {
               },
             ]}
           />
-          {project.repo && helm?.capacity && (
-            <Panel title="Work in progress">
-              <div className="body">
-                <label>
-                  Unfinished change limit{' '}
-                  <select
-                    value={helm.capacity.limit}
-                    onChange={(event) => acts.limit(Number(event.target.value))}
-                    disabled={!!doing.helm}
-                  >
-                    {[1, 2, 3].map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p className="note">
-                  {helm.capacity.used} unfinished {helm.capacity.used === 1 ? 'change' : 'changes'}.{' '}
-                  {helm.capacity.used >= helm.capacity.limit
-                    ? 'Discovery and new assignments are paused. Review or close existing changes to free a slot. A manual check-in can start more work.'
-                    : 'Forge and Beacon share this limit until each change is resolved.'}
-                </p>
-              </div>
-            </Panel>
-          )}
           {told.helm.strategy && (
             <StrategyPanel
               name={project.name}

@@ -143,7 +143,6 @@ export interface Bridge {
     known(name: string): Promise<Helm>;
     resume(name: string, another?: import('./one').AnotherAction): Promise<Helm>;
     reviewAgain(name: string, task: number, used: number): Promise<Helm>;
-    limit(name: string, limit: number): Promise<Helm>;
     /** Switches Helm on or off for a project. */
     turn(name: string, on: boolean): Promise<Helm>;
     /**

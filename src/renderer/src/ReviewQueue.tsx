@@ -204,7 +204,6 @@ export function Watch({
     setAnswered(null);
     if (await acts.comment(id, words)) setAnswered(id);
   };
-  const capacity = helm?.capacity;
   const scheduled = (facts.board?.tasks ?? []).filter((t) => {
     const action = scheduledPull(t, helm?.sentinel?.work);
     return action && action !== 'shared';
@@ -370,17 +369,6 @@ export function Watch({
         <a className="all-reviews" href={to(name, { on: 'agent', who: 'helm' })}>
           Helm needs your decision <Icon name="right" />
         </a>
-      )}
-      {capacity && capacity.used >= capacity.limit && (
-        <div className="watch-next">
-          <h3>
-            {capacity.used} unfinished · limit {capacity.limit}
-          </h3>
-          <p>
-            New work waits for an existing change to finish.{' '}
-            <a href={to(name, { on: 'tasks', tab: 'open' })}>View open tasks</a>
-          </p>
-        </div>
       )}
       {!!scheduled.length && (
         <div className="watch-next">

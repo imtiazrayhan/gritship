@@ -80,7 +80,6 @@ import {
   pauseAll,
   round,
   setAutonomy,
-  setLimit,
   setQuiet,
   tick,
   turn,
@@ -730,7 +729,6 @@ function start(): void {
     resumeOne(name, alone, { task, used });
     return helmOf(name);
   });
-  answer('helm:limit', (name, limit) => setLimit(name, limit));
   answer('helm:quiet', (name, quiet) => setQuiet(name, quiet));
   answer('helm:answer', (name, start) => agree(name, start));
   answer('helm:round', (name) =>

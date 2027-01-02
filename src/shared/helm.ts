@@ -212,7 +212,6 @@ export type Strain = 'heat' | 'battery' | 'memory';
 export interface Helm {
   one?: import('./one').OneRun;
   results?: import('./one').ScanResult[];
-  capacity?: { used: number; limit: 1 | 2 | 3 };
   performance?: Performance;
   autonomy?: import('./autonomy').Autonomy;
   retries?: number[];

@@ -24,7 +24,7 @@ If you need to connect an AI tool, GritShip keeps the project address and goal i
 
 - The investigation gets up to six AI tool starts, including retries. It stops if it cannot identify a credible defect.
 - Follow the scan in **Today**. If no clear defect is found, choose **Done** or **Check another action**. A different action gets up to six new AI tool starts. **Work → Scan results** keeps the last 20 checks that found no clear defect, even after you enable maintenance. If a fix is ready, choose **Inspect fix and checks** to see the changed files, a regression test that failed before the fix and passed afterward, the repository checks and a second review. **Open PR** sends the branch to GitHub for review in a pull request. You decide whether to merge.
-- **Ongoing maintenance** lets agents work repeatedly and push eligible branches and open PRs. The default limit is one unfinished change. Set it to two or three in Helm. Website-only projects use the separate website scan.
+- **Ongoing maintenance** lets agents work repeatedly and push eligible branches and open PRs. Website-only projects use the separate website scan.
 
 To scan public pages without a repository, enter a website address and choose **Scan website**. Claude Code reads the site once. See the summary in **Today** and suggestions in **Work**. Recurring checks and outreach stay off unless you choose automation. If you need to connect Claude Code, GritShip keeps the address in the open window while you finish setup.
 

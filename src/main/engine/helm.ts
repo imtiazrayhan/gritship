@@ -510,7 +510,6 @@ interface Start {
    * app was closed before the work ended, and when no AI could do the work.
    */
   ended?: true;
-  reserved?: true;
 }
 
 /** True while nobody worked on a task: Forge never began, or no AI could do the work then. */
@@ -781,7 +780,6 @@ export function pick(
   full = false,
   backlog?: string | true,
   affected = affectedByCheck(tasks),
-  permitted?: (task: Task) => boolean,
 ): Task | null {
   const candidates = eligible(
     tasks,
@@ -790,7 +788,7 @@ export function pick(
     backlog ?? (full ? undefined : repairUntil(tasks, affected, now)),
     now,
     full,
-  ).filter((task) => !permitted || permitted(task));
+  );
   // A fresh P1 cannot wait behind a routine retry. Retain the normal rotation
   // when only previously unavailable urgent jobs remain.
   const fit = candidates.some((t) => t.priority === 'p1' && !t.forged)
@@ -883,33 +881,6 @@ function priorities(folder: string, tasks: readonly Task[], profile: Profile, no
   return plan(folder, tasks, profile, now, available ? signal.drafts : undefined, saved);
 }
 
-// The board, a live worker and its persisted reservation can all describe
-// the same task. One ID occupies one place until the change is disposed of.
-function capacity(folder: string, tasks: readonly Task[], saved: Saved) {
-  const active = new Set<number>();
-  const name = path.basename(folder),
-    root = path.dirname(folder);
-  const coding = forgeOf(name, root).task,
-    writing = beaconOf(name, root).work?.task;
-  const reservations = [...saved.starts, ...(saved.contentStarts ?? [])].filter((s) => s.reserved);
-  let repairing = false;
-  for (const t of tasks) {
-    if (t.closed || t.outside) continue;
-    const made = publication(t);
-    if (
-      t.id === coding ||
-      t.id === writing ||
-      reservations.some((s) => s.task === t.id && s.at >= t.added) ||
-      (made && !made.cleared && !made.released?.ok && !(made.opened?.ok && made.opened.end))
-    ) {
-      active.add(t.id);
-      if (t.repairs) repairing = true;
-    }
-  }
-  const limit = saved.limit ?? 1;
-  return { active, repairing, full: active.size >= limit, summary: { used: active.size, limit } };
-}
-
 function selected(
   folder: string,
   tasks: readonly Task[],
@@ -921,10 +892,7 @@ function selected(
 ) {
   const profile = ranked ? null : profileOf(folder);
   const preferred = ranked ?? (profile ? priorities(folder, tasks, profile, now).preferred : []);
-  const saved = load(folder);
-  const pressure = force ? undefined : backlogOf(folder, tasks, now, saved);
-  const { affected } = repairQueue(folder, tasks);
-  const room = capacity(folder, tasks, saved);
+  const pressure = force ? undefined : backlogOf(folder, tasks, now, load(folder));
   return pick(
     tasks,
     starts,
@@ -933,14 +901,7 @@ function selected(
     now,
     autonomyOf(folder)?.mode === 'full',
     pressure?.pullsPaused !== undefined || pressure?.pullsUntil,
-    affected,
-    force || !room.full
-      ? undefined
-      : (task) =>
-          room.active.has(task.id) ||
-          (!!task.repairs &&
-            !room.repairing &&
-            (affected.get(task.repairs.script)?.length ?? 0) >= 2),
+    repairQueue(folder, tasks).affected,
   );
 }
 
@@ -964,7 +925,6 @@ const fileOf = (folder: string) => path.join(folder, 'helm.json');
 
 /** What helm.json holds. */
 interface Saved {
-  limit?: 1 | 2 | 3;
   /** Hold routine assignments until fewer than five PRs remain, including across restarts. */
   draining?: true;
   scan?: { at: string; area: Area; misses: number };
@@ -1124,7 +1084,6 @@ function startOf(value: unknown): Start | null {
     at,
     ...(area ? { area } : {}),
     ...(value['ended'] === true ? { ended: true } : {}),
-    ...(value.reserved === true && !value.ended && { reserved: true }),
   };
 }
 
@@ -1195,7 +1154,6 @@ function load(folder: string): Saved {
   const quiet = quietOf(saved['quiet']);
   const full = autonomyOf(folder)?.mode === 'full';
   return {
-    ...((saved.limit === 1 || saved.limit === 2 || saved.limit === 3) && { limit: saved.limit }),
     ...(saved.draining === true && { draining: true }),
     ...(area && isRecord(scan) && isDate(scan.at) && count(scan.misses)
       ? { scan: { at: scan.at, area, misses: Math.min(4, scan.misses) } }
@@ -1683,7 +1641,7 @@ async function giveTask(
       save(folder, { ...latest, starts: updated });
     }
   };
-  note({ ...start, reserved: true }, true);
+  note(start, true);
   const runWorker =
     cut || (task.forged?.ok && !rolledBack(task))
       ? io.mend
@@ -2246,8 +2204,6 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   let radar: Ran | null = null,
     beacon: Ran | null = null,
     signal: Sought | null = null;
-  const atCapacity = () =>
-    !force && !!project.repo && capacity(folder, boardOf(name, io.root).tasks, load(folder)).full;
   // Recheck each switch, cadence and limit at the time of the turn.
   for (const who of order) {
     if (who === 'radar') {
@@ -2255,13 +2211,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
         const ready = () => {
           const board = boardOf(name, io.root);
           const saved = load(folder);
-          if (
-            atCapacity() ||
-            !saved.radar ||
-            board.running ||
-            ended() ||
-            (!force && rests(saved, io.now()))
-          )
+          if (!saved.radar || board.running || ended() || (!force && rests(saved, io.now())))
             return null;
           const plan = discovery(
             folder,
@@ -2325,10 +2275,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
       radar = begun(scouted, boardOf(name, io.root).last);
     } else if (who === 'beacon') {
       const looked = await takes('beacon', async () =>
-        !atCapacity() &&
-        timely(next('beacon'), project, folder, io) &&
-        !(await waits()) &&
-        !atCapacity()
+        timely(next('beacon'), project, folder, io) && !(await waits())
           ? attempt('beacon', project, folder, io, async () => (await io.beacon(name)).last)
           : null,
       );
@@ -2357,7 +2304,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
       );
     });
   }
-  const agents = atCapacity() ? [] : await lead(project, folder, io, step, waits);
+  const agents = await lead(project, folder, io, step, waits);
   // Last, so Forge (code) and Beacon (content) get the board as Helm and the scanners left it.
   // Dispatch both concurrently so Beacon content creation never waits while Forge works on code.
   const after = load(folder);
@@ -2555,7 +2502,6 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     on,
     ...(one && { one }),
     ...(results.length && { results }),
-    ...(project.repo && { capacity: capacity(folder, tasks, saved).summary }),
     ...(autonomy && { autonomy }),
     ...((autonomy || posts.length) && { posts }),
     ...(on &&
@@ -2816,14 +2762,6 @@ export function setAutonomy(name: unknown, value: unknown, root = projectsRoot):
     if (choice !== 'standard') routeDelivery(folder, choice);
   }
   saveAutonomy(folder, choice);
-  return helmOf(folder, project, root, new Date());
-}
-
-export function setLimit(name: unknown, value: unknown, root = projectsRoot): Helm {
-  const project = find(name, root);
-  if (!project?.repo) return nothing();
-  const folder = path.join(root, project.name);
-  if (value === 1 || value === 2 || value === 3) save(folder, { ...load(folder), limit: value });
   return helmOf(folder, project, root, new Date());
 }
 

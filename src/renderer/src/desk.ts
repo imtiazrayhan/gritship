@@ -113,7 +113,6 @@ export interface Doing {
     | 'content'
     | 'budget'
     | Timer
-    | 'limit'
     | 'resume'
     | 'quiet'
     | 'look';
@@ -224,7 +223,6 @@ export interface Acts {
   turn(which: 'turn' | 'give' | 'content' | 'budget' | Timer, on: boolean): void;
   /** Sets the hours in which Helm starts nothing by itself, or takes them away with null. */
   quiet(hours: Quiet | null): void;
-  limit(count: number): void;
   resume(
     review?: { task: number; used: number },
     another?: import('../../shared/one').AnotherAction,
@@ -765,10 +763,6 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
               : await app.helm.resume(name);
           take({ helm });
         },
-      ),
-    limit: (count) =>
-      void act(['helm', 'limit'], ['helm', (words) => ({ text: words, problem: true })], async () =>
-        take({ helm: await app.helm.limit(name, count) }),
       ),
     quiet: (hours) =>
       void act(['helm', 'quiet'], ['helm', (words) => ({ text: words, problem: true })], async () =>
