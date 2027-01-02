@@ -2395,13 +2395,15 @@ export function repairableHolds(task: Task, unattended: boolean): boolean {
 }
 
 /** An interrupted push needs the same checks and independent reading as a new one. `taken` names
- * the checks that GitHub judges on the published head. Only their own hold may stand. */
-export function verifiedCorrection(task: Task, taken: readonly string[] = []) {
+ * the checks that GitHub judges on the published head. Only their own hold may stand. So may the one
+ * of a change to the database when `unattended`: the pull request then waits for the owner. */
+export function verifiedCorrection(task: Task, taken: readonly string[] = [], unattended = false) {
   const candidate = task.forged;
   if (!candidate?.ok || !candidate.repair) return false;
   const { checks } = candidate;
   const said = checks?.ran && apart(checks.steps.filter((s) => judgedByGitHub(s, taken)));
-  if (candidate.held?.some((h) => !said || h.stops !== 'release' || h.said !== said)) return false;
+  const holds = candidate.held?.filter((h) => !(unattended && changesDatabase(h)));
+  if (holds?.some((h) => !said || h.stops !== 'release' || h.said !== said)) return false;
   const before = candidate.repair.published.checks;
   const required = before?.ran ? [...before.steps.map((s) => s.name), ...before.left] : [];
   if (task.repairs) required.push(task.repairs.script);
@@ -3557,7 +3559,8 @@ async function once(
     const checks = change.checks;
     if (
       from?.correction &&
-      (!from.correction.allowed() || !verifiedCorrection(task, from.correction.taken))
+      (!from.correction.allowed() ||
+        !verifiedCorrection(task, from.correction.taken, selfJudged(folder, task)))
     )
       return after;
     const baseHold =

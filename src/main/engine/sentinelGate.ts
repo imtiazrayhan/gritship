@@ -13,7 +13,7 @@ import {
 import type { Entry, Policy, PullRequest } from '../../shared/sentinel';
 import { isRecord } from './ask';
 import { focusedSteps, KNOWN } from './check';
-import { supported } from './criteria';
+import { judged, supported } from './criteria';
 import { stillHeld } from './diffGate';
 import { atWork, branchOf, incompleteCorrection, lastReading, repairableHolds } from './forge';
 import { load as activity } from './log';
@@ -431,6 +431,20 @@ export function unneeded(
     };
 }
 
+/** True when a local reading found nothing wrong and knows each present criterion of the task. */
+const readLocally = (task: Task, read = lastReading(publication(task)?.review)) =>
+  !!read?.read && !read.found.length && !!read.tree && supported(task, read.criteria);
+
+/**
+ * True when the review of Sentinel has to take the place of the local reading. Nobody looks at a PR
+ * in full autonomy, so a reading that is missing or does not know the present criteria waits for
+ * nobody. One that found a defect still counts.
+ */
+export function unread(task: Task, alone: boolean) {
+  const read = lastReading(publication(task)?.review);
+  return alone && !(read?.read && read.found.length) && !readLocally(task, read);
+}
+
 /** Count only PRs whose branch the team can still work on. A name alone is never proof. */
 export function inBacklog(folder: string, item: RecordOfPull, tasks: readonly Task[]) {
   const { pr } = item;
@@ -527,17 +541,17 @@ export function entry(
   const review = independent && saved.review ? { ...saved.review, owner: false } : saved.review;
   // Only one of the two requests leaves a doubt to the owner. An answer to the other one cannot
   // decide on a merge. Both ask for a product choice in the same way.
+  const insteadOfReading = !!task && unread(task, alone);
   const reask =
     !!review &&
     !review.decision &&
-    !!review.unattended !== alone &&
-    (!alone || (review.owner && !review.findings.length));
-  // Full autonomy sets no limit on corrections, and a reviewer can stay uncertain for ever.
+    ((!!review.unattended !== alone && (!alone || (review.owner && !review.findings.length))) ||
+      (insteadOfReading && !judged(task, review.criteria)));
+  const uncertain = review?.criteria?.some((row) => row.status === 'uncertain');
+  // Full autonomy sets no limit on corrections, and a reviewer can stay uncertain for ever. That
+  // is enough only for a criterion that the local reading supports.
   const needsEvidence =
-    repairForReview &&
-    rechecked &&
-    (!alone || attempts < 2) &&
-    review?.criteria?.some((row) => row.status === 'uncertain');
+    repairForReview && rechecked && (!alone || attempts < 2 || insteadOfReading) && uncertain;
   const fixRegression =
     task?.defect &&
     made?.ok &&
@@ -676,18 +690,13 @@ export function entry(
       (checks.workflow && checks.workflow.status !== 'passed')
     )
       blockers.push('Local checks are incomplete or failing.');
-    const read =
-      made.review?.read && made.review.then === 'fixed' ? made.review.again : made.review;
-    const reviewed =
-      read?.read && !read.found.length && !!read.tree && supported(task, read.criteria);
+    const reviewed = insteadOfReading || readLocally(task);
     if (!reviewed) manual.push('Local review is incomplete.');
+    if (insteadOfReading && uncertain) blockers.push('A criterion of the task has no proof yet.');
     // Stale checks cannot be refreshed until a conflict is resolved. Keep the
     // merge blocked, but let the original worker regenerate that evidence.
     mayCorrect =
-      !!managed &&
-      !!reviewed &&
-      !reread &&
-      (repairForReview || (!manual.length && !saved.sensitive));
+      !!managed && reviewed && !reread && (repairForReview || (!manual.length && !saved.sensitive));
     // A correction waits for no check that GitHub judges. The blockers above are about a merge.
     const open = failed.filter((s) => !judgedByGitHub(s, left));
     const base = baseline(saved, open, tasks, task, left);

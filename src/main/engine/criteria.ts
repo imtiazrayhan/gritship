@@ -72,12 +72,16 @@ export function savedCriteria(value: unknown, task?: Task): CriterionReview[] | 
   return rows;
 }
 
-/** A stored reading from before criterion reviews can still be displayed and used. */
-export function supported(task: Task, rows?: CriterionReview[]) {
-  if (!rows) return true;
+/** True when a reading has an answer for each present criterion of a task, whatever it says. */
+export function judged(task: Task, rows: CriterionReview[] = []) {
   const items = criteriaOf(task);
   return (
     items.length === rows.length &&
-    rows.every((row, i) => row.status === 'supported' && row.criterion === criterionText(items[i]))
+    rows.every((row, i) => row.criterion === criterionText(items[i]))
   );
+}
+
+/** A stored reading from before criterion reviews can still be displayed and used. */
+export function supported(task: Task, rows?: CriterionReview[]) {
+  return !rows || (judged(task, rows) && rows.every((row) => row.status === 'supported'));
 }

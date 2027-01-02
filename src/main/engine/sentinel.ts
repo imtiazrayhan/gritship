@@ -59,6 +59,7 @@ import {
   sharedChecks,
   unattended,
   unneeded,
+  unread,
 } from './sentinelGate';
 import { github, incompleteDiff, Moved, numbered, oid, type Remote } from './sentinelGit';
 import {
@@ -344,7 +345,9 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         made.released ||
         made.cleared ||
         !made.checks?.ran ||
-        !verifiedCorrection(task, taken)
+        // Only full autonomy pushes one that changes the database. The record keeps that hold, so
+        // this PR waits for the owner in every mode.
+        !verifiedCorrection(task, taken, true)
       )
         continue;
       const at = made.pushed?.at ?? new Date().toISOString();
@@ -1108,7 +1111,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
                     (row) =>
                       row.status === 'uncertain' &&
                       pr.merge !== 'conflicts' &&
-                      (item.attempts <= 2 || !alone(item)),
+                      (item.attempts <= 2 || !alone(item) || unread(linkedTask!, true)),
                   )
                   .map(
                     (row) =>
