@@ -10,14 +10,21 @@ export const NEEDS_FAILURE =
 export const regressionHold = (hold: Held) =>
   hold.stops === 'release' && (hold.said === NEEDS_PASS || hold.said === NEEDS_FAILURE);
 
-// Boards hold this text, and a change that waits is recognized by it.
+// Boards hold these texts, and a change that waits is recognized by them.
 const NOT_KEPT = 'A previously released test is missing, changed or did not report a pass.';
+const EDITED = 'An existing regression test changed.';
 export const notKept = (file: string): Held => ({
   stops: 'release',
   said: NOT_KEPT + ' Review ' + file + '.',
 });
 export const releasedHold = (hold: Held) =>
   hold.stops === 'release' && hold.said.startsWith(NOT_KEPT);
+
+export const editedTest = (file: string): Held => ({
+  stops: 'release',
+  said: EDITED + ' Review ' + file + ' before release.',
+});
+export const editedHold = (hold: Held) => hold.stops === 'release' && hold.said.startsWith(EDITED);
 
 export function missingRegression(task?: Task) {
   const made = task?.forged;

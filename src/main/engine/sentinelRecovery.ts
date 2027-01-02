@@ -7,6 +7,7 @@ import type { Decision } from '../../shared/sentinel';
 import { isRecord } from './ask';
 import { isDate } from './board';
 import { supported } from './criteria';
+import { stillHeld } from './diffGate';
 import { halted } from './exec';
 import { atWork, baseOf, lastReading, sentOf, testAddition, unchangedMerge, workOf } from './forge';
 import { inClone, withCloneLock } from './git';
@@ -491,13 +492,14 @@ export async function publishedAssets(...args: Parameters<typeof publishedRepair
 }
 
 /** Only a complete diff, pinned assets, a new verdict or a proven settings
- * change can resolve these holds. They remain in force for ordinary merges. */
-export function verifiableHolds(task: Task, base?: string) {
+ * change can resolve these holds. They remain in force for ordinary merges.
+ * `alone` is as `unattended` of the gate has it. */
+export function verifiableHolds(task: Task, base: string | undefined, alone: boolean) {
   const made = task.forged;
   if (!made?.ok || !made.held?.length || !eligible(task)) return false;
   if (base && settingsRepair(task, base)) return true;
   const binary = made.files.some((f) => f.added === null);
-  return made.held.every(
+  return stillHeld(made.held, alone).every(
     (h) =>
       h.stops === 'release' &&
       (h.said === 'It is too long for the second reader, who was given a part of it.' ||
@@ -518,7 +520,8 @@ export async function verifyRepair(
   pr: Remote,
   item: RecordOfPull,
   tasks: Task[],
-  linked?: Task,
+  linked: Task | undefined,
+  alone: boolean,
 ) {
   if (!oid(pr.head) || !oid(pr.base) || pr.fork || !pr.main || pr.draft || item.held) return;
   const receipt = item.publishedFix;
@@ -548,8 +551,8 @@ export async function verifyRepair(
   const original = review.tree;
   const steps = made.checks.steps.map((s) => s.name);
   const binary = made.files.some((f) => f.added === null);
-  const settings = linked && settingsRepair(linked, pr.base);
-  if (made.held?.length && !verifiableHolds(task, linked && pr.base)) return;
+  const file = linked && settingsRepair(linked, pr.base);
+  if (made.held?.length && !verifiableHolds(task, linked && pr.base, alone)) return;
   const originalBase = linked
     ? await inspect(folder, repo, (read) => read('rev-parse', '--verify', baseOf(task.id)))
     : (receipt?.base ?? pr.earlier?.base ?? pr.base);
@@ -613,16 +616,20 @@ export async function verifyRepair(
     const count = (index: number) =>
       current.reduce((n, row) => n + (Number(row.split('\t')[index]) || 0), 0);
     if (count(0) !== pr.additions || count(1) !== pr.deletions) return;
-    if (settings) {
+    let settings: string | undefined;
+    if (file) {
       const contents = async (ref: string) => {
-        const blob = ref + ':' + settings;
+        const blob = ref + ':' + file;
         if (Number(await read('cat-file', '-s', blob)) > 60_000) return '';
         return read('cat-file', 'blob', blob);
       };
       const before = await contents(originalBase);
       const after = await contents(tree);
-      if (!before || !after || !preservesChecks(settings, before, after)) return;
-      approved.blobs.set(settings, await read('rev-parse', tree + ':' + settings));
+      // Without this proof, a PR of a project with full autonomy goes on as any other change.
+      if (before && after && preservesChecks(file, before, after)) {
+        settings = file;
+        approved.blobs.set(file, await read('rev-parse', tree + ':' + file));
+      } else if (!alone) return;
     }
     // Keep the original publication intact. Check and review the actual merge
     // tree only if every before and after blob, file mode and path still matches.

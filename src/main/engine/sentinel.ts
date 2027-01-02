@@ -13,7 +13,7 @@ import type { Step, Task, Worker } from '../../shared/board';
 import type { Request, Sentinel, Verdict } from '../../shared/sentinel';
 import { isRecord } from './ask';
 import { checkedBase, followed, forged, known as board, mending, rechecked } from './board';
-import { apart } from './diffGate';
+import { apart, stillHeld } from './diffGate';
 import { focusedSteps } from './check';
 import { supported } from './criteria';
 import { halted, withScope } from './exec';
@@ -708,7 +708,11 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       // assignment, private refs and reviewed tree again before trusting it.
       if (
         item.recovered ||
-        (own && opened?.ok && !opened.routed && !opened.existing && verifiableHolds(own, pr.base))
+        (own &&
+          opened?.ok &&
+          !opened.routed &&
+          !opened.existing &&
+          verifiableHolds(own, pr.base, lone))
       ) {
         const proof =
           own &&
@@ -720,9 +724,9 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
           (item.recovered && proof.tree !== item.recovered.tree)
         )
           return;
-        return verifyRepair(folder, repo, pr, { ...item, recovered: proof }, current, own);
+        return verifyRepair(folder, repo, pr, { ...item, recovered: proof }, current, own, lone);
       }
-      return verifyRepair(folder, repo, pr, item, current, own);
+      return verifyRepair(folder, repo, pr, item, current, own, lone);
     };
     const stop = (why: string) => {
       item.ownerMerge = true;
@@ -737,7 +741,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     const proof = await prove();
     if (!proof)
       return stop(
-        routed && settingsRepair(routed, pr.base)
+        !lone && routed && settingsRepair(routed, pr.base)
           ? 'Could not prove that this repair only changes worker limits or adds build prerequisites. Review the PR and check settings.'
           : 'Could not match the complete PR to the reviewed repair. Owner review needed.',
       );
@@ -1668,9 +1672,10 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         const failed = checks?.ran ? checks.steps.filter((s) => !s.ok) : [];
         const shared = failed.length && failed.every((s) => s.alone) && apart(failed);
         const recovery = missingRegression(task);
+        const lone = unattended(folder, settings, now.managed);
         if (
-          !(settings.finishVerified && verifiableHolds(task, pr.base)) &&
-          task.forged.held?.some(
+          !(settings.finishVerified && verifiableHolds(task, pr.base, lone)) &&
+          stillHeld(task.forged.held, lone).some(
             (h) => !(recovery && regressionHold(h)) && (h.stops !== 'release' || h.said !== shared),
           )
         )

@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Held, Step } from '../../shared/board';
 import { apart, few } from '../../shared/repairs';
 import { isRecord } from './ask';
+import { editedHold, releasedHold } from './regression';
 
 export { apart, few };
 
@@ -391,10 +392,27 @@ export interface Change {
    * does not wait for it alone. Every other rule still sees it.
    */
   made?: readonly string[];
+  /** True when the checks and the second reader alone judge what it does to the checks. */
+  unattended?: boolean;
 }
 
-export const settingsHold = (names: string) =>
-  'It changes the settings of a check, in ' + names + '.';
+// Boards hold this text, and a change that waits is recognized by it.
+const SETTINGS = 'It changes the settings of a check, in ';
+export const settingsHold = (names: string) => SETTINGS + names + '.';
+
+/** True for a hold that guards against an agent that weakens the checks of the project. */
+const guardsChecks = (hold: Held) =>
+  (hold.stops === 'release' && hold.said.startsWith(SETTINGS)) ||
+  editedHold(hold) ||
+  releasedHold(hold);
+
+/**
+ * The recorded holds that still count. `unattended` is true for GritShip's own task in a project
+ * with full autonomy. The checks and the second reader judge a change to the checks there, also one
+ * that was held before the owner chose full autonomy.
+ */
+export const stillHeld = (held: readonly Held[] | undefined, unattended: boolean) =>
+  (held ?? []).filter((hold) => !unattended || !guardsChecks(hold));
 
 /**
  * What of a change the owner looks at first, and how far the change goes without that look.
@@ -563,7 +581,7 @@ export function weigh(change: Change): Held[] {
     (names) => `It switches off a check for a part of ${names}.`,
   );
   settings.push(...all.filter((file) => CHECKS.test(nameOf(file))));
-  hold(release, settings, settingsHold);
+  if (!change.unattended) hold(release, settings, settingsHold);
   hold(
     release,
     packages,

@@ -3,18 +3,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Step } from '../../shared/board';
+import type { Held, Step } from '../../shared/board';
 import {
   few,
   generated,
   guarded,
   prose,
   RAW,
+  stillHeld,
   testing,
   touches,
   weigh,
   type Touch,
 } from './diffGate';
+import { NEEDS_PASS } from './regression';
 
 const made: string[] = [];
 afterEach(() => {
@@ -470,6 +472,23 @@ describe('weigh', () => {
       expect(stops(files), json(files)).toEqual([stop]);
       expect(stops(files, { unattended: true }), json(files)).toEqual([stop]);
     }
+  });
+
+  // Boards on disk hold these texts.
+  it('drops from the recorded holds only those on the checks, and only without an owner who looks', () => {
+    const guards: Held[] = [
+      'It changes the settings of a check, in a.config.ts, b.config.ts, c.config.ts and 2 more.',
+      'An existing regression test changed. Review gritship-regression-1.test.ts before release.',
+      'A previously released test is missing, changed or did not report a pass. Review gritship-regression-1.test.ts.',
+    ].map((said) => ({ stops: 'release', said }));
+    const others: Held[] = [
+      ...weigh(change({ 'schema.sql': [null, 'x'], '.github/a.yml': [null, 'x'] })),
+      ...guards.map(({ said }): Held => ({ stops: 'push', said })),
+      { stops: 'release', said: NEEDS_PASS },
+    ];
+    expect(stillHeld([...guards, ...others], true)).toEqual(others);
+    expect(stillHeld([...guards, ...others], false)).toEqual([...guards, ...others]);
+    expect(stillHeld(undefined, true)).toEqual([]);
   });
 
   it('releases no change by itself that no check proves', () => {

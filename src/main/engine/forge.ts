@@ -87,6 +87,7 @@ import {
 import { check, focusedSteps, KNOWN, plan, type Asked, type Live } from './check';
 import { checklist, criterionFields, reviewRules, savedCriteria, supported } from './criteria';
 import {
+  editedTest,
   missingRegression,
   NEEDS_FAILURE,
   NEEDS_PASS,
@@ -101,7 +102,7 @@ import {
 import { assignment } from './strategy';
 import { prefer, results } from './performance';
 import { conserving, modelsNow, spare } from './connect';
-import { apart, RAW, testing, touches, weigh, whole, type Touch } from './diffGate';
+import { apart, RAW, stillHeld, testing, touches, weigh, whole, type Touch } from './diffGate';
 import { told } from './direct';
 import { full } from './disk';
 import { halted, Stopped, stopwatch, withScope, type Stopwatch } from './exec';
@@ -2278,13 +2279,19 @@ interface Correction {
   allowed: () => boolean;
 }
 
-/** The worker can regenerate this evidence. It cannot waive unrelated release or push holds. */
-export function repairableHolds(task: Task): boolean {
+/** True when no owner looks at what a change does to the checks. A task that strangers had a part
+ * in is not GritShip's own, so its change waits for the owner also with full autonomy. */
+const selfJudged = (folder: string, task: Task) =>
+  autonomyOf(folder)?.mode === 'full' && !task.outside;
+
+/** The worker can regenerate this evidence. It cannot waive unrelated release or push holds.
+ * `unattended` is as `stillHeld` has it. */
+export function repairableHolds(task: Task, unattended: boolean): boolean {
   const change = publication(task);
   if (!change?.ok) return false;
   const checks = change.checks;
   const shared = checks?.ran && checks.steps.every((s) => s.ok || s.alone) && apart(checks.steps);
-  return !change.held?.some(
+  return !stillHeld(change.held, unattended).some(
     (h) =>
       !(task.defect && regressionHold(h)) &&
       (h.stops !== 'release' || !shared || h.said !== shared),
@@ -2893,7 +2900,7 @@ async function correctPull(
         change.pushed.commit !== head ||
         !change.opened?.ok ||
         change.opened.end ||
-        !repairableHolds(current) ||
+        !repairableHolds(current, selfJudged(folder, current)) ||
         change.released ||
         !allowed() ||
         halted() ||
@@ -3143,10 +3150,12 @@ async function once(
     const board = boardOf(project.name, io.root);
     const task = board.tasks.find((t) => t.id === id);
     if (!task) return no('gone');
-    const holds = from.change.held.filter((h) => !releasedHold(h));
+    const unattended = selfJudged(folder, task);
+    const holds = stillHeld(from.change.held, unattended).filter((h) => !releasedHold(h));
     // The recorded one can name a test that the change never had, and no correction brings that back.
-    if (holds.length < from.change.held.length) {
-      const lost = await unkept(adminOf(clone, id), work, id, from.change.checks, board.tasks);
+    if (from.change.held.some(releasedHold)) {
+      const { checks } = from.change;
+      const lost = await unkept(adminOf(clone, id), work, id, checks, board.tasks, unattended);
       if (lost) holds.push(notKept(lost.file));
     }
     if (holds.length) {
@@ -3306,6 +3315,7 @@ async function once(
       task,
       change,
       after.board.tasks,
+      selfJudged(folder, task),
       io,
     );
     if (task.rolledBack?.includes(await tree(adminOf(clone, id), work)))
@@ -3513,7 +3523,8 @@ async function once(
 
 /**
  * What the owner looks at first in a change, as `weigh` finds it in what git says of the change.
- * `secret` names what must never go to GitHub, and where it stands.
+ * `secret` names what must never go to GitHub, and where it stands. `unattended` is as
+ * `stillHeld` has it.
  */
 async function looks(
   clone: string,
@@ -3521,6 +3532,7 @@ async function looks(
   task: Task,
   change: Made,
   tasks: readonly Task[],
+  unattended: boolean,
   io: Io,
 ): Promise<{ held: Held[]; secret: string; regression?: Made['regression'] }> {
   const admin = adminOf(clone, task.id);
@@ -3564,15 +3576,15 @@ async function looks(
     secrets: places(found.filter(({ sure }) => !sure)),
     read: READ,
     made: (await stillMade(admin, work, change.commands, change)).map((one) => one.path),
+    unattended,
   });
   const secret = places(found.filter(({ sure }) => sure));
   if (secret || held.some((h) => h.stops === 'push')) return { held, secret };
   const hold = (said: string) => held.push({ stops: 'release', said });
   const passed = new Set(passing(change.checks)?.regressions);
-  const altered = touched.find((t) => t.how !== 'A' && regressionId(t.file));
-  if (altered)
-    hold('An existing regression test changed. Review ' + altered.file + ' before release.');
-  const lost = await unkept(admin, work, task.id, change.checks, tasks);
+  const existing = touched.find((t) => t.how !== 'A' && regressionId(t.file));
+  if (existing && !unattended) held.push(editedTest(existing.file));
+  const lost = await unkept(admin, work, task.id, change.checks, tasks, unattended);
   if (lost) held.push(notKept(lost.file));
   if (!task.defect || change.worker === 'beacon') return { held, secret };
   const added = touched.filter(
@@ -3603,10 +3615,13 @@ async function looks(
  * the test as it was released or as the commit the work began from holds it, and the checks must
  * report a pass for it. The version of that commit counts because the change did not make it. An
  * agent's change to such a test waits for the owner, so another version on the main branch came from
- * outside GritShip or with the owner's approval. If only the released version counted, each later
- * change would wait for a correction that cannot exist. A test that neither that commit nor the
- * folder holds is not asked for. It was released later, so the change did not remove it, and the
- * checks of the proposed merge run it.
+ * outside GritShip, with the owner's approval or from a time with full autonomy. If only the
+ * released version counted, each later change would wait for a correction that cannot exist. A test
+ * that neither that commit nor the folder holds is not asked for. It was released later, so the
+ * change did not remove it, and the checks of the proposed merge run it.
+ *
+ * With `unattended` no owner looks at such a change. The second reader judges what it does to the
+ * test, so a test that is gone is not asked for, and one that is there only has to pass.
  */
 async function unkept(
   admin: string,
@@ -3614,6 +3629,7 @@ async function unkept(
   id: number,
   checks: Checks | undefined,
   tasks: readonly Task[],
+  unattended: boolean,
 ): Promise<Made['regression']> {
   const tests = protectedTests(tasks);
   if (!tests.length) return;
@@ -3621,10 +3637,14 @@ async function unkept(
   const index = await inWork(admin, work, ['ls-files', '--stage', '-z', '--', ...files]);
   if (index.code !== 0) return tests[0];
   const staged = index.out.split('\0');
+  const passed = new Set(passing(checks)?.regressions);
+  if (unattended)
+    return tests.find(
+      ({ file }) => staged.some((row) => row.endsWith('\t' + file)) && !passed.has(file),
+    );
   const base = await inWork(admin, work, ['ls-tree', '-r', '-z', baseOf(id), '--', ...files]);
   // Without the list of the base nobody can tell which tests came later.
   const begun = base.code === 0 ? base.out.split('\0') : null;
-  const passed = new Set(passing(checks)?.regressions);
   return tests.find(({ file, blob }) => {
     const names = (row: string) => row.endsWith('\t' + file);
     const began = begun?.find(names);
@@ -4426,7 +4446,7 @@ function goOn(
       !published.opened?.ok ||
       published.opened.end ||
       published.released ||
-      !repairableHolds(task) ||
+      !repairableHolds(task, selfJudged(folder, task)) ||
       !fs.existsSync(work))
   )
     return Promise.resolve(no('failed', 'The reviewed change is no longer available.'));

@@ -14,6 +14,7 @@ import type { Entry, Policy, PullRequest } from '../../shared/sentinel';
 import { isRecord } from './ask';
 import { focusedSteps } from './check';
 import { supported } from './criteria';
+import { stillHeld } from './diffGate';
 import { atWork, branchOf, incompleteCorrection, lastReading, repairableHolds } from './forge';
 import { load as activity } from './log';
 import { find } from './profile';
@@ -257,13 +258,15 @@ export function preview(
   const stale = against && (against.head !== pr.head || against.base !== pr.base);
   // A new base invalidates the old pass, but cannot lift an independent release hold.
   const said = apart(judged);
-  const holds = made.held?.filter((h) => !said || h.stops !== 'release' || h.said !== said);
-  const recoverable = missingRegression(task) && holds?.every(regressionHold);
+  const holds = stillHeld(made.held, alone).filter(
+    (h) => !said || h.stops !== 'release' || h.said !== said,
+  );
+  const recoverable = missingRegression(task) && holds.every(regressionHold);
   if (
     !failed.length &&
     ((!stale && !missing && !recoverable && !reviewing && !saved.failure && !saved.pendingChecks) ||
       (saved.sensitive && !repairForReview) ||
-      (holds?.length && !recoverable))
+      (holds.length && !recoverable))
   )
     return;
   const required = focused
@@ -438,6 +441,7 @@ export function entry(
   const affected =
     against || (made?.ok && made.checks?.ran && made.checks.steps.some((s) => !s.ok && s.alone));
   const alone = unattended(folder, policy, managed);
+  const holds = stillHeld(made?.ok ? made.held : undefined, alone);
   const needsChecks = task && missingEvidence(saved, task, managed, alone, taken);
   const repairForReview = mayRepair(folder, policy, managed);
   const retry =
@@ -562,7 +566,7 @@ export function entry(
     const steps = checks?.ran ? checks.steps : [];
     const failed = steps.filter((s) => !s.ok && !judgedByGitHub(s, taken));
     const shared = steps.some((s) => !s.ok && s.alone) && apart(steps);
-    for (const hold of made.held ?? [])
+    for (const hold of holds)
       if (failed.length || hold.stops !== 'release' || hold.said !== shared)
         blockers.push(hold.said);
     if (saved.failure)
@@ -640,7 +644,7 @@ export function entry(
             t.repairs.base?.commit === pr.base,
         ),
       ) &&
-      !made.held?.some((h) => !regressionHold(h) && (h.stops !== 'release' || h.said !== shared))
+      !holds.some((h) => !regressionHold(h) && (h.stops !== 'release' || h.said !== shared))
     );
     const baselineReady =
       !base ||
@@ -658,7 +662,7 @@ export function entry(
       !task.outside &&
       !made.cleared &&
       !browser &&
-      repairableHolds(task) &&
+      repairableHolds(task, alone) &&
       baselineReady &&
       !checks?.marks &&
       !(
@@ -670,7 +674,7 @@ export function entry(
     owner =
       !!manual.length ||
       !managed ||
-      !!made.held?.some((hold) => hold.stops !== 'release' || hold.said !== shared);
+      holds.some((hold) => hold.stops !== 'release' || hold.said !== shared);
     if (!managed) manual.push('This task was not cleared for automatic release.');
     else if (needsChecks || reread || reask)
       manual.push('Automatic merging waits for checks and review on the proposed merge.');
@@ -841,7 +845,7 @@ export function entry(
   const pendingAction = next();
   // Every hold is listed in blockers. Any independent blocker still wins.
   const evidenceOnly =
-    task && !pending && made?.held?.length === blockers.length && verifiableHolds(task, pr.base);
+    task && !pending && holds.length === blockers.length && verifiableHolds(task, pr.base, alone);
   // Older builds stopped even after proving the patch was unchanged. Give
   // that revision one chance to pass the complete check under the new rules.
   const retryVerification =
