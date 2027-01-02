@@ -1270,7 +1270,7 @@ function finding({ said }: Held, task: Task, change: Made, work: string): string
         ? 'There is no test script, so the test step ran only the files scripts/*.test.mjs, with node --test.'
         : 'There is no test script, and no test ran. GritShip then runs the files scripts/*.test.mjs with node --test, when each of them imports node:test and one of them is no regression test.',
     files.length
-      ? `The change holds ${files.join(' and ')}. The reporter did not name ${files.length > 1 ? 'any of them' : 'it'} as passed, so it did not run or did not pass.`
+      ? `The change holds ${files.join(' and ')}. The reporter did not name ${files.length > 1 ? 'any of them' : 'it'} as passed, so it did not run or did not pass. If nothing runs it there, write the test in the right place. You cannot remove that file, and it can stay.`
       : 'The change holds no regression test file for this task.',
   ].join(' ');
 }
@@ -3646,11 +3646,15 @@ async function looks(
   const lost = await unkept(admin, work, task.id, change.checks, tasks, unattended);
   if (lost) held.push(notKept(lost.file));
   if (!task.defect || change.worker === 'beacon') return { held, secret };
-  const added = touched.filter(
-    (t) => t.how === 'A' && t.mode === '100644' && regressionId(t.file) === task.id,
-  );
-  const file = added[0]?.file;
-  if (!file || added.length !== 1 || !passed.has(file)) {
+  // A worker has no tool that removes a file. So a test that nothing runs can stay beside this one.
+  const file = touched.find(
+    (t) =>
+      t.how === 'A' &&
+      t.mode === '100644' &&
+      regressionId(t.file) === task.id &&
+      passed.has(t.file),
+  )?.file;
+  if (!file) {
     hold(NEEDS_PASS);
     return { held, secret };
   }
