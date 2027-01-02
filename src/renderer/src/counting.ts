@@ -9,6 +9,7 @@ import type { End } from '../../shared/helm';
 import type { Release } from '../../shared/release';
 import type { Draft } from '../../shared/signal';
 import { repairGroups, scheduledPull } from '../../shared/sentinel';
+import { setAside } from '../../shared/stuck';
 import type { Facts } from './desk';
 import type { Tone } from './Parts';
 import { needsApproval, ordered } from './planning';
@@ -17,9 +18,10 @@ import { wait } from './steering';
 
 /** What is out of the usual with a task: the badge that its row has. */
 export interface Standing {
-  /** works: an agent is on it. The others wait for the user. */
+  /** works: an agent is on it. aside: Helm leaves it alone. The others wait for the user. */
   kind:
     | 'works'
+    | 'aside'
     | 'question'
     | 'check'
     | 'release'
@@ -55,6 +57,10 @@ function trialWarning(out: Extract<Released, { ok: true }>): string | null {
 export const releaseIssue = (kind: Standing['kind'] | undefined): boolean =>
   kind === 'release' || kind === 'trial';
 
+/** True when a task that stands so waits for the user. */
+export const needsYou = (stands: Standing | null): boolean =>
+  stands !== null && stands.kind !== 'works' && stands.kind !== 'aside';
+
 /** The badge of a task, or null when nothing is out of the usual with it. */
 export function standing(
   task: Task,
@@ -65,6 +71,7 @@ export function standing(
     return { kind: 'works', text: 'Beacon is working', tone: 'violet' };
   }
   if (forge.task === task.id) return { kind: 'works', text: 'Forge is working', tone: 'violet' };
+  if (setAside(task)) return { kind: 'aside', text: 'Set aside', tone: 'grey' };
   if (wait(task, helm?.waits ?? []) === 'you') {
     return { kind: 'question', text: 'Question for you', tone: 'blue' };
   }
@@ -120,12 +127,7 @@ export function standing(
 export function waitsForYou(
   facts: Pick<Facts, 'board' | 'helm' | 'forge'> & Partial<Pick<Facts, 'beacon'>>,
 ): Task[] {
-  return ordered(
-    (facts.board?.tasks ?? []).filter((task) => {
-      const stands = standing(task, facts);
-      return stands !== null && stands.kind !== 'works';
-    }),
-  );
+  return ordered((facts.board?.tasks ?? []).filter((task) => needsYou(standing(task, facts))));
 }
 
 /** Count the shared repair once on project summaries. Tasks keeps the full list. */

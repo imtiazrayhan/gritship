@@ -36,6 +36,16 @@ export interface Repairs {
   base?: { at: string; commit: string | null; passed: boolean };
 }
 
+/** Attempts at a task that ended the same way, one after the other, in a fully autonomous project. */
+export interface Stuck {
+  /** When Helm saw the last one end, as an ISO date. */
+  at: string;
+  /** How they ended, and what the agent gave as the reason. */
+  said: string;
+  /** There after the third one. Helm then leaves the task alone, as `setAside` in stuck.ts tells. */
+  aside?: true;
+}
+
 /** What was written under a task: by the owner, by Helm in answer, or by Forge or Beacon about its work. */
 export interface Note {
   /** When, as an ISO date. */
@@ -632,6 +642,8 @@ export interface Task {
   notes?: Note[];
   /** What Forge last did for it. Not there when Forge never worked on it, or its change was discarded. */
   forged?: Forged;
+  /** There when attempts at it ended the same way. The next request then names that as the cause. */
+  stuck?: Stuck;
 }
 
 /** A task of the owner's own, as the page sends it. */

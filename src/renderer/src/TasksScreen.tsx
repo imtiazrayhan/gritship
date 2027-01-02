@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FocusEvent, type PointerEvent } from 
 import { flushSync } from 'react-dom';
 import { ONE_LIMIT } from '../../shared/one';
 import type { Task } from '../../shared/board';
-import { standing, waitsForYou } from './counting';
+import { needsYou, standing, waitsForYou } from './counting';
 import type { Screen } from './desk';
 import { Icon } from './Icon';
 import { By, focusRow, Head, nameOf, Panel, Said, Tabs, Two } from './Parts';
@@ -51,10 +51,7 @@ export function filterTasks(
     if (filter === 'auto' && !(task.auto && !task.approval && kindOf(task) === 'code'))
       return false;
     if (filter === 'content' && kindOf(task) !== 'content') return false;
-    if (filter === 'needs-you') {
-      const s = standing(task, facts);
-      if (!s || s.kind === 'works') return false;
-    }
+    if (filter === 'needs-you' && !needsYou(standing(task, facts))) return false;
     if (filter.startsWith('from:')) {
       const target = filter.slice(5);
       const who = filer(task, allTasks);
@@ -117,7 +114,7 @@ function Board({
   name: string;
 }) {
   const lanes = new Map(
-    ['Up next', 'In progress', 'Needs review', 'Done', 'Dismissed'].map(
+    ['Up next', 'In progress', 'Needs review', 'Set aside', 'Done', 'Dismissed'].map(
       (label) => [label, [] as Task[]] as const,
     ),
   );
@@ -131,7 +128,9 @@ function Board({
         ? 'Up next'
         : state.kind === 'works'
           ? 'In progress'
-          : 'Needs review';
+          : state.kind === 'aside'
+            ? 'Set aside'
+            : 'Needs review';
     lanes.get(lane)!.push(task);
   }
   return (
@@ -202,10 +201,10 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
     if (kept && !rows.current?.matches(':hover, :focus-within')) setKept(null);
   });
 
-  // What waits for the user comes first, and then what Forge works on.
+  // What waits for the user comes first, and then what Forge works on. What is set aside is last.
   const place = (task: Task) => {
     const stands = standing(task, facts);
-    return !stands ? 2 : stands.kind === 'works' ? 1 : 0;
+    return !stands ? 2 : stands.kind === 'works' ? 1 : stands.kind === 'aside' ? 3 : 0;
   };
   const groups = {
     open: open.sort((a, b) => place(a) - place(b)),

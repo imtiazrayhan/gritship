@@ -7,6 +7,7 @@
 import { finishOne, resultsOf, statusOf } from './one';
 import { initiativeOf, prerequisite } from '../../shared/initiative';
 import { affectedByCheck, publication, repairCauses, repairedAt } from '../../shared/repairs';
+import { setAside } from '../../shared/stuck';
 import { areas, nextArea, type Area, type Investigation } from './investigation';
 import { allocationFor, allocationOf, type Allocation, monday, type Runs } from './budget';
 import { objective, objectives } from './memory';
@@ -75,6 +76,7 @@ import {
   ranOf,
   said,
   settle,
+  stuck,
   text,
   waiting,
   type Decision,
@@ -89,6 +91,7 @@ import {
   knownFor,
   mend,
   repeatedFailure,
+  untried,
   work,
   workContent,
 } from './forge';
@@ -645,7 +648,7 @@ function rolledBack(task: Task) {
  * branches and unsafe work folders must never become local retries. */
 function retryable(task: Task, starts: readonly Start[], full: boolean, now?: Date) {
   const change = task.forged;
-  if (!task.auto || task.approval || task.outside || task.closed) return false;
+  if (!task.auto || task.approval || task.outside || task.closed || setAside(task)) return false;
   if (task.repairs?.base?.passed || task.repairs?.replacedBy) return false;
   // Outside full mode only a confirmed, still-failing repair with no local
   // change gets a fresh attempt. Never take over a manually created change.
@@ -1571,6 +1574,34 @@ async function hear(
   }
 }
 
+/** The end of what Helm writes under a task whose attempts ended the same way. */
+const REPEATED = {
+  asks: 'What should the agent try next? Reply here to resume this task.',
+  again: 'One more attempt follows, with this cause in its request.',
+  aside:
+    'Three attempts ended the same way, so this task is set aside. Nothing waits for it. A comment from you here starts another attempt.',
+};
+
+/**
+ * Takes back each question after two equal attempts that still waits for the owner. An earlier
+ * version asked it in full autonomy too, and a project can have got full autonomy after it.
+ */
+function unasked({ name }: Project, folder: string, root: string) {
+  const { on, starts, contentStarts = [] } = load(folder);
+  if (!on || autonomyOf(folder)?.mode !== 'full') return;
+  const { tasks } = boardOf(name, root);
+  const unheard = waiting(tasks);
+  for (const task of tasks) {
+    const last = task.notes?.findLast((note) => note.by === 'helm');
+    // Helm's own AI asks too, and only the owner can answer that.
+    if (!last?.asks || !last.text.endsWith(REPEATED.asks) || unheard.includes(task)) continue;
+    // The note promises an attempt, so a task that Helm gives to nobody keeps its question.
+    if (!retryable(task, kindOf(task) === 'code' ? starts : contentStarts, true)) continue;
+    const said = last.text.slice(0, -REPEATED.asks.length).trim();
+    stuck(name, task, { said }, said + ' ' + REPEATED.again, root);
+  }
+}
+
 /** Gives Forge the next code task (or Beacon the next content task) and waits for it to finish. */
 async function giveTask(
   kind: TaskKind,
@@ -1695,21 +1726,31 @@ async function giveTask(
           (!left.ok || left.fixes?.stop === 'blocked') && last?.by === (left.worker ?? 'forge')
             ? line(redact(last.text), 370)
             : '';
-        const reply = [
-          repeated,
-          reason,
-          'What should the agent try next? Reply here to resume this task.',
-        ]
-          .filter(Boolean)
-          .join(' ');
+        const said = [repeated, reason].filter(Boolean).join(' ');
         // As with a normal Helm answer, a concurrent owner edit wins.
-        settle(
-          project.name,
-          decided({ tasks: [{ id: task.id, reply, asks: true }] }, [task]),
-          [task],
-          by,
-          io.root,
-        );
+        if (autonomyOf(folder)?.mode === 'full') {
+          const aside = task.stuck !== undefined;
+          const how = { said, ...(aside && { aside: true as const }) };
+          stuck(
+            project.name,
+            task,
+            how,
+            said + ' ' + (aside ? REPEATED.aside : REPEATED.again),
+            io.root,
+          );
+        } else {
+          settle(
+            project.name,
+            decided({ tasks: [{ id: task.id, reply: said + ' ' + REPEATED.asks, asks: true }] }, [
+              task,
+            ]),
+            [task],
+            by,
+            io.root,
+          );
+        }
+      } else if (task.stuck && !untried(left)) {
+        stuck(project.name, task, null, '', io.root);
       }
     }
     return { ok: true, task: task.id, end };
@@ -2137,7 +2178,10 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   /** An agent whose switch is off takes no turn: it would wait in the line to do nothing. */
   const takes = <T>(who: Timer | 'forge', job: () => Promise<T | null>) =>
     load(folder)[who] ? step(who, job) : null;
-  const heard = await step('helm', () => hear(project, folder, profile, io, force));
+  const heard = await step('helm', () => {
+    unasked(project, folder, io.root);
+    return hear(project, folder, profile, io, force);
+  });
   /** True when the owner stopped the project or switched Helm off while a tool or GitHub was asked. */
   const ended = () => jobs.waiting || halted() || (!force && on && !load(folder).on);
   /** True when a run that is due, and that any one of these tools can do, does not begin now. */

@@ -39,6 +39,7 @@ import type {
   Seen,
   SiteCommands,
   Step,
+  Stuck,
   Subject,
   Task,
   TaskKind,
@@ -234,6 +235,8 @@ const SAVED: Schema = {
     },
     // Read by `forgedOf`, which leaves out a record that does not show.
     forged: {},
+    // Read by `stuckOf`, which leaves out one that does not show.
+    stuck: {},
   },
   // `kind` is optional on disk so boards written before content routing stay readable.
   required: [...Object.keys(SAID).filter((key) => key !== 'kind'), 'id', 'added', 'by'],
@@ -1035,6 +1038,13 @@ function markOf(value: unknown): NonNullable<Task['agent']> | null {
   return id && name ? { id, name } : null;
 }
 
+/** The mark of a task whose attempts ended the same way, as it was saved. Null when it does not show. */
+function stuckOf(value: unknown): Stuck | null {
+  if (!isRecord(value) || !isDate(value.at)) return null;
+  const said = lines(value.said, NOTE);
+  return said ? { at: value.at, said, ...(value.aside === true && { aside: true }) } : null;
+}
+
 /**
  * The board of each folder as it was last read, with the text that it was read from. The page
  * asks for the board every ten seconds, and each look reads it six times. Most of the time of
@@ -1161,6 +1171,8 @@ function savedOf(raw: string): Saved | null {
     }
     const did = forgedOf(one['forged']);
     if (did) task.forged = did;
+    const stuck = stuckOf(one.stuck);
+    if (stuck) task.stuck = stuck;
     tasks.push(task);
   }
   // Dropping an unreadable link would let a dependent step start by itself.
@@ -2215,7 +2227,11 @@ export function forged(
     one(tasks, id, (task) => {
       const next = { ...task };
       if (did) next.forged = did;
-      else delete next.forged;
+      else {
+        delete next.forged;
+        // The attempts were at the work that goes.
+        delete next.stuck;
+      }
       if (words) next.notes = [...(task.notes ?? []), { at: now(), text: words, by }];
       return next;
     }),
@@ -2231,11 +2247,13 @@ export function pushed(
   root = projectsRoot,
 ): Changed {
   return change(name, root, (tasks) =>
-    one(tasks, id, (task) =>
-      task.forged?.ok && task.forged.at === at
-        ? { ...task, forged: { ...task.forged, pushed: result } }
-        : not('gone'),
-    ),
+    one(tasks, id, (task) => {
+      if (!task.forged?.ok || task.forged.at !== at) return not('gone');
+      const next: Task = { ...task, forged: { ...task.forged, pushed: result } };
+      // What stopped the attempts does not stop the change any more.
+      if (result.ok) delete next.stuck;
+      return next;
+    }),
   );
 }
 
@@ -2689,6 +2707,37 @@ const wordsIn = (task: Task) =>
     task.closed?.as,
   ]);
 
+/** True when the owner wrote nothing under a task and nobody changed it since it was `seen`. */
+const asSeen = (task: Task, seen: Task) =>
+  talkOf(task).length === talkOf(seen).length && wordsIn(task) === wordsIn(seen);
+
+/**
+ * Marks a task whose attempts ended the same way, and puts the words of Helm about it under the
+ * task. `seen` is the task as Helm saw it. One that the owner wrote under or changed since then is
+ * left as it is. Without `how` the mark is taken away, and nothing is put under the task.
+ */
+export function stuck(
+  name: unknown,
+  seen: Task,
+  how: Omit<Stuck, 'at'> | null,
+  wrote: string,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, seen.id, (task) => {
+      if (!how) {
+        const next = { ...task };
+        delete next.stuck;
+        return next;
+      }
+      if (!asSeen(task, seen)) return not('gone');
+      const at = now();
+      const notes: Note[] = [...(task.notes ?? []), { at, text: wrote, by: 'helm' }];
+      return { ...task, stuck: { at, ...how }, notes };
+    }),
+  );
+}
+
 /** The parts of one task that a split may add. */
 const PARTS = 3;
 
@@ -2717,9 +2766,7 @@ export function settle(
       const index = next.findIndex((task) => task.id === decision.id);
       const task = next[index];
       const seen = asked.find((one) => one.id === decision.id);
-      if (!task || !seen || !decision.reply) continue;
-      if (talkOf(task).length !== talkOf(seen).length) continue;
-      if (wordsIn(task) !== wordsIn(seen)) continue;
+      if (!task || !seen || !decision.reply || !asSeen(task, seen)) continue;
       const strangers = task.outside !== undefined;
       const settledTask: Task = {
         ...task,

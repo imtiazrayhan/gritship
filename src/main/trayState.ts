@@ -9,6 +9,7 @@ import type { Task } from '../shared/board';
 import type { Helm } from '../shared/helm';
 import { releaseProblem } from '../shared/deployment';
 import { repairGroups, scheduledPull } from '../shared/sentinel';
+import { setAside } from '../shared/stuck';
 import type { ProjectSummary } from './menu';
 
 /**
@@ -16,6 +17,7 @@ import type { ProjectSummary } from './menu';
  * way, in `standing` of src/renderer/src/counting.ts, and the two numbers stand side by side.
  */
 export function waits(task: Task, helm?: Pick<Helm, 'retries' | 'sentinel'>): boolean {
+  if (setAside(task)) return false;
   const asked = task.notes?.findLast((note) => note.by !== 'forge' && note.by !== 'beacon');
   if (asked?.by === 'helm' && asked.asks === true) return true;
   const did = task.forged;
