@@ -350,6 +350,44 @@ it.each(['full', 'custom'] as const)(
   },
 );
 
+it('saves a new sender of an older choice without a release route, and nothing else of it', async () => {
+  const autonomy = vi.fn();
+  const sender = {
+    service: 'gmail' as const,
+    address: 'me@example.org',
+    added: '2026-12-01T00:00:00.000Z',
+  };
+  const desk = { project: code, acts: { autonomy } } as unknown as Desk;
+  const screen = (
+    <AutomationSettings
+      desk={desk}
+      current={{ mode: 'custom', automatic: ['outreach', 'releases'] }}
+      mail={[{ ...sender, name: '' }]}
+      locked={false}
+    />
+  );
+  const save = () => page.part('button', (p) => p.children === 'Save automation');
+  expect(page.drawn(screen)).toContain('Previous release settings');
+  expect(save().disabled).toBe(true);
+  await page.does(
+    page.part('select', (p) => p.id === 'outreach-account'),
+    'onChange',
+    'gmail',
+  );
+  page.drawn(screen);
+  expect(save().disabled).toBe(false);
+  await page.press('Save automation');
+  expect(autonomy).toHaveBeenCalledExactlyOnceWith({
+    ...{ mode: 'custom', automatic: ['outreach', 'releases'], sender },
+  });
+  await page.does(
+    page.part('input', (p) => p.name === 'bugs'),
+    'onChange',
+  );
+  expect(page.drawn(screen)).toContain('Previous release settings');
+  expect(save().disabled).toBe(true);
+});
+
 describe('the live website URL of a new project', () => {
   afterEach(() => vi.unstubAllGlobals());
   it('keeps the first project and checkout goal through tool setup without starting a scan', async () => {

@@ -1329,6 +1329,99 @@ describe('the defaults of a new project', () => {
     expect(releaseOf('thing', root).on).toBe(false);
   });
 
+  describe('a new sender of outreach', () => {
+    const connected = {
+      service: 'gmail' as const,
+      address: 'team@example.org',
+      added: '2026-12-01T00:00:00.000Z',
+    };
+    const earlier = { ...connected, address: 'old@example.org' };
+    const settings = ['release.json', 'sentinel-policy.json'];
+    /** A project with this choice and the grants of an older version, and the files that hold them. */
+    async function older(saved: unknown) {
+      const { root, io, over } = world();
+      await add(REPO, io, undefined, { mode: 'full' });
+      await over('thing');
+      const folder = path.join(root, 'thing');
+      const put = (at: string, value: unknown) =>
+        fs.writeFileSync(at, typeof value === 'string' ? value : JSON.stringify(value), {
+          mode: 0o600,
+        });
+      put(path.join(path.dirname(root), 'mail.json'), {
+        gmail: { ...connected, name: 'Team', secret: 'encrypted-example' },
+      });
+      put(path.join(folder, 'autonomy.json'), saved);
+      put(path.join(folder, 'release.json'), { on: true, approved: 'direct', url: null });
+      put(path.join(folder, 'sentinel-policy.json'), {
+        ...{ mode: 'autonomous', requirePull: false, repairForReview: true },
+      });
+      const grants = () => settings.map((name) => fs.readFileSync(path.join(folder, name), 'utf8'));
+      const choice = () => JSON.parse(fs.readFileSync(path.join(folder, 'autonomy.json'), 'utf8'));
+      return { root, grants, choice, before: grants() };
+    }
+
+    it.each([
+      ['the first one', { mode: 'full' }, { mode: 'full', sender: connected }],
+      ['another one', { mode: 'full', sender: earlier }, { mode: 'full', sender: connected }],
+      ['none any more', { mode: 'full', sender: connected }, { mode: 'full' }],
+      [
+        'one for areas',
+        { mode: 'custom', automatic: ['bugs', 'outreach', 'releases'] },
+        { mode: 'custom', automatic: ['bugs', 'outreach', 'releases'], sender: connected },
+      ],
+      [
+        'one beside a release route',
+        { mode: 'full', delivery: 'merge' },
+        { mode: 'full', delivery: 'merge', sender: connected },
+      ],
+    ])('is saved alone and leaves both grants as they are (%s)', async (_, saved, next) => {
+      const p = await older(saved);
+      expect(setAutonomy('thing', next, p.root).autonomy).toEqual(next);
+      expect(p.choice()).toEqual(next);
+      expect(p.grants()).toEqual(p.before);
+    });
+
+    it.each([
+      [
+        'the mode changes too',
+        { mode: 'custom', automatic: ['outreach', 'releases'] },
+        { mode: 'full', sender: connected, delivery: 'review' },
+      ],
+      [
+        'the areas change too',
+        { mode: 'custom', automatic: ['outreach'] },
+        { mode: 'custom', automatic: ['bugs', 'outreach'], sender: connected },
+      ],
+      [
+        'the release route changes too',
+        { mode: 'full' },
+        { mode: 'full', delivery: 'direct', sender: connected },
+      ],
+      [
+        'the saved choice cannot be read',
+        '{"mode":"full"',
+        { mode: 'full', sender: connected, delivery: 'review' },
+      ],
+    ])('takes the usual way when %s', async (why, saved, next) => {
+      const p = await older(saved);
+      const { delivery, ...page } = next as typeof next & { delivery?: string };
+      // The page of an older choice has no route to send. The main process sets the careful one.
+      setAutonomy('thing', delivery === 'review' ? page : next, p.root);
+      expect(p.choice()).toEqual(next);
+      expect(p.grants()).not.toEqual(p.before);
+      expect(releaseOf('thing', p.root).on).toBe(why === 'the release route changes too');
+    });
+
+    it('has to be a connected one', async () => {
+      const p = await older({ mode: 'full' });
+      expect(() => setAutonomy('thing', { mode: 'full', sender: earlier }, p.root)).toThrow(
+        'Choose a connected sender.',
+      );
+      expect(p.choice()).toEqual({ mode: 'full' });
+      expect(p.grants()).toEqual(p.before);
+    });
+  });
+
   it('never silently drops a malformed live check from an automatic release', async () => {
     const { root, io } = world();
     const result = await add(REPO, io, 'http://127.0.0.1', { mode: 'full', delivery: 'direct' });
