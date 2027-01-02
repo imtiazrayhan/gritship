@@ -274,6 +274,27 @@ describe('one task', () => {
     expect(drawn({ by: 'you', why: '', evidence: '', done: '' }).match(/<dt>/g)).toHaveLength(1);
   });
 
+  it('shows the sources of a new page: the claim, the address and the day of the check', () => {
+    const source = {
+      source: 'https://city-office.org/rent',
+      passage: 'A room of ten square metres is the smallest one allowed.',
+      claim: 'A room needs at least <b>ten</b> square metres.',
+      sourceDate: '2020-02-01',
+      limits: '',
+      checked: '2020-03-04',
+    };
+    const html = drawn({ sources: [source, { ...source, claim: 'Another one.' }] });
+
+    expect(html).toContain(
+      '<dt>Sources from the web</dt><dd><p>A room needs at least &lt;b&gt;ten&lt;/b&gt; square metres.',
+    );
+    expect(html).toContain('https://city-office.org/rent · Checked Wednesday 4 March 2020');
+    expect(html).toContain('Another one.');
+    // The page of the app leads nowhere else.
+    expect(html).not.toContain('href="https://city-office.org');
+    for (const none of [drawn(), drawn({ sources: [] })]) expect(none).not.toContain('Sources');
+  });
+
   it('shows what a check printed that fails without any change, as text', () => {
     const html = drawn({ repairs: { script: 'test', out: 'Error: no <b>Electron</b>\u001b[31m' } });
 

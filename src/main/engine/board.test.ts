@@ -51,6 +51,7 @@ import {
   run,
   settle,
   similar,
+  sourced,
   waiting,
   workerOf,
   type Decision,
@@ -1624,6 +1625,42 @@ describe('known', () => {
     const before = old(6, { agent: 'growth', outside: { able: true } });
     expect(newPage(before)).toBe(true);
     expect(newPage({ ...before, kind: 'code' })).toBe(false);
+  });
+
+  it('reads the sources of a new page with care, and keeps none on another task', () => {
+    const root = projects();
+    const page = { agent: 'growth', kind: 'content', page: true } as const;
+    const source = {
+      source: 'https://city-office.org/rent',
+      passage: 'A room of ten square metres is the smallest one allowed.',
+      claim: 'A room needs at least ten square metres.',
+      sourceDate: '',
+      limits: '',
+      checked: '2026-12-20',
+    };
+    putBoard(root, {
+      tasks: [
+        { ...old(1, page), sources: [source, { ...source, source: 'file:///etc/hosts' }] },
+        { ...old(2, page), sources: [] },
+        { ...old(3, { kind: 'content' }), sources: [source] },
+        old(4, page),
+      ],
+      last: null,
+    });
+
+    expect(known('thing', root).tasks.map(({ sources }) => sources)).toEqual([
+      [source],
+      // Empty says that nobody found one, and that is not the same as no look at all.
+      [],
+      undefined,
+      undefined,
+    ]);
+
+    expect(sourced('thing', 4, [source], root)).toMatchObject({ ok: true });
+    expect(known('thing', root).tasks[3]?.sources).toEqual([source]);
+    expect(sourced('thing', 4, undefined, root)).toMatchObject({ ok: true });
+    expect(known('thing', root).tasks[3]).not.toHaveProperty('sources');
+    expect(sourced('thing', 9, [source], root)).toMatchObject({ ok: false, why: 'gone' });
   });
 
   it('shows the way a run ended only when it is one that a run can end', () => {

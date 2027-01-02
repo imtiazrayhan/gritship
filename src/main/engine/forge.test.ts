@@ -43,6 +43,7 @@ import {
   checkRepair,
   mend as resume,
   known,
+  knownFor,
   page,
   preview,
   patch,
@@ -10108,6 +10109,245 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
       { did: 'began', who: 'beacon', task: 2 },
     ]);
     expect(beaconOf('thing', at.root).work).toBeUndefined();
+  });
+
+  describe('a new page in full autonomy', () => {
+    const source = {
+      source: 'https://city-office.org/rent',
+      passage: 'A room of ten square metres is the smallest one allowed.',
+      claim: 'A room needs at least ten square metres.',
+      sourceDate: '2026-03-04',
+      limits: 'Rooms let after 2020.',
+      checked: new Date().toISOString().slice(0, 10),
+    };
+    const daysAgo = (days: number) =>
+      new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+    const block = '<data name="sources">\n';
+    const held = (at: At) => (at.task(2)?.forged as { held?: unknown } | undefined)?.held;
+
+    type At = ReturnType<typeof projects>;
+    const setUp = (more: Partial<Task> = {}, mode = 'full') => {
+      const at = projects([
+        contentTask(2, { title: 'Write a guide on rent', agent: 'growth', page: true, ...more }),
+      ]);
+      signed();
+      const put = (file: string, value: object) =>
+        fs.writeFileSync(path.join(at.root, 'thing', file + '.json'), JSON.stringify(value));
+      put('autonomy', mode === 'full' ? { mode } : { mode, automatic: ['seo', 'code'] });
+      put('release', { on: false, url: 'https://thing.dev/' });
+      return at;
+    };
+    const guide = (text: string) => (dir: string) => {
+      fs.mkdirSync(path.join(dir, 'docs'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'docs', 'guide.md'), `# Rent\n\n${text}\n`);
+    };
+    const cites = guide(`A room needs ten square metres, says [the city](${source.source}).`);
+    /** Has Beacon write the page. `found` is what the look for sources brings. */
+    const write = async (at: At, found: Task['sources'], list: Act[] = [], run = checks()) => {
+      const ai = acts(...(list.length ? list : [{ edit: cites }, { value: fine }]));
+      const sources = vi.fn<Io['sources']>(async () => found ?? []);
+      const io = {
+        root: at.root,
+        ...roomy,
+        models: readers,
+        ask: ai.ask,
+        check: run.check,
+        open: gh().open,
+        sources,
+      };
+      await workBeacon('thing', 2, io);
+      return { jobs: ai.jobs, sources };
+    };
+    /** Has Beacon go on with the change, as a round of Helm does. */
+    const goesOn = async (at: At, ...list: Act[]) => {
+      const ai = acts(...list);
+      await goOn('thing', 2, {
+        root: at.root,
+        models: readers,
+        ask: ai.ask,
+        check: checks().check,
+      });
+      return ai.jobs;
+    };
+
+    it('looks for sources by its title alone, and gives them to the writer and to the second reader', async () => {
+      const at = setUp();
+      let during: unknown;
+      const ai = acts({ edit: cites }, { value: fine });
+      const sources = vi.fn<Io['sources']>(async () => {
+        during = knownFor('beacon', 'thing', at.root);
+        return [source];
+      });
+      await workBeacon('thing', 2, {
+        root: at.root,
+        ...roomy,
+        models: readers,
+        ask: ai.ask,
+        check: checks().check,
+        open: gh().open,
+        sources,
+      });
+
+      expect(sources.mock.calls).toEqual([
+        ['Write a guide on rent', 'https://github.com/owner/thing'],
+      ]);
+      expect(during).toEqual({ task: 2, step: 'sources' });
+      expect(at.task(2)?.sources).toEqual([source]);
+      expect(ai.jobs.map(({ skill }) => skill)).toEqual(['content', 'review']);
+      for (const { prompt, tools: has } of ai.jobs) {
+        expect(prompt).toContain(block);
+        for (const part of [source.source, source.passage, source.claim, source.limits])
+          expect(prompt).toContain(part);
+        // The job with the files has no web.
+        expect(has).not.toContain('WebSearch');
+        expect(has).not.toContain('WebFetch');
+      }
+      expect(ai.jobs[0]?.prompt).toContain('only when one of these sources says it');
+      expect(ai.jobs[1]?.prompt).toContain('List a fact that none of them says');
+      // Words of strangers do not go on to another agent.
+      expect(ai.jobs[0]?.prompt).not.toContain('note recipients');
+      // Nothing holds it, so it goes out without the owner.
+      expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true }, opened: there12 });
+    });
+
+    it('gives the same sources to a correction, and looks for none again', async () => {
+      const at = setUp();
+      const more = (dir: string) => fs.appendFileSync(path.join(dir, 'docs', 'guide.md'), 'More.');
+
+      const { jobs, sources } = await write(
+        at,
+        [source],
+        [{ edit: cites }, { edit: more }, { value: fine }],
+        inTurn(failed, passed),
+      );
+
+      expect(jobs.map(({ skill }) => skill)).toEqual(['content', 'content', 'review']);
+      for (const { prompt } of jobs) expect(prompt).toContain(block);
+      expect(sources).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [29, 0],
+      [31, 1],
+    ])(
+      'looks again before new writing only when its sources are old (%i days)',
+      async (days, looks) => {
+        const old = { ...source, claim: 'An old claim.', checked: daysAgo(days) };
+        const at = setUp({ sources: [old] });
+
+        const { jobs, sources } = await write(at, [source]);
+
+        expect(sources).toHaveBeenCalledTimes(looks);
+        expect(at.task(2)?.sources).toEqual([looks ? source : old]);
+        expect(jobs[0]?.prompt.includes('An old claim.')).toBe(!looks);
+      },
+    );
+
+    it('has the page written from the repository alone when there is no source', async () => {
+      const at = setUp();
+
+      const { jobs } = await write(at, [], [{ edit: guide('See /doc.') }, { value: fine }]);
+
+      expect(jobs[0]?.prompt).toContain('GritShip has no source from the web for this page.');
+      expect(jobs[0]?.prompt).toContain('no web address that is not already in the repository');
+      expect(jobs[1]?.prompt).toContain('GritShip had no source from the web for this page.');
+      for (const { prompt } of jobs) expect(prompt).not.toContain(block);
+      expect(at.task(2)?.sources).toEqual([]);
+      expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true }, opened: there12 });
+    });
+
+    it.each<[string, Partial<Task>, string]>([
+      ['a project in another mode', {}, 'custom'],
+      ['a task that makes no new page', { page: undefined }, 'full'],
+    ])('looks for no source in %s', async (_, more, mode) => {
+      const at = setUp(more, mode);
+
+      const { jobs, sources } = await write(
+        at,
+        [source],
+        [{ edit: guide('See https://rival.io/x.') }, { value: fine }],
+      );
+
+      expect(sources).not.toHaveBeenCalled();
+      expect(at.task(2)).not.toHaveProperty('sources');
+      for (const { prompt } of jobs) expect(prompt).not.toMatch(/source from the web|"sources"/);
+      expect(held(at)).toBeUndefined();
+    });
+
+    it('writes without the sources of before when the project left full autonomy', async () => {
+      const at = setUp({ sources: [source] }, 'custom');
+
+      const { jobs, sources } = await write(at, [source]);
+
+      expect(sources).not.toHaveBeenCalled();
+      expect(jobs[0]?.prompt).not.toContain(source.claim);
+      expect(at.task(2)).not.toHaveProperty('sources');
+    });
+
+    it('holds an address that nobody gave, and has Beacon take it out without the owner', async () => {
+      const at = setUp({
+        notes: [{ at: '2026-12-21T08:00:00.000Z', text: 'Link to https://partner.io too.' }],
+      });
+      fs.writeFileSync(
+        path.join(at.from, 'README.md'),
+        'Made with known.dev and not-theirs.dev.\n',
+      );
+      gitIn(at.from, 'commit', '--quiet', '-am', 'a tool');
+      const given = [
+        `[the city](${source.source})`,
+        'https://known.dev/start',
+        'https://www.thing.dev/rent',
+        'https://partner.io',
+        'https://example.com/you',
+      ].join(' ');
+
+      await write(
+        at,
+        [source],
+        [{ edit: guide(`${given} https://rival.io/x https://theirs.dev/x`) }, { value: fine }],
+      );
+
+      const said =
+        'It links to rival.io and theirs.dev, in docs/guide.md. That is no source of this page, and the repository did not name it before.';
+      expect(held(at)).toEqual([{ stops: 'release', said }]);
+      expect(at.task(2)?.forged).not.toHaveProperty('pushed');
+
+      const jobs = await goesOn(at, { edit: guide(given) }, { value: fine });
+
+      expect(jobs[0]?.prompt).toContain(said);
+      expect(jobs[0]?.prompt).toContain(block);
+      expect(held(at)).toBeUndefined();
+      expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true }, opened: there12 });
+    });
+
+    // Its request holds words of strangers, as the one of a task from outside does.
+    it('counts each hold on a page with sources, and has Beacon settle it', async () => {
+      const settings = (dir: string) => {
+        cites(dir);
+        fs.writeFileSync(path.join(dir, 'vitest.config.ts'), 'export default {};\n');
+      };
+      const alone = setUp();
+      await write(alone, [], [{ edit: settings }, { value: fine }]);
+      // The address of the source is the one hold here: nobody gave it.
+      expect(held(alone)).toEqual([
+        { stops: 'release', said: expect.stringContaining('It links to city-office.org') },
+      ]);
+
+      const at = setUp();
+      await write(at, [source], [{ edit: settings }, { value: fine }]);
+      const said = 'It changes the settings of a check, in vitest.config.ts.';
+      expect(held(at)).toEqual([{ stops: 'release', said }]);
+      expect(at.task(2)?.forged).not.toHaveProperty('pushed');
+
+      const jobs = await goesOn(
+        at,
+        { edit: (dir) => fs.rmSync(path.join(dir, 'vitest.config.ts')) },
+        { value: fine },
+      );
+
+      expect(jobs[0]?.prompt).toContain(said);
+      expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true }, opened: there12 });
+    });
   });
 });
 

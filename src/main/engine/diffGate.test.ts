@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Held, Step } from '../../shared/board';
 import {
+  addressesOf,
   changesDatabase,
   few,
   generated,
@@ -235,7 +236,76 @@ const stops = (files: Files, more?: Partial<Parameters<typeof weigh>[0]>) =>
   weigh(change(files, more)).map((one) => one.stops);
 const json = (all: object) => JSON.stringify(all, null, 2);
 
+describe('addressesOf', () => {
+  const hosts = (...lines: string[]) =>
+    addressesOf(change({ 'docs/a.md': ['https://old.com', lines.join('\n')] }).touched).map(
+      ({ host }) => host,
+    );
+
+  it('names the host of each web address that a change adds, however it is written', () => {
+    expect(
+      addressesOf(
+        change({
+          'docs/a.md': ['See https://old.com.', 'See https://old.com.\n[rent](https://a.com/x)'],
+          'b.html': [null, '<a href="//b.com/">b</a> <a href="https://a.com">a</a>'],
+          'gone.md': ['https://c.com', null],
+        }).touched,
+      ),
+    ).toEqual([
+      { host: 'a.com', file: 'docs/a.md' },
+      { host: 'b.com', file: 'b.html' },
+      { host: 'a.com', file: 'b.html' },
+    ]);
+    expect(
+      hosts(
+        'See https://a.com. And HTTP://WWW.B.com:8080/x?to=@example.com',
+        '**https://c.com** https://d.com?to=@example.com',
+        'https://someone:secret@e.com/x',
+        String.raw`{ "page": "https:\/\/f.com\/x" }`,
+        'Look at www.g.com, or not.',
+        'https://münchen.de/',
+      ),
+    ).toEqual(['a.com', 'b.com', 'c.com', 'd.com', 'e.com', 'f.com', 'g.com', 'xn--mnchen-3ya.de']);
+  });
+
+  it('passes over what sends no reader anywhere', () => {
+    expect(
+      hosts(
+        'https://example.com/a https://api.example.org https://shop.test http://a.invalid',
+        'http://localhost:3000 http://127.0.0.1:8080/x http://printer.local/',
+        'fetch(`https://${host}/x`); https://<your-domain>/ https://{site}/',
+        // Names that a file writes for programs.
+        '"@context": "https://schema.org"',
+        '<svg xmlns="http://www.w3.org/2000/svg">',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        'Write to ada@mail.com. // not.an.address',
+      ),
+    ).toEqual([]);
+    expect(addressesOf(change({ 'a.png': [null, 'a\0https://ns.adobe.com/'] }).touched)).toEqual(
+      [],
+    );
+  });
+});
+
 describe('weigh', () => {
+  it('holds a page that links to an address which nobody gave it', () => {
+    const files: Files = { 'docs/a.md': [null, 'https://a.com and https://b.com'] };
+    const addresses = [
+      { host: 'a.com', file: 'docs/a.md' },
+      { host: 'b.com', file: 'docs/a.md' },
+    ];
+
+    expect(weigh(change(files, { addresses }))).toEqual([
+      {
+        stops: 'release',
+        said: 'It links to a.com and b.com, in docs/a.md. That is no source of this page, and the repository did not name it before.',
+      },
+    ]);
+    expect(weigh(change(files, { addresses: [] }))).toEqual([]);
+    // Only a new page with sources is asked for them.
+    expect(weigh(change(files))).toEqual([]);
+  });
+
   it('holds an experiment missing its flag, strict variant check or tests of both arms', () => {
     const experiment = 'gritship-activation-0123456789abcdef';
     const use = "const show = posthog.getFeatureFlag('" + experiment + "') === 'variant'";

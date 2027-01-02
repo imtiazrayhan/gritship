@@ -1013,6 +1013,7 @@ describe('goes', () => {
   it('says what goes on for the task of Forge', () => {
     expect(goes('checks')).toBe('The checks of the project run on the change');
     expect(goes(null)).toBe('Forge is at rest');
+    expect(goes('sources', 'beacon')).toBe('An AI looks for sources on the web');
   });
 });
 

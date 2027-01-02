@@ -693,6 +693,11 @@ describe('steps', () => {
     ]);
     // It works on another task.
     expect(of(made(), { task: 2, step: 'code' })[0]).toBe('1 file: done');
+    // The look for sources is the start of new writing too.
+    expect(of(old, { task: 1, step: 'sources' }).slice(0, 2)).toEqual([
+      'Running: now',
+      'Not yet: open',
+    ]);
   });
 
   it('says that there is no change when Forge left none', () => {
