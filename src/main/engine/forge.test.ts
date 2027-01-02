@@ -12065,6 +12065,41 @@ describe('regression protection', () => {
       expect(usual).toContain('The change holds no regression test file for this task.');
     });
 
+    it('counts the test in the right place while the one that nothing runs is still there', async () => {
+      const at = defect(suite);
+      await begin(at, wrong);
+      const ai = acts(
+        { edit: (dir) => save(dir, right, "import test from 'node:test';\n") },
+        { value: fine },
+      );
+      // Like the real checks, these run and name only a file in scripts.
+      const check: Io['check'] = async (fill) => {
+        const to = temp('gritship-suite-');
+        await fill(to + path.sep);
+        const fixed = fs.readFileSync(path.join(to, 'README.md'), 'utf8').includes('/docs');
+        const added = fs.existsSync(path.join(to, right));
+        const ok = fixed || !added;
+        const out = ok ? null : `FAIL ${right} > links\nAssertionError: expected /docs`;
+        const named = ok && added && { regressions: [right] };
+        return {
+          ran: true,
+          at: passed.at,
+          steps: [{ name: 'test', ok, secs: 1, out, ...named }],
+          left: [],
+        };
+      };
+
+      await goOn('thing', 1, { root: at.root, models: readers, ask: ai.ask, check });
+
+      expect(fs.existsSync(path.join(at.folder(1), wrong))).toBe(true);
+      expect(at.task(1)?.forged).not.toHaveProperty('held');
+      expect(at.task(1)?.forged).toMatchObject({
+        regression: { file: right },
+        pushed: { ok: true },
+      });
+      expect(ai.jobs[0]?.prompt).toContain('You cannot remove that file, and it can stay.');
+    });
+
     it('keeps on the board why a waiting change was not corrected', async () => {
       const at = defect(suite);
       await begin(at, wrong);
