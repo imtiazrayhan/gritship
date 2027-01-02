@@ -517,7 +517,7 @@ export function entry(
       !independent &&
       !needsEdits &&
       !unseen &&
-      (insteadOfCi ? saved.behindOnly : outdated(saved)) &&
+      (insteadOfCi ? saved.behindOnly && !holds.length : outdated(saved)) &&
       review &&
       !review.findings.length &&
       (!review.owner || saved.behindOnly || repairForReview);
