@@ -117,6 +117,26 @@ export async function ownPull(
   const at = new Date().toISOString();
   const sent = async (read: (...args: string[]) => Promise<string>) =>
     (await read('rev-parse', '--verify', sentOf(task.id))) === head;
+  // An older version of GritShip pushed a correction and did not note that it went out.
+  if (made.ok && made.repair && made.pushed?.ok && made.pushed.commit === head) {
+    const { repair, pushed, ...change } = made;
+    const { opened } = repair.published;
+    if (
+      (pushed.base ?? target) !== target ||
+      change.cleared ||
+      change.released ||
+      !opened?.ok ||
+      opened.end ||
+      opened.number !== number ||
+      !(await inspect(folder, repo, sent))
+    )
+      return;
+    return {
+      ...change,
+      pushed: { ...pushed, base: target },
+      opened: { ok: true, at: pushed.at, number, existing: head },
+    };
+  }
   const known = publication(task);
   if (known?.pushed?.ok) {
     const { opened, pushed, released } = known;
