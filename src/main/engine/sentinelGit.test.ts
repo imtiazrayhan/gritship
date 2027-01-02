@@ -168,7 +168,9 @@ describe('the GitHub requests of Sentinel', () => {
       named: { nodes: steps },
       ...edit,
     });
-    const at = (path: unknown) => ({ checkSuite: suite({ workflowRun: { file: { path } } }) });
+    const at = (path: unknown, event: unknown = 'pull_request') => ({
+      checkSuite: suite({ workflowRun: { event, file: { path } } }),
+    });
     const from = (name: string, ...steps: unknown[]) => job(steps, at('.github/workflows/' + name));
     const passed = (nodes: unknown[], edit: object = {}) => ({
       ...row,
@@ -394,7 +396,10 @@ describe('the GitHub requests of Sentinel', () => {
       ['names no app', { checkSuite: suite({ app: undefined }) }],
       ['has no suite', { checkSuite: null }],
       ['has no workflow run', { checkSuite: suite({ workflowRun: null }) }],
-      ['has no workflow file', { checkSuite: suite({ workflowRun: { file: null } }) }],
+      [
+        'has no workflow file',
+        { checkSuite: suite({ workflowRun: { event: 'pull_request', file: null } }) },
+      ],
       ['names no workflow file', at(undefined)],
       ['has a number for the path', at(7)],
       ['has a list for the path', at(['.github/workflows/ci.yml'])],
@@ -408,6 +413,29 @@ describe('the GitHub requests of Sentinel', () => {
       ['has steps that are no list', { named: { nodes: { 0: build, length: 1 } } }],
     ])('does not count a job that %s', async (_, edit) => {
       expect((await read(passed([job([lint]), job([build], edit)]))).ran).toEqual(['lint']);
+    });
+    const ci = '.github/workflows/ci.yml';
+    it.each(['pull_request', 'push'])('counts a job that ran for the event %s', async (event) => {
+      expect((await read(passed([job([build], at(ci, event))]))).ran).toEqual(['build']);
+    });
+    it.each([
+      'pull_request_target',
+      'workflow_run',
+      'workflow_dispatch',
+      'pull_request_review',
+      'Push',
+      '',
+      null,
+      7,
+      [['push']],
+    ])('does not count a job that ran for the event %j', async (event) => {
+      const jobs = [job([lint]), job([build], at(ci, event))];
+      expect((await read(passed(jobs))).ran).toEqual(['lint']);
+    });
+    it('does not count a job when GitHub names no event', async () => {
+      const silent = suite({ workflowRun: { file: { path: ci } } });
+      const jobs = [job([lint]), job([build], { checkSuite: silent })];
+      expect((await read(passed(jobs))).ran).toEqual(['lint']);
     });
     it.each([
       ['is pending', { state: 'PENDING' }],
