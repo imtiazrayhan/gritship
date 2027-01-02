@@ -5992,6 +5992,149 @@ describe('the push', () => {
       },
     );
 
+    describe('a correction that changes the database', () => {
+      const database = {
+        stops: 'release',
+        said: 'It changes the database, in schema.sql. An undo of the release does not undo that.',
+      };
+      const migrate = (dir: string) =>
+        fs.writeFileSync(path.join(dir, 'schema.sql'), 'create table links (url text);\n');
+      const ready = async (autonomy: object = { mode: 'full' }) => {
+        const at = projects();
+        signed();
+        on(at, 'merge');
+        route(at);
+        await releasing(at, live(true));
+        const put = (file: string, data: unknown) =>
+          fs.writeFileSync(path.join(at.root, 'thing', file + '.json'), JSON.stringify(data));
+        put('autonomy', autonomy);
+        return { at, head: there(at)!, put };
+      };
+
+      it.each(
+        ['with green CI', 'with the checks of this Mac in place of CI'].flatMap((ci) =>
+          // The same way without the database ends in a merge, so nothing else stops this one.
+          [true, false].map((changes) => [ci, changes] as const),
+        ),
+      )(
+        'goes out %s, and the PR merges only without one (changes the database: %s)',
+        async (ci, changes) => {
+          const { at, head, put } = await ready();
+          put('services', { github: true });
+          put('sentinel-policy', {
+            ...{ mode: 'autonomous', requirePull: true, repairForReview: true },
+            ...{ finishRepairs: true, finishVerified: true, localChecks: true },
+          });
+          const merged: string[] = [];
+          const view = async (): Promise<Remote> => ({
+            ...{ number: 12, head: there(at)!, base: tip(at), target: main(at) },
+            tree: gitIn(at.from, 'rev-parse', there(at)! + '^{tree}'),
+            ...{ branch: branchOf(1), state: 'OPEN', title: 'A link', body: '', author: 'dev' },
+            ...{ files: 1, additions: 1, deletions: 0, main: true, fork: false, draft: false },
+            ...{ merge: 'clean', method: 'merge', approval: 'none' },
+            ...(ci === 'with green CI'
+              ? { ci: 'passed' }
+              : { ci: 'missing', ciUnavailable: 'absent' }),
+          });
+          const io = { root: at.root, ...roomy, check: checks().check };
+          const repair = vi.fn<typeof repairPull>((name, id, correction) =>
+            repairPull(name, id, correction, {
+              ...io,
+              models: readers,
+              open: gh().open,
+              ask: acts({ edit: changes ? migrate : add('new.txt') }, { value: fine }).ask,
+            }),
+          );
+          const look = () =>
+            patrol('thing', {
+              root: at.root,
+              automatic: () => true,
+              look: async () => true,
+              remote: {
+                view,
+                list: async () => (merged.length ? [] : [await view()]),
+                failed: async () => [],
+                diff: async () => ({ patch: 'Fix', owner: false }),
+                merge: async (pr) => {
+                  merged.push(pr.head);
+                  return tip(at);
+                },
+                ...noClose,
+              },
+              review: async (_folder, pr) => ({
+                ...{ at: new Date().toISOString(), by: 'codex', summary: 'URL', owner: false },
+                findings: pr.head === head ? ['Correct the link.'] : [],
+                criteria: [
+                  { criterion: at.task(1)!.done, status: 'supported', evidence: 'README.md' },
+                ],
+              }),
+              recheck: (name, id, commit, base, allowed, _io, ...rest) =>
+                checkPull(name, id, commit, base, allowed, io, ...rest),
+              checkRepair: async () => passed,
+              repair,
+            });
+          let last = await look();
+          for (let n = 0; n < 5 && !merged.length; n++) last = await look();
+
+          expect(last.error).toBeNull();
+          expect(repair).toHaveBeenCalledOnce();
+          expect(there(at)).not.toBe(head);
+          expect(merged).toEqual(changes ? [] : [there(at)]);
+          if (!changes) return;
+          expect(gitIn(at.from, 'show', `${there(at)}:schema.sql`)).toContain('create table links');
+          expect(at.task(1)?.forged).toMatchObject({
+            held: [database],
+            pushed: { ok: true, commit: there(at) },
+          });
+          expect(at.task(1)?.forged).not.toHaveProperty('repair');
+          expect(last.pulls[0]).toMatchObject({
+            next: 'owner',
+            managed: 'routed',
+            review: { findings: [] },
+            blockers: expect.arrayContaining([database.said]),
+          });
+        },
+        20000,
+      );
+
+      it.each(['the project has another mode', 'the change has another hold'])(
+        'stays on this Mac when %s',
+        async (why) => {
+          const other = why === 'the change has another hold';
+          const { at, head } = await ready(
+            other ? undefined : { mode: 'custom', automatic: ['bugs'] },
+          );
+          await repairPull(
+            'thing',
+            1,
+            { head, found: ['Keep the links.'], allowed: () => true },
+            {
+              root: at.root,
+              ...roomy,
+              models: readers,
+              open: gh().open,
+              check: checks().check,
+              ask: acts(
+                {
+                  edit: (dir) => {
+                    migrate(dir);
+                    if (other) fs.writeFileSync(path.join(dir, 'vercel.json'), '{}');
+                  },
+                },
+                { value: fine },
+              ).ask,
+            },
+          );
+          expect(there(at)).toBe(head);
+          const made = at.task(1)?.forged;
+          expect(made).toMatchObject({ repair: { published: { pushed: { commit: head } } } });
+          expect(made?.ok && made.held).toContainEqual(database);
+          expect(verifiedCorrection(at.task(1)!)).toBe(false);
+          expect(verifiedCorrection(at.task(1)!, [], true)).toBe(!other);
+        },
+      );
+    });
+
     it('keeps a repair local if it skipped a previously required check', async () => {
       const at = projects();
       signed();

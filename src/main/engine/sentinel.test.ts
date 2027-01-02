@@ -5693,6 +5693,92 @@ describe('Sentinel in a fully autonomous project', () => {
     },
   );
 
+  const proven: Verdict = {
+    ...good,
+    criteria: [{ criterion: task.done, status: 'supported', evidence: 'ui.ts' }],
+  };
+  const asked = (status: string, criterion = task.done) => ({
+    ...(made?.review?.read && made.review),
+    criteria: [{ criterion, status, evidence: 'ui.ts' }],
+  });
+  const without = [
+    ['is missing', undefined],
+    ['could not be made', { read: false, at, why: 'failed', detail: null }],
+    ['is about earlier criteria', asked('supported', 'Opens in the same tab')],
+    ['left a criterion uncertain', asked('uncertain')],
+    ['does not say which files it read', { ...asked('supported'), tree: null }],
+  ] as const;
+
+  it.each(without)(
+    'merges on its own review of each criterion when the local reading %s',
+    async (_, review) => {
+      const { io, put, remote, tick } = setup();
+      put('board', { tasks: [{ ...own, forged: { ...made, review } }] });
+      io.review.mockResolvedValue(proven);
+      const first = await tick();
+      expect(first.error).toBeNull();
+      expect(io.review).toHaveBeenCalledOnce();
+      expect(remote.merge).toHaveBeenCalledExactlyOnceWith(pr, 'merge');
+    },
+  );
+
+  it.each(without)(
+    'asks for proof until a reading has it when the local reading %s',
+    async (_, review) => {
+      const { io, put, root, remote, get, tick } = setup();
+      const checks = { ...passed, against: { head, base } };
+      put('board', { tasks: [{ ...own, forged: { ...made, review, checks } }] });
+      io.review.mockResolvedValue(uncertain);
+      io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+      vi.useFakeTimers();
+      try {
+        for (let n = 1; n <= 4; n++) {
+          await tick();
+          expect(io.repair).toHaveBeenCalledTimes(n);
+          expect(io.repair.mock.calls[n - 1]?.[2].found.join(' ')).toContain(task.done);
+          expect(get().pulls[0]?.next).toBe('wait');
+          vi.advanceTimersByTime(7 * 86_400_000);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(get().pulls[0]?.blockers).toContain('A criterion of the task has no proof yet.');
+      expect(get().pulls[0]?.manual).not.toContain('Local review is incomplete.');
+      expect(remote.merge).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reviews again when neither reading knows the present criteria', async () => {
+    const { io, put, run, mark, get, remote, tick } = setup();
+    put('board', { tasks: [{ ...own, forged: { ...made, review: undefined } }] });
+    io.review.mockResolvedValue(proven);
+    await run();
+    // A review of an earlier version of the app has no such list.
+    mark({ review: { ...good, unattended: true } });
+    expect(get().pulls[0]?.next).toBe('review');
+    await tick();
+    expect(io.review).toHaveBeenCalledTimes(2);
+    expect(remote.merge).toHaveBeenCalledOnce();
+  });
+
+  it.each(['the local reading found a defect', 'the project has another mode'])(
+    'leaves an incomplete local review to the owner when %s',
+    async (why) => {
+      const found = why === 'the local reading found a defect';
+      const { io, put, remote, get, tick } = setup(found ? undefined : byArea);
+      const review = found ? { ...asked('supported'), found: ['Wrong page.'] } : undefined;
+      put('board', { tasks: [{ ...own, forged: { ...made, review } }] });
+      io.review.mockResolvedValue(proven);
+      await tick();
+      await tick();
+      expect(get().pulls[0]).toMatchObject({
+        next: 'owner',
+        manual: ['Local review is incomplete.'],
+      });
+      expect(remote.merge).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(['by area', 'full'])(
     'asks for proof in a third correction only by area (%s)',
     async (kind) => {
@@ -8306,6 +8392,24 @@ describe('a PR of GritShip whose task lost it', () => {
     for (let n = 0; n < 6 && !order.includes('merge'); n++) await p.tick();
     expect(order).toEqual(['review', 'checks', 'review after the checks', 'merge']);
   });
+
+  it.each(['grant', 'failed'])(
+    'reads a linked PR itself when its record has no reading (%s)',
+    async (kind) => {
+      const p = lost(kind);
+      const { tasks } = JSON.parse(p.raw());
+      if (kind === 'grant') {
+        const forged = { ...tasks[0].forged, review: undefined, checks: undefined };
+        p.put('board', { tasks: [{ ...tasks[0], forged }] });
+      }
+      await p.run();
+      expect(p.get().pulls[0]?.managed).toBe('existing');
+      for (let n = 0; n < 6 && !p.remote.merge.mock.calls.length; n++) await p.tick();
+      expect(p.recheck).toHaveBeenCalledOnce();
+      expect(p.io.review).toHaveBeenCalledTimes(2);
+      expect(p.remote.merge).toHaveBeenCalledExactlyOnceWith(p.row, 'merge');
+    },
+  );
 
   it.each(['grant', 'draft', 'failed'])(
     'never merges a linked PR whose checks do not pass (%s)',
