@@ -1651,6 +1651,36 @@ describe('the GitHub requests of Sentinel', () => {
     await expect(api.diff(pr)).rejects.toThrow(/complete text/);
     await expect(api.diff(pr)).rejects.toThrow(/complete text/);
   });
+  it('gives the reviewer a diff of 200,000 letters whole, and none of a longer one', async () => {
+    const last = '+The last sentence of a long guide.';
+    const long = (letters: number) => {
+      const lines = `@@ -0,0 +1,1500 @@\n${'+A room needs ten square metres.\n'.repeat(1_498)}${last}`;
+      // A line that names the file stands before its change.
+      const rest = letters - '["added",null,"guide.md"]\n'.length - lines.length - '+\n'.length;
+      const patch = lines.replace('\n', `\n+${'x'.repeat(rest)}\n`);
+      return {
+        ...diff,
+        files: [{ filename: 'guide.md', status: 'added', patch, additions: 1500, deletions: 0 }],
+      };
+    };
+    response(
+      graph({ pullRequest: { ...row, additions: 1500, deletions: 0 } }),
+      long(150_000),
+      long(200_000),
+      long(200_001),
+    );
+    const pr = await api.view(5);
+    for (const letters of [150_000, 200_000]) {
+      const { patch } = await api.diff(pr);
+      expect(patch).toHaveLength(letters);
+      expect(patch.endsWith(last)).toBe(true);
+      const { prompt } = request('/missing', pr, patch, undefined, ['reader']);
+      expect(prompt).toContain(`<data name="diff">\n${patch}\n</data>`);
+    }
+    await expect(api.diff(pr)).rejects.toThrow(
+      'This diff exceeds the 200,000 character review limit. Review it on GitHub.',
+    );
+  });
   it('gives the reviewer bounded check evidence for the exact revision without tool output', async () => {
     response(graph({ pullRequest: row }));
     const pr = await api.view(5);

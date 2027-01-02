@@ -2140,6 +2140,19 @@ describe('Sentinel recovery', () => {
     expect(remote.merge).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [150_000, true],
+    [200_000, false],
+  ])('reviews a prepared fix beside a diff of %i letters: %s', async (letters, reviewed) => {
+    const { tick, remote, io, prepare } = testGap();
+    remote.diff.mockResolvedValue({ owner: false, patch: 'x'.repeat(letters) });
+    const now = await tick();
+    expect(prepare).toHaveBeenCalledOnce();
+    // The addition counts too, so the second one is longer than what a reviewer gets.
+    expect(io.review.mock.calls.filter((call) => call[6])).toHaveLength(reviewed ? 1 : 0);
+    expect(!!now.pulls[0]?.proposal).toBe(reviewed);
+  });
+
   it('leaves publication manual when the second reviewer is uncertain about the addition', async () => {
     const { root, tick, publish } = testGap('uncertain reviewer');
     configure(
