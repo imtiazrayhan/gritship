@@ -150,6 +150,7 @@ describe('offline product scenarios', () => {
           priority: 'p2',
           kind: 'code',
           auto: false,
+          page: false,
           why: 'Visitors cannot find it.',
           evidence: 'The preview page is private.',
           todo: 'Make the private preview public.',
@@ -171,7 +172,12 @@ describe('offline product scenarios', () => {
       await answer('topics-tools', () => ({
         ...proposed,
         tasks: [
-          { ...proposed.tasks[0], title: 'Build a restaurant calorie calculator', kind: 'content' },
+          {
+            ...proposed.tasks[0],
+            title: 'Build a restaurant calorie calculator',
+            kind: 'content',
+            page: true,
+          },
         ],
       })),
     ).not.toEqual([]);
@@ -217,6 +223,7 @@ describe('offline product scenarios', () => {
       kind: 'code',
       key: 'repair-menu',
       defect: true,
+      page: false,
       why: 'Guests see the wrong page.',
       evidence,
       todo: 'Correct the display.',

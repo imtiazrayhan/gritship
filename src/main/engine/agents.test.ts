@@ -589,11 +589,18 @@ describe('run', () => {
       await beacon(name, { root, models: both, ask: of.ask, refresh });
 
       const { prompt, skill, ...job } = ai.jobs[0]!;
-      const { prompt: other, skill: its, ...beacons } = of.jobs[0]!;
+      const { prompt: other, skill: its, schema: shape, ...rest } = of.jobs[0]!;
       expect(prompt).toContain(eager);
       expect(other).not.toContain(eager);
-      // The same tools, folder, sites, models, minutes, answer and check, and no right to edit.
-      expect(job).toEqual(beacons);
+      // Beacon alone says of each task whether it makes a new page of the site.
+      const schema = structuredClone(shape);
+      const one = schema.properties!['tasks']!.items!;
+      expect(one.required).toContain('page');
+      expect(one.properties!['page']).toMatchObject({ type: 'boolean' });
+      delete one.properties!['page'];
+      one.required = one.required!.filter((name) => name !== 'page');
+      // All else is the same: tools, folder, sites, models, minutes, answer and check, and no edits.
+      expect(job).toEqual({ ...rest, schema });
       // The guide is the one for the agents of the owner, whatever the assignment says.
       expect(skill).toBe('agents');
       expect(its).toBe('beacon');

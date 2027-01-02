@@ -39,6 +39,7 @@ const task = (over: object) => ({
   priority: 'p2',
   kind: 'code',
   auto: true,
+  page: false,
   why: '',
   evidence: '',
   todo: '',
@@ -96,7 +97,10 @@ describe('what is wrong with an answer', () => {
   });
 
   it('is any task of weight on a site in order', async () => {
-    const all = tasks({ title: 'Say more on the prices', priority: 'p3' }, { title: 'Add a blog' });
+    const all = tasks(
+      { title: 'Say more on the prices', priority: 'p3' },
+      { title: 'Add a blog', page: true },
+    );
     expect(await answered('beacon-quiet', () => all)).toEqual([
       'a p2 on a site in order: Add a blog',
     ]);
