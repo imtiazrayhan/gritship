@@ -395,6 +395,10 @@ export async function pull(
 /** The most deployments of one commit that are asked about. A repo can hold several websites. */
 const DEPLOYED = 3;
 
+// Vercel can leave the flag false even for production, so check the name too.
+const isProduction = (row: Record<string, unknown>) =>
+  row['production_environment'] === true || /production/i.test(String(row['environment']));
+
 /** An address that the browser of the user may get: a page of the web, with no sign-in in it. */
 function webPage(value: unknown): string | null {
   try {
@@ -455,10 +459,9 @@ export async function preview(
   const name = `${to.owner}/${to.repo}`;
   const rows = await read(ASKS.deployments(name, sha), bin);
   if (!Array.isArray(rows)) return null;
-  const ids = rows
-    .filter(isRecord)
-    // Vercel does not mark its production as such, and only the name tells. That is the live site.
-    .filter((row) => row['sha'] === sha && !/production/i.test(String(row['environment'])))
+  const deployments = rows.filter(isRecord);
+  const ids = deployments
+    .filter((row) => row['sha'] === sha && !isProduction(row))
     .map((row) => numberOf(row['id']))
     .filter((id) => id !== null)
     .slice(0, DEPLOYED);
@@ -481,8 +484,7 @@ export async function preview(
   const goesOn: readonly unknown[] = ['pending', 'queued', 'in_progress'];
   if (states.some((one) => one && goesOn.includes(one.state))) return 'building';
   // The build that Vercel names is then the one of the live site.
-  const live = rows.some((row) => isRecord(row) && /production/i.test(String(row['environment'])));
-  return live ? null : built(name, sha, bin);
+  return deployments.some(isProduction) ? null : built(name, sha, bin);
 }
 
 /** The failed runs of GitHub Actions on the main branch. */
