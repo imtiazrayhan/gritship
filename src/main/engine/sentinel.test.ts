@@ -7292,6 +7292,15 @@ describe('Sentinel in a fully autonomous project', () => {
       }
     });
 
+    it('verifies such a hold also on a branch that is behind, which no update could do', async () => {
+      const said = 'It is too long for the second reader, who was given a part of it.';
+      for (const row of [absent, billing]) {
+        const p = await unchecked(undefined, row, { held: [{ stops: 'release', said }] });
+        p.mark({ attempts: 1, ownerMerge: true, behindOnly: true });
+        expect(p.next()).toBe('verify');
+      }
+    });
+
     it('merges nothing that the gate would not merge with green CI', async () => {
       const p = await unchecked();
       const item = p.saved();
