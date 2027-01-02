@@ -687,13 +687,13 @@ describe('the live website URL of a new project', () => {
     expect(change).toHaveBeenCalledWith({ mode: 'full', sender });
   });
 
-  const add = async (result: () => Promise<Added>) => {
+  const fill = async (result: () => Promise<Added>, liveUrl: string) => {
     const given = vi.fn(result);
     vi.stubGlobal('window', { gritship: { projects: { add: given } } });
     const screen = <ProjectsScreen ai={ai} projects={[]} said={null} load={async () => {}} />;
     for (const [id, text] of [
       ['link', 'github.com/o/thing'],
-      ['add-live-url', '  product.example  '],
+      ['add-live-url', liveUrl],
     ]) {
       page.drawn(screen);
       await page.does(
@@ -708,6 +708,80 @@ describe('the live website URL of a new project', () => {
       'onChange',
       'ongoing',
     );
+    return { screen, given };
+  };
+
+  it.each([
+    ['https://product.example/shop?x=2', 'https://product.example/shop'],
+    ['product.example/shop#details', 'https://product.example/shop'],
+    ['https://Product.example:8443/cart?x=1#details', 'https://product.example:8443/cart'],
+  ])(
+    'requires fresh confirmation and submits the displayed address after editing the URL to %s',
+    async (edited, expected) => {
+      const { screen, given } = await fill(
+        async () => ({ ok: true, project: code }),
+        'https://product.example/shop?x=1',
+      );
+      const confirm = () => page.part('input', (p) => p.type === 'checkbox');
+      const submit = () => page.part('button', (p) => p.type === 'submit');
+      const html = page.drawn(screen);
+      expect(html).toContain('only the origin and path');
+      expect(html).toContain('<strong>https://product.example/shop</strong>');
+      expect(submit().disabled).toBe(true);
+      await page.does(page.part('form'), 'onSubmit');
+      expect(given).not.toHaveBeenCalled();
+
+      await page.does(confirm(), 'onChange');
+      page.drawn(screen);
+      expect(submit().disabled).toBe(false);
+      await page.does(
+        page.part('input', (p) => p.id === 'add-live-url'),
+        'onChange',
+        edited,
+      );
+      expect(page.drawn(screen)).toContain(`<strong>${expected}</strong>`);
+      expect(confirm().checked).toBe(false);
+      expect(submit().disabled).toBe(true);
+      await page.does(page.part('form'), 'onSubmit');
+      expect(given).not.toHaveBeenCalled();
+
+      await page.does(confirm(), 'onChange');
+      page.drawn(screen);
+      await page.does(page.part('form'), 'onSubmit');
+      expect(given.mock.calls).toEqual([['github.com/o/thing', expected, 'maintenance']]);
+    },
+  );
+
+  it.each(['https://product.example/shop', ''])(
+    'adds a repo without confirmation for live URL "%s"',
+    async (url) => {
+      const { screen, given } = await fill(async () => ({ ok: true, project: code }), url);
+      expect(page.drawn(screen)).not.toContain('id="verify-page"');
+      expect(page.part('button', (p) => p.type === 'submit').disabled).toBe(false);
+      await page.does(page.part('form'), 'onSubmit');
+      expect(given.mock.calls).toEqual([['github.com/o/thing', url || undefined, 'maintenance']]);
+    },
+  );
+
+  it('does not require confirmation for a hidden live URL after switching to a website', async () => {
+    const { screen, given } = await fill(
+      async () => ({ ok: true, project: site }),
+      'https://product.example/shop?x=1',
+    );
+    page.drawn(screen);
+    await page.does(
+      page.part('input', (p) => p.id === 'link'),
+      'onChange',
+      'example.com',
+    );
+    expect(page.drawn(screen)).not.toContain('id="verify-page"');
+    expect(page.part('button', (p) => p.type === 'submit').disabled).toBe(false);
+    await page.does(page.part('form'), 'onSubmit');
+    expect(given.mock.calls).toEqual([['example.com']]);
+  });
+
+  const add = async (result: () => Promise<Added>) => {
+    const { screen, given } = await fill(result, '  product.example  ');
     page.drawn(screen);
     await page.does(page.part('form'), 'onSubmit');
     expect(given.mock.calls).toEqual([['github.com/o/thing', 'product.example', 'maintenance']]);
@@ -729,6 +803,7 @@ describe('the live website URL of a new project', () => {
     );
     expect(reloaded).toContain('aria-controls="add-project" aria-expanded="true"');
     expect(reloaded).not.toContain('id="add-project" hidden=""');
+    expect(reloaded).toContain('Auto-deploy is off');
     page.reset();
     expect(await add(() => Promise.reject(new Error('No answer.')))).toContain(
       'That did not work: "No answer.". Try again.',

@@ -227,6 +227,14 @@ function Add({
   const once = kind === 'repo' && !ongoing;
   const website = kind === 'site';
   const [liveUrl, setLiveUrl] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const live = !website && /[?#]/.test(liveUrl) ? target(liveUrl) : null;
+  const page = live?.kind === 'site' ? live.url : null;
+  const needsConfirmation = page !== null && !confirmed;
+  const updateLiveUrl = (value: string) => {
+    setLiveUrl(value);
+    setConfirmed(false);
+  };
   const [selected, change] = useState<Autonomy>();
   const choice = website ? websiteChoice(selected) : ongoing ? selected : undefined;
   const releases = !website && choice && automatic(choice, 'releases');
@@ -253,7 +261,7 @@ function Add({
     if (next.kind !== 'site') return;
     // While typing github.com, the partial host can already look like a website.
     if ('github.com'.startsWith(next.host) && next.url.endsWith(next.host + '/')) return;
-    setLiveUrl('');
+    updateLiveUrl('');
     setGoal('');
     setOngoing(false);
     change(websiteChoice);
@@ -272,10 +280,10 @@ function Add({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (once && !goal.trim()) return;
+    if ((once && !goal.trim()) || needsConfirmation) return;
     setBusy(true);
     setTrouble(null);
-    const trimmedLive = website ? '' : liveUrl.trim();
+    const trimmedLive = website ? '' : (page ?? liveUrl.trim());
     let warning: string | null = null;
     const why = await enter(
       link,
@@ -307,7 +315,7 @@ function Add({
     );
     if (!why) {
       setLink('');
-      setLiveUrl('');
+      updateLiveUrl('');
       setGoal('');
       setOngoing(false);
       change(undefined);
@@ -446,7 +454,7 @@ function Add({
                   aria-describedby="deploy-hint"
                   type="text"
                   value={liveUrl}
-                  onChange={(event) => setLiveUrl(event.target.value)}
+                  onChange={(event) => updateLiveUrl(event.target.value)}
                   placeholder="https://your-product.com"
                   {...PLAIN}
                   disabled={busy}
@@ -458,6 +466,26 @@ function Add({
                       ? 'Add a URL for live checks. Without one, agents can release to main without a live check or rollback.'
                       : 'GritShip uses this URL for page speed checks. You control releases.'}
                 </p>
+                {page && (
+                  <>
+                    <p id="verify-page" role="status">
+                      GritShip verifies only the origin and path, without the query or fragment.
+                      Confirm this address or edit the URL above.
+                      <br />
+                      <strong>{page}</strong>
+                    </p>
+                    <label className="confirm-live">
+                      <input
+                        type="checkbox"
+                        aria-describedby="verify-page"
+                        checked={confirmed}
+                        onChange={() => setConfirmed(!confirmed)}
+                        disabled={busy}
+                      />
+                      Use this address for verification
+                    </label>
+                  </>
+                )}
               </div>
             )}
             {(website || (kind === 'repo' && ongoing)) && (
@@ -468,7 +496,7 @@ function Add({
                 type="submit"
                 className="button primary"
                 aria-describedby="project-starts"
-                disabled={busy || !link.trim() || (once && !goal.trim())}
+                disabled={busy || !link.trim() || (once && !goal.trim()) || needsConfirmation}
               >
                 {busy ? 'Adding…' : once ? 'Find one bug' : 'Add project'}
               </button>
@@ -479,7 +507,7 @@ function Add({
                   disabled={busy}
                   onClick={() => {
                     setLink('');
-                    setLiveUrl('');
+                    updateLiveUrl('');
                     setGoal('');
                     setOngoing(false);
                     change(undefined);
