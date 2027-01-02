@@ -435,6 +435,16 @@ const BROUGHT = naming('It brings in ', ', which the project did not use before.
 /** True for a hold on new packages. The owner can have approved them since it was recorded. */
 export const bringsPackages = BROUGHT.is;
 
+const DATABASE = naming(
+  'It changes the database, in ',
+  '. An undo of the release does not undo that.',
+);
+/**
+ * True for a hold on a change to the database. With full autonomy it keeps its stop, but the owner
+ * runs such a change and no worker can resolve the hold. So the pull request waits with it.
+ */
+export const changesDatabase = DATABASE.is;
+
 /** True for a hold that guards against an agent that weakens the checks of the project. */
 const guardsChecks = (hold: Held) =>
   (hold.stops === 'release' && hold.said.startsWith(SETTINGS)) ||
@@ -634,7 +644,7 @@ export function weigh(change: Change): Held[] {
   hold(
     release,
     all.filter((file) => DATA.test(file) && !testing(file)),
-    (names) => `It changes the database, in ${names}. An undo of the release does not undo that.`,
+    DATABASE.said,
   );
 
   const robots = left.filter(({ file, added }) => {

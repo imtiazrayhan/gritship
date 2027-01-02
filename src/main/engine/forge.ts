@@ -105,6 +105,7 @@ import { conserving, modelsNow, spare } from './connect';
 import {
   apart,
   bringsPackages,
+  changesDatabase,
   RAW,
   stillHeld,
   testing,
@@ -3215,7 +3216,9 @@ async function once(
     const task = board.tasks.find((t) => t.id === id);
     if (!task) return no('gone');
     const unattended = selfJudged(folder, task);
-    const old = stillHeld(from.change.held, unattended).filter((h) => !releasedHold(h));
+    const old = stillHeld(from.change.held, unattended).filter(
+      (h) => !releasedHold(h) && !(unattended && changesDatabase(h)),
+    );
     // The owner can have approved a package since, and then no worker is asked to take it out.
     const seen =
       unattended &&
@@ -3467,8 +3470,10 @@ async function once(
       checks?.ran && checks.steps.every((step) => step.ok || step.alone) && apart(checks.steps);
     // Leave a held change local for the next correction. A failure on the
     // unchanged base belongs to a separate repair and merge preview.
-    const held = change.held?.some((hold) => hold.stops !== 'release' || hold.said !== baseHold);
-    if (held && autonomyOf(folder)?.mode === 'full') return after;
+    const holds = (change.held ?? []).filter((h) => h.stops !== 'release' || h.said !== baseHold);
+    // The owner runs a change to the database, so that one goes out and its pull request waits.
+    const ready = selfJudged(folder, task) && holds.every(changesDatabase);
+    if (holds.length && !ready && autonomyOf(folder)?.mode === 'full') return after;
     now.step = 'push';
     const sent = await send(folder, task, from?.correction);
     let kept = told(pushed(project.name, id, change.at, sent, io.root));
@@ -3518,7 +3523,7 @@ async function once(
       route.mode === 'autonomous' &&
       to.on &&
       !to.script &&
-      !held &&
+      !holds.length &&
       (!from?.correction ||
         (from.change.opened?.ok && from.change.opened.routed === from.correction.head));
     return told(
