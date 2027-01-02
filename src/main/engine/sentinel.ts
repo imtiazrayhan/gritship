@@ -11,7 +11,7 @@ import {
 } from '../../shared/repairs';
 import type { Step, Task, Worker } from '../../shared/board';
 import type { Request, Sentinel, Verdict } from '../../shared/sentinel';
-import { strangersIn } from '../../shared/strangers';
+import { foreign, strangersIn } from '../../shared/strangers';
 import { isRecord } from './ask';
 import {
   checkedBase,
@@ -1131,7 +1131,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
               !permitted?.auto ||
               permitted.added !== linkedTask?.added ||
               permitted.closed ||
-              permitted.outside ||
+              foreign(permitted) ||
               permitted.approval
             )
               return false;

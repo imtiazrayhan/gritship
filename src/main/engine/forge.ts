@@ -52,7 +52,7 @@ import type { Forge, Forging, Patch } from '../../shared/forge';
 import type { End } from '../../shared/helm';
 import type { Project } from '../../shared/project';
 import type { FailedCheck } from '../../shared/sentinel';
-import { searched, strangersIn } from '../../shared/strangers';
+import { foreign, searched, strangersIn } from '../../shared/strangers';
 import { engineFor, isRecord, Later, not as no, type Answer, type Job } from './ask';
 import { write } from './atomic';
 import { exchange } from './agentNotes';
@@ -3027,7 +3027,7 @@ async function correctPull(
         !ours(admin, work) ||
         !current?.auto ||
         current.closed ||
-        current.outside ||
+        foreign(current) ||
         current.forged?.at !== task.forged?.at ||
         !change?.ok ||
         !change.pushed?.ok ||
