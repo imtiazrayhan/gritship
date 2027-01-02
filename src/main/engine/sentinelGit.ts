@@ -159,6 +159,48 @@ function scriptsRun(rollup: unknown, head: string) {
   return KNOWN.filter((script) => commands(script).some((command) => ran.has('Run ' + command)));
 }
 
+// Read line by line and not as YAML, so that whatever is unusual does not count.
+function runLines(text: string) {
+  const lines = new Set<string>();
+  // What stands deeper than a key with a block of text is that text, and no step.
+  let block = Infinity;
+  for (const row of text.split('\n')) {
+    const line = row.trimEnd();
+    if (!line || line.search(/[^ ]/) > block) continue;
+    const [, before = '', key, value = ''] = /^( *(?:- +)?)(\S+): (.*)$/.exec(line) ?? [];
+    block = /^ *[|>]/.test(value) ? before.length : Infinity;
+    if (key === 'run') lines.add(value);
+  }
+  return lines;
+}
+
+// The name of a step does not say that its failure was ignored or that it ran in another
+// folder, so the files must. One that cannot be read could say either.
+function plainScripts(folder: unknown): string[] {
+  if (!isRecord(folder) || !Array.isArray(folder.entries)) return [];
+  const files: { lines: Set<string>; altered: boolean }[] = [];
+  for (const entry of folder.entries as unknown[]) {
+    if (!isRecord(entry) || typeof entry.name !== 'string') return [];
+    if (!/\.ya?ml$/.test(entry.name)) continue;
+    const file = entry.object;
+    if (
+      !isRecord(file) ||
+      file.isTruncated !== false ||
+      file.isBinary !== false ||
+      typeof file.text !== 'string'
+    )
+      return [];
+    files.push({
+      lines: runLines(file.text),
+      altered: /continue-on-error|working-directory/.test(file.text),
+    });
+  }
+  return KNOWN.filter((script) => {
+    const holds = files.filter(({ lines }) => commands(script).some((run) => lines.has(run)));
+    return holds.length && !holds.some((file) => file.altered);
+  });
+}
+
 // A failed check is never enough. GitHub Actions must confirm that every
 // non-passing job was optional and never ran a step on this exact commit.
 function billingOnly(rollup: unknown, head: string) {
@@ -594,6 +636,9 @@ export function github(repo: string, bin = find(), localChecks = false) {
       name,
       ...(many ? { after } : batch ? {} : { number: which.number }),
     };
+    return ask(query, variables);
+  }
+  async function ask(query: string, variables: object) {
     const result = await api(
       ['api', 'graphql', '--input', '-'],
       JSON.stringify({ query, variables }),
@@ -612,6 +657,39 @@ export function github(repo: string, bin = find(), localChecks = false) {
     )
       throw invalid();
     return project;
+  }
+  /** Leaves in `ran` only what the workflow files at the head and at the base confirm. */
+  async function confirm(rows: Remote[]): Promise<Remote[]> {
+    const commits = [...new Set(rows.flatMap((pr) => (pr.ran ? [pr.head, pr.base] : [])))];
+    const plain = new Map<string, string[]>();
+    try {
+      // In small groups, since the files of many commits would be too long an answer.
+      while (commits.length) {
+        const some = commits.splice(0, 10);
+        const folders = some.map(
+          (commit) => `c${commit}:object(expression:"${commit}:.github/workflows"){
+          ... on Tree { entries { name object { ... on Blob { isTruncated isBinary text } } } }
+        }`,
+        );
+        const query = `query($owner:String!,$name:String!){
+      repository(owner:$owner,name:$name){
+        nameWithOwner
+        ${folders.join('\n')}
+      }
+    }`;
+        const project = await ask(query, { owner, name });
+        for (const commit of some) plain.set(commit, plainScripts(project['c' + commit]));
+      }
+    } catch (error) {
+      // The pull requests are known without the files. Only a stop has to end the work.
+      if (halted()) throw error;
+    }
+    return rows.map(({ ran, ...pr }) => {
+      const sure = ran?.filter((script) =>
+        [pr.head, pr.base].every((commit) => plain.get(commit)?.includes(script)),
+      );
+      return { ...pr, ...(sure?.length && { ran: sure }) };
+    });
   }
   return {
     /** Says which scripts GitHub ran only for the wanted numbers, since each costs a longer answer. */
@@ -654,7 +732,7 @@ export function github(repo: string, bin = find(), localChecks = false) {
           }
         }
         const { hasNextPage, endCursor } = page.pageInfo;
-        if (hasNextPage === false) return [...rows.values()];
+        if (hasNextPage === false) return confirm([...rows.values()]);
         if (
           hasNextPage !== true ||
           typeof endCursor !== 'string' ||
@@ -670,7 +748,7 @@ export function github(repo: string, bin = find(), localChecks = false) {
       const project = await query({ number, billing: localChecks, steps: true });
       const pr = parse(project.pullRequest, project);
       if (pr.number !== number) throw invalid();
-      return pr;
+      return (await confirm([pr]))[0]!;
     },
     async diff(
       pr: PullRequest,
