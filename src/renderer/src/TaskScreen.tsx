@@ -7,7 +7,14 @@ import { repairDependencies } from '../../shared/sentinel';
 import { Evidence } from './Evidence';
 import { Initiative } from './Initiative';
 import { RelatedMail } from './InboxTools';
-import { standing, steps, waitsForYou, waitingDecisions, type Stage } from './counting';
+import {
+  releaseIssue,
+  standing,
+  steps,
+  waitsForYou,
+  waitingDecisions,
+  type Stage,
+} from './counting';
 import { working, type Desk, type Screen } from './desk';
 import { named, plain, refusal, remedy, second, ship, stopped, watched } from './forging';
 import { Icon } from './Icon';
@@ -516,7 +523,7 @@ export function TaskScreen({
   const view =
     studio && made
       ? (selected ??
-        (issue === 'release' || failed || (made.pushed && !made.pushed.ok)
+        (releaseIssue(issue) || failed || (made.pushed && !made.pushed.ok)
           ? 'checks'
           : question
             ? 'task'

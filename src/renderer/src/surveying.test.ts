@@ -118,6 +118,10 @@ describe('the words under the numbers', () => {
       '2 changes and a stopped task',
     );
     expect(summed([stands('release'), stands('release')])).toBe('2 failed releases');
+    expect(summed([stands('release'), stands('trial')])).toBe(
+      'A failed release and a live check that did not run',
+    );
+    expect(summed([stands('trial'), stands('trial')])).toBe('2 live checks that did not run');
     const four = ['change', 'change', 'question', 'check', 'stopped'] as const;
     expect(summed(four.map(stands))).toBe('2 changes, a question and 2 more');
     expect(summed([stands('approval')], { drafts: 3 })).toBe('A proposal and 3 drafts');

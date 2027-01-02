@@ -4,7 +4,7 @@ import { passed } from '../../shared/initiative';
 import { deliveryOf, demonstrated } from '../../shared/verification';
 import { scheduledPull } from '../../shared/sentinel';
 import type { Task } from '../../shared/board';
-import { pullDecisions, waitingDecisions, waitingDrafts } from './counting';
+import { pullDecisions, releaseIssue, waitingDecisions, waitingDrafts } from './counting';
 import type { Facts, Screen } from './desk';
 import { Icon } from './Icon';
 import { By, Dot } from './Parts';
@@ -41,6 +41,7 @@ export function reviewQueue(facts: Facts, waits = waitingDecisions(facts)) {
             (item) => item.next === 'owner' && (item.number === pr || item.task?.id === task.id),
           )
         : undefined;
+    const inspect = releaseIssue(stands.kind) || stands.kind === 'check';
     const question =
       stands.kind === 'question' ? task.notes?.findLast((n) => n.by === 'helm') : null;
     const who =
@@ -63,13 +64,13 @@ export function reviewQueue(facts: Facts, waits = waitingDecisions(facts)) {
         : did?.ok && did.pushed && !did.pushed.ok
           ? 'Push failed'
           : stands.text,
-      inspect: stands.kind === 'release' || stands.kind === 'check',
+      inspect,
       detail:
         question?.text ||
         pull?.problem ||
         pull?.blockers[0] ||
         pull?.manual[0] ||
-        ((stands.kind === 'release' || stands.kind === 'check') && cause(task)) ||
+        (inspect && cause(task)) ||
         task.why ||
         task.todo ||
         task.evidence,

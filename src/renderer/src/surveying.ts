@@ -58,6 +58,7 @@ const KINDS = [
   ['owner', 'a P1 for you', 'P1s for you'],
   ['check', 'a failed check', 'failed checks'],
   ['release', 'a failed release', 'failed releases'],
+  ['trial', 'a live check that did not run', 'live checks that did not run'],
   ['stopped', 'a stopped task', 'stopped tasks'],
 ] as const satisfies [Standing['kind'], string, string][];
 
@@ -383,6 +384,7 @@ export function rests(all: readonly { task: Task; stands: Pick<Standing, 'kind'>
   if (all.length === 1) {
     if (stands.kind === 'check') return `A check failed on task ${task.id}`;
     if (stands.kind === 'release') return `The release failed on task ${task.id}`;
+    if (stands.kind === 'trial') return `The live check did not run on task ${task.id}`;
     if (stands.kind === 'question') return `A question on task ${task.id}`;
     if (task.forged?.ok && task.forged.opened?.ok) {
       return `Pull request ${task.forged.opened.number}`;
