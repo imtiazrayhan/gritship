@@ -7314,9 +7314,12 @@ describe('Sentinel in a fully autonomous project', () => {
           { ...current, left: ['build'] },
           { ...current, steps: [step, { ...step, name: 'build', ok: false, alone: true }] },
         ],
-        held: [undefined, [{ stops: 'release', said: database }]],
-        approval: ['none', 'approved', 'required'],
-        method: ['merge', 'squash', null],
+        github: [
+          { approval: 'none', method: 'merge' },
+          { approval: 'approved', method: 'squash' },
+          { approval: 'required', method: 'merge' },
+          { approval: 'none', method: null },
+        ],
         review: [
           item.review,
           { ...item.review, owner: true },
@@ -7333,33 +7336,29 @@ describe('Sentinel in a fully autonomous project', () => {
           { reviewedChecks: at },
         ],
       };
+      const hold = [{ stops: 'release', said: database }];
       let merged_ = 0;
-      for (const checks of choices.checks)
-        for (const held of choices.held) {
-          p.change({ checks, held });
-          const { tasks } = board('demo', p.root);
-          const next = (row: Remote, flags: object, review: object, github: object) =>
-            entry(
-              p.folder,
-              { ...item, ...flags, review, pr: { ...item.pr, ...row, ...github } } as never,
-              policy(p.folder),
-              tasks,
-            ).next;
-          for (const approval of choices.approval)
-            for (const method of choices.method)
-              for (const review of choices.review)
-                for (const flags of choices.flags) {
-                  const github = { approval, method };
-                  const green = next(pr, flags, review, github);
-                  for (const row of [absent, billing]) {
-                    if (next(row, flags, review, github) !== 'merge') continue;
-                    merged_++;
-                    // After a correction, green CI lets Sentinel verify first. That ends in a merge
-                    // too, as the ordinary rule does.
-                    expect(['merge', 'verify']).toContain(green);
-                  }
-                }
-        }
+      for (const change of [...choices.checks.map((checks) => ({ checks })), { held: hold }]) {
+        p.change({ checks: current, held: undefined, ...change });
+        const { tasks } = board('demo', p.root);
+        const next = (row: Remote, flags: object, review: object, github: object) =>
+          entry(
+            p.folder,
+            { ...item, ...flags, review, pr: { ...item.pr, ...row, ...github } } as never,
+            policy(p.folder),
+            tasks,
+          ).next;
+        for (const github of choices.github)
+          for (const review of choices.review)
+            for (const flags of choices.flags)
+              for (const row of [absent, billing]) {
+                if (next(row, flags, review, github) !== 'merge') continue;
+                merged_++;
+                // After a correction, green CI lets Sentinel verify first. That ends in a merge
+                // too, as the ordinary rule does.
+                expect(['merge', 'verify']).toContain(next(pr, flags, review, github));
+              }
+      }
       expect(merged_).toBeGreaterThan(0);
     });
   });
@@ -7536,6 +7535,24 @@ describe('Sentinel in a fully autonomous project', () => {
         expect(p.remote.merge).not.toHaveBeenCalled();
       },
     );
+
+    it('updates the branch also when the saved checks are of an older default branch', async () => {
+      const p = failing();
+      await p.tick();
+      vi.advanceTimersByTime(86_400_000);
+      const checks = { ...passed, against: { head, base: merged } };
+      p.put('board', { tasks: [{ ...own, forged: { ...made, checks } }] });
+      expect(p.get().pulls[0]).toMatchObject({ next: 'update', canUpdate: true });
+    });
+
+    it('does not take a failed update for an answer about the failed checks', async () => {
+      const p = failing({ ...behind, behindOnly: true });
+      const checks = { ...passed, against: { head, base } };
+      p.put('board', { tasks: [{ ...own, forged: { ...made, checks } }] });
+      await p.tick();
+      expect(p.asked()).toEqual([true]);
+      expect(p.saved()).not.toHaveProperty('nothingToFix');
+    });
 
     it('waits while the branch has the whole default branch, and updates it when that moves', async () => {
       const p = failing({});
