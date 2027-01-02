@@ -1,5 +1,6 @@
 // What Forge did for a task, drawn as text without a window: what it says of GitHub, and which
 // button opens a page there. What the sentences say is tested in forging.test.ts.
+import type { ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { Checks, Forged, Task } from '../../shared/board';
@@ -251,15 +252,14 @@ describe('Work', () => {
 
   const wired = (
     task: object,
-    worker?: 'beacon',
+    work: Pick<ComponentProps<typeof Work>, 'worker' | 'at' | 'workerAt'> = { at: null },
     patch = async () => ({ ok: true as const, text: '', cut: false }),
   ) =>
     renderToStaticMarkup(
       <Work
         task={{ id: 4, auto: true, forged: change(), ...task } as Task}
         project={project}
-        worker={worker}
-        at={null}
+        {...work}
         step={null}
         stop={null}
         live={null}
@@ -306,11 +306,23 @@ describe('Work', () => {
     expect(buttons(kept)).toContain('Run the checks again');
   });
 
-  it('names the agent that made the change, also when its task became one for the other', () => {
-    const all = buttons(wired({ kind: 'content' }, 'beacon'));
-    expect(all).toContain('Revise with Forge');
-    // To start over is work for the agent that has such tasks now.
-    expect(all).toContain('Re-run Beacon');
+  it.each([
+    { kind: 'content', worker: 'beacon', maker: 'Forge', rerun: 'Re-run Beacon' },
+    { kind: 'code', worker: 'forge', maker: 'Beacon', rerun: 'Re-run Forge' },
+  ] as const)('keeps revision and checks with $maker after switching to $kind', (row) => {
+    const { kind, worker, maker, rerun } = row;
+    const task = { kind, forged: maker === 'Beacon' ? change({ worker: 'beacon' }) : change() };
+    const revise = `Revise with ${maker}`;
+    const disabled = (html: string) =>
+      [...html.matchAll(/<button[^>]*disabled=""[^>]*>([^<]*)</g)].map(([, on]) => on);
+
+    const makerBusy = wired(task, { worker, at: 7, workerAt: null });
+    expect(buttons(makerBusy)).toContain(rerun);
+    expect(disabled(makerBusy)).toEqual(['Discard the change', revise, 'Run the checks']);
+
+    const workerBusy = wired(task, { worker, at: null, workerAt: 7 });
+    expect(buttons(workerBusy)).toEqual(expect.arrayContaining([revise, 'Run the checks']));
+    expect(disabled(workerBusy)).toEqual([rerun]);
   });
 
   it('shows Copy branch, Reveal in Finder, Open folder, and Revise with Forge when wired', () => {

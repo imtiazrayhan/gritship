@@ -77,6 +77,7 @@ const drawn = (
   more: Partial<Task> | null = {},
   {
     forge = { task: null, step: null } as Forge,
+    beacon = null as { work: Forge } | null,
     doing = {},
     said = {},
     models = {} as object | null,
@@ -101,7 +102,7 @@ const drawn = (
             board,
             helm: { on: !one, one, waits: [], ...(work.length && { sentinel: { work } }) },
             forge,
-            beacon: null,
+            beacon,
             agents: null,
             release,
           },
@@ -562,6 +563,26 @@ describe('one task', () => {
     expect(drawn({ by: 'claude', auto: false })).not.toContain('Start now');
   });
 
+  it('checks Forge for a manual start after a failed Beacon task becomes code', () => {
+    const code: Partial<Task> = {
+      by: 'you',
+      auto: false,
+      kind: 'code',
+      forged: { ok: false, worker: 'beacon', at, why: 'failed', detail: null },
+    };
+    const idle = drawn(code, { beacon: { work: { task: 7, step: 'code' } } });
+    expect(idle).not.toContain('Beacon is working on task 7');
+    press('Start now');
+    expect(acts.forge).toHaveBeenCalledExactlyOnceWith(9, 'code', 'local');
+
+    const busy = drawn(code, { forge: { task: 7, step: 'code' } });
+    expect(busy).toContain('Forge is working on task 7');
+    expect(pressed.find(({ children }) => children === 'Start now')?.disabled).toBe(true);
+
+    drawn(code, { beacon: { work: { task: 9, step: 'code' } } });
+    expect(texts()).not.toContain('Start now');
+  });
+
   it('keeps the option to start a saved task visible outside the settings disclosure', () => {
     const html = drawn({ by: 'you', auto: false });
     expect(html.split('<summary>Task settings')[0]).toContain('Ready for Autopilot');
@@ -693,6 +714,49 @@ describe('one task', () => {
     expect(drawn({}, helm(true))).toContain('<p class="note problem">Helm looked.</p>');
   });
 
+  it('reruns a Forge change with Beacon after the task becomes content', () => {
+    const content: Partial<Task> = { kind: 'content', forged };
+    drawn(content, { forge: { task: 7, step: 'code' } });
+    press('Re-run Beacon');
+    expect(acts.beaconWork).toHaveBeenCalledExactlyOnceWith(9);
+    expect(acts.forge).not.toHaveBeenCalled();
+    const push = pressed.find(({ children }) => children === 'Commit and push the branch');
+    expect(push?.disabled).toBe(true);
+
+    const html = drawn(content, { beacon: { work: { task: 7, step: 'code' } } });
+    expect(html).toContain('Beacon works on task 7 of this project now.');
+    expect(pressed.find(({ children }) => children === 'Re-run Beacon')?.disabled).toBe(true);
+    press('Run the checks again');
+    expect(acts.forge).toHaveBeenCalledExactlyOnceWith(9, 'checks');
+
+    drawn(content, { beacon: { work: { task: 9, step: 'code' } } });
+    expect(texts()).not.toContain('Re-run Beacon');
+    expect(texts()).not.toContain('Run the checks again');
+  });
+
+  it('reruns a Beacon change with Forge after the task becomes code', () => {
+    // After release the rerun is the primary action in the header.
+    const code: Partial<Task> = {
+      kind: 'code',
+      forged: {
+        ...forged,
+        worker: 'beacon',
+        pushed,
+        released: { ...pushed, url: '', test: 'unmonitored' },
+      },
+    };
+    drawn(code, { beacon: { work: { task: 7, step: 'code' } } });
+    press('Re-run Forge');
+    expect(acts.forge).toHaveBeenCalledExactlyOnceWith(9, 'code');
+    expect(acts.beaconWork).not.toHaveBeenCalled();
+
+    const html = drawn(code, { forge: { task: 7, step: 'code' } });
+    expect(html).toContain('Forge works on task 7 of this project now.');
+    expect(pressed.find(({ children }) => children === 'Re-run Forge')?.disabled).toBe(true);
+    press('Run the checks again');
+    expect(acts.forge).toHaveBeenLastCalledWith(9, 'checks');
+  });
+
   it('shows the work of Beacon on its own change after the task became a code task', () => {
     const facts = {
       board: { tasks: [{ ...task, kind: 'code', forged: { ...forged, worker: 'beacon' } }] },
@@ -714,6 +778,7 @@ describe('one task', () => {
     );
     expect(html).toContain('>Stop jobs in this project</button>');
     expect(html).toContain('GritShip runs the checks of the project on a copy of this change now');
+    expect(html).not.toContain('Re-run Forge');
   });
 
   it('shows a Stop button while Forge is working on this task', () => {

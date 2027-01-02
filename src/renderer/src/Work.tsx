@@ -143,8 +143,10 @@ interface Smith {
   project: Project;
   /** Which agent handles this task: Forge for code, Beacon for content. Defaults to Forge. */
   worker?: Worker;
-  /** The number of the task that agent works on now, or null. */
+  /** This task while either agent works on it, otherwise the maker's current task. */
   at: number | null;
+  /** The current task of the agent that would start over. Defaults to at for a single agent. */
+  workerAt?: number | null;
   /** Why that agent cannot begin now, or null when it can. */
   stop: string | null;
   /** True while a change of the user is on its way. */
@@ -158,6 +160,7 @@ export function Next({
   project,
   worker = 'forge',
   at,
+  workerAt = at,
   stop,
   locked,
   start,
@@ -182,7 +185,7 @@ export function Next({
     // The address is made by the app itself, and opens in the browser of the user.
     pull: { off: false, does: page },
     push: { off: busy || !!(one && (one.task !== task.id || one.phase !== 'review')), does: push },
-    code: { off: !!one || busy || stop !== null, does: start },
+    code: { off: !!one || locked || workerAt !== null || stop !== null, does: start },
   }[what.act];
   return (
     <button
@@ -217,6 +220,7 @@ export function Work({
   worker = 'forge',
   maker = makerOf(task),
   at,
+  workerAt = at,
   step,
   stop,
   live,
@@ -340,8 +344,13 @@ export function Work({
         </button>
       )}
       {again && (
-        <button type="button" className="button" disabled={busy || stop !== null} onClick={start}>
-          {offer(task, at, worker)}
+        <button
+          type="button"
+          className="button"
+          disabled={locked || workerAt !== null || stop !== null}
+          onClick={start}
+        >
+          {offer(task, workerAt, worker)}
         </button>
       )}
     </>
@@ -367,6 +376,9 @@ export function Work({
               {kept && !here && <p className="note problem">{kept}</p>}
               {!did && !here && <p className="note">{unmade(worker)}</p>}
               {can && !here && stop && <p className="note">{stop}</p>}
+              {can && !here && worker !== maker && workerAt !== null && (
+                <p className="note">{refusal('busy', String(workerAt), worker)}</p>
+              )}
               {at !== null && !here && <p className="note">{refusal('busy', String(at), maker)}</p>}
             </div>
             {change && !here && (reveal || openFolder || revise) && (
