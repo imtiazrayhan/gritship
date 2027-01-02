@@ -27,6 +27,7 @@ import {
   data,
   known as boardOf,
   material,
+  newPage,
   once,
   ranOf,
   rulesFor,
@@ -36,12 +37,21 @@ import {
   type Looked,
   going,
 } from './board';
+import { PAGES, pagesOf, startsOf } from './budget';
 import { withScope } from './exec';
 import { knownFor } from './forge';
 import { pageMap } from './pageMap';
 import { find, live, load as profileOf, readers, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
-import { contentRules, NONE, standardOf, whatRules } from './standard';
+import {
+  contentPlan,
+  contentRules,
+  NONE,
+  plansOf,
+  standardOf,
+  whatPlan,
+  whatRules,
+} from './standard';
 import type { Suggest } from './suggest';
 import { brief as seeking, PER_RUN, phrases, WAITING, researchBrief, citation } from './topics';
 
@@ -63,9 +73,11 @@ export function brief(
   map = '',
   editorial?: Editorial | null,
   standard = NONE,
+  plans: readonly string[] = [],
 ): string {
   const code = project.repo !== null;
   const named = code ? contentRules(standard) : '';
+  const planned = code && pages ? contentPlan(plans) : '';
   const given = found.filter(({ text }) => text);
   return [
     'You are Beacon, an agent of GritShip, a Mac app that gives a product a team of AI agents. You help the product to be found through search engines. You look at the pages that the product has now, find what keeps a search engine from finding them or from understanding them, and write each thing down as a task. The owner of the product reads your tasks as you write them.',
@@ -107,6 +119,7 @@ export function brief(
             `- ${whatRules(standard)} Read what they say about a kind of page before you file a content task for it. File no task that they rule out, and none only because an old page falls short of them in form.`,
           ]
         : []),
+      ...(planned ? [`- ${whatPlan}`] : []),
       ...(target
         ? [
             '- The Pulse data compares two consecutive weeks ending on the given date, earlier first. The page totals cover all queries. The separate figures describe a single query whose words are private. The numbers guide inspection and cannot establish cause. If previous page clicks are supplied, compare the weeks before and after that earlier change. A merge does not confirm deployment. Avoid repeating an unsuccessful edit.',
@@ -149,7 +162,7 @@ export function brief(
     ].join('\n'),
     [
       'Your answer has three parts.',
-      '- tasks: for each task its title (what to do, in at most 100 letters), key (a short name for this exact problem that stays the same, in lower-case words with hyphens), priority, kind ("code" or "content"), auto, why (why it matters), evidence (what you saw, and where), todo (what to do) and done (how to tell that it is done).',
+      '- tasks: for each task its title (what to do, in at most 100 letters), key (a short name for this exact problem that stays the same, in lower-case words with hyphens), priority, kind ("code" or "content"), page (true only when the task makes a page that the site does not have yet), auto, why (why it matters), evidence (what you saw, and where), todo (what to do) and done (how to tell that it is done).',
       '- summary: one plain sentence of at most 200 letters on what you found.',
       '- blocked: empty when you could read the product. When you could read nothing of it, one sentence that says what stopped you. A part that you could not read is no reason for this: name it in the summary.',
     ].join('\n'),
@@ -172,6 +185,7 @@ export function brief(
       : []),
     ...material(profile, board),
     ...(named ? [named] : []),
+    ...(planned ? [planned] : []),
     ...(code && map ? [data('page map', map)] : []),
     ...(editorial
       ? [
@@ -278,6 +292,23 @@ const proposed = (name: string, root: string) =>
     ({ agent, outside, closed }) => agent === 'growth' && outside && !closed,
   ).length;
 
+/**
+ * True while Beacon may propose no new page in full autonomy: as many wait as one week takes, or
+ * Helm began that many in this week. Nobody would write another one soon, and it would only get old.
+ */
+function enoughPages(folder: string, tasks: readonly Task[], now = new Date()): boolean {
+  const unwritten = tasks.filter((task) => newPage(task) && !task.closed && !task.forged?.ok);
+  if (unwritten.length >= PAGES) return true;
+  let helm: unknown;
+  try {
+    helm = JSON.parse(fs.readFileSync(path.join(folder, 'helm.json'), 'utf8'));
+  } catch {
+    // Helm did nothing yet. It starts nothing either while its file cannot be read.
+    return false;
+  }
+  return isRecord(helm) && pagesOf(startsOf(helm['contentStarts']), now) >= PAGES;
+}
+
 /** An on-demand local report. The normal status poll never traverses the clone. */
 export async function editorial(name: unknown, root = projectsRoot): Promise<Editorial | null> {
   const project = find(name, root);
@@ -300,6 +331,8 @@ async function both(
   const target = searchTarget(project, folder, boardOf(project.name, at.root).tasks);
   const choice = autonomyOf(folder);
   const pages = !!project.repo && !!choice && automatic(choice, 'seo');
+  const full = pages && choice.mode === 'full';
+  const noPage = full && enoughPages(folder, boardOf(project.name, at.root).tasks);
   const initial = profileOf(folder);
   const topic = project.repo && initial?.research;
   let plan: Editorial | null = null;
@@ -311,6 +344,7 @@ async function both(
     });
   const filer: Filer = {
     ...BEACON,
+    noPage,
     // Board builds the brief after refreshing the clone. Only this repository job gets the map.
     brief: (project, profile, board, room, hosts, today, found) =>
       brief(
@@ -322,12 +356,13 @@ async function both(
         today,
         found,
         target,
-        pages,
+        pages && !noPage,
         project.repo && !found?.some((item) => item.strangers && item.text)
           ? pageMap(path.join(folder, 'repo'), target?.page, plan?.pages)
           : '',
         found?.some((item) => item.strangers && item.text) ? null : plan,
         standardOf(path.join(folder, 'repo')),
+        full ? plansOf(path.join(folder, 'repo')) : [],
       ),
   };
   const last = await once(project, folder, { ...at, looks }, filer);

@@ -54,7 +54,7 @@ export function researchBrief(topic: string, room: number, today = new Date()) {
       '. Make at most eight searches. Open primary sources. Check date, scope, version and conflicting evidence. Skip uncertain, contested or consequential claims and any page you could not read directly. Never invent numbers, quotations, authority, experience or traffic.',
     'Return at most ' +
       room +
-      ' distinct article proposals in tasks. It is fine to find none. Give each a short title, stable lower-case hyphenated key, p2 or p3 priority, kind content, auto true if a writer can draft from this evidence after owner approval, why, evidence, todo and done. Include a check for an existing answer before creating a page. You cannot see the project or claim a gap in it.',
+      ' distinct article proposals in tasks. It is fine to find none. Give each a short title, stable lower-case hyphenated key, p2 or p3 priority, kind content, page true, auto true if a writer can draft from this evidence after owner approval, why, evidence, todo and done. Include a check for an existing answer before creating a page. You cannot see the project or claim a gap in it.',
     'For each task give source (direct URL of the original HTML page), passage (one exact continuous excerpt of 20 to 160 characters, at most 24 words, without quotation marks), claim (one supported statement), sourceDate (YYYY-MM-DD or empty if unknown), and limits (applicable version, qualifications or uncertainty). Only these fields are kept as evidence. Use one plain sentence in summary. Set blocked to an empty string unless you could not do research.',
     data('public topic', topic),
   ].join('\n\n');
@@ -238,7 +238,7 @@ export function brief(
     ].join('\n'),
     [
       'Your answer has three parts.',
-      '- tasks: for each task its title (the page to write, in at most 100 letters), key (a short name for the need that the page answers, which stays the same, in lower-case words with hyphens), priority, kind ("content"), auto, why (who searches for this, what they want, and why this product can answer them), evidence (the phrases as people type them, and what a search showed for them), todo (for the writer: the kind of page, the question that its opening answers, what else such a searcher wants to know, as questions, the other phrases for the same need, and what of the product the page shows) and done (how to tell from the files of the product that the page is there and does its job).',
+      '- tasks: for each task its title (the page to write, in at most 100 letters), key (a short name for the need that the page answers, which stays the same, in lower-case words with hyphens), priority, kind ("content"), page (true), auto, why (who searches for this, what they want, and why this product can answer them), evidence (the phrases as people type them, and what a search showed for them), todo (for the writer: the kind of page, the question that its opening answers, what else such a searcher wants to know, as questions, the other phrases for the same need, and what of the product the page shows) and done (how to tell from the files of the product that the page is there and does its job).',
       '- summary: one plain sentence of at most 200 letters on what you found.',
       '- blocked: empty when you could search. When the search tool gave you nothing at all, one sentence that says what stopped you.',
     ].join('\n'),

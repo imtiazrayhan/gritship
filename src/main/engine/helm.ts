@@ -9,8 +9,18 @@ import { initiativeOf, prerequisite } from '../../shared/initiative';
 import { affectedByCheck, publication, repairCauses, repairedAt } from '../../shared/repairs';
 import { setAside } from '../../shared/stuck';
 import { areas, nextArea, type Area, type Investigation } from './investigation';
-import { allocationFor, allocationOf, type Allocation, monday, type Runs } from './budget';
-import { objective, objectives } from './memory';
+import {
+  allocationFor,
+  allocationOf,
+  type Allocation,
+  monday,
+  PAGES,
+  pagesOf,
+  type Runs,
+  type Start,
+  startsOf,
+} from './budget';
+import { objective } from './memory';
 import type { Objective } from '../../shared/strategy';
 import { performance as agentPerformance } from './performance';
 import { usageSummary } from './usage';
@@ -72,6 +82,7 @@ import {
   known as boardOf,
   lines,
   NAMED,
+  newPage,
   object,
   ranOf,
   said,
@@ -508,19 +519,6 @@ function duesOf(name: string, root: string, tries: readonly Tries[]): Helm['agen
   );
 }
 
-/** A task that Helm gave Forge. */
-interface Start {
-  area?: Objective;
-  task: number;
-  /** When, as an ISO date. */
-  at: string;
-  /**
-   * Set when the work ended and the task is used up. Not there while Forge works, after the
-   * app was closed before the work ended, and when no AI could do the work.
-   */
-  ended?: true;
-}
-
 /** True while nobody worked on a task: Forge never began, or no AI could do the work then. */
 const untouched = (did: Forged | undefined) => !did || (!did.ok && did.why === 'later');
 
@@ -719,6 +717,12 @@ function eligible(
   );
 }
 
+/** True for a new page that waits for the next week. Helm goes on with one that it began already. */
+const pageWaits = (task: Task, starts: readonly Start[], now: Date) =>
+  newPage(task) &&
+  pagesOf(starts, now) >= PAGES &&
+  !starts.some((one) => one.task === task.id && Date.parse(one.at) >= Date.parse(task.added));
+
 function enabled(saved: Saved, tasks: readonly Task[], field: Field) {
   const on = field === 'forge' ? saved.forge : saved.beacon && saved.content;
   return on && !stopOf(field, saved.tries, madeSince(tasks, field));
@@ -743,7 +747,10 @@ function discovery(
   const pressure = backlogOf(folder, tasks, now, saved);
   const backlog = pressure.pullsPaused !== undefined;
   const code = eligible(tasks, saved.starts, 'code', delay ?? backlog);
-  const content = eligible(tasks, saved.contentStarts ?? [], 'content', delay ?? backlog);
+  const starts = saved.contentStarts ?? [];
+  const ready = eligible(tasks, starts, 'content', delay ?? backlog);
+  const later = full ? ready.filter((task) => pageWaits(task, starts, now)) : [];
+  const content = ready.filter((task) => !later.includes(task));
   const count = (workers.code ? code.length : 0) + (workers.content ? content.length : 0);
   const normal = !count ? 1 : count <= 2 ? 3 : count <= PACE.few ? PACE.quiet : PACE.stale;
   // A manual run supersedes the scheduled scan. An unsuccessful attempt follows
@@ -761,6 +768,12 @@ function discovery(
       hours: Math.max(normal, floor, delay || backlog ? PACE.quiet : 0),
       ...(delay && { repairUntil: delay }),
       ...pressure,
+      ...(later.length && {
+        pagesPaused: {
+          tasks: later.map((task) => task.id),
+          until: new Date(Date.parse(monday(now)) + 7 * 86_400_000).toISOString(),
+        },
+      }),
       misses,
     },
   };
@@ -792,7 +805,7 @@ export function pick(
     backlog || (full ? undefined : repairUntil(tasks, affected, now)),
     now,
     full,
-  );
+  ).filter((task) => !full || !pageWaits(task, starts, now));
   // A fresh P1 cannot wait behind a routine retry. Retain the normal rotation
   // when only previously unavailable urgent jobs remain.
   const fit = candidates.some((t) => t.priority === 'p1' && !t.forged)
@@ -1082,18 +1095,6 @@ function roundOf(value: unknown): Round | null {
     : null;
 }
 
-function startOf(value: unknown): Start | null {
-  if (!isRecord(value) || !count(value['task']) || !isDate(value['at'])) return null;
-  const { task, at } = value;
-  const area = objectives.find((o) => o === value.area);
-  return {
-    task,
-    at,
-    ...(area ? { area } : {}),
-    ...(value['ended'] === true ? { ended: true } : {}),
-  };
-}
-
 /** Activity rolls over sooner than the record of work Helm actually assigned. */
 export function workerStarted(folder: string, task: Task) {
   const made = task.forged;
@@ -1151,9 +1152,7 @@ function load(folder: string): Saved {
       ...(shut ? { shut: true } : {}),
     };
   }
-  const contentStarts = listOf(saved['contentStarts'])
-    .map(startOf)
-    .filter((start) => start !== null);
+  const contentStarts = startsOf(saved['contentStarts']);
   const allocation = allocationOf(saved.allocation);
   const runs = saved.runs;
   const scan = saved.scan;
@@ -1191,9 +1190,7 @@ function load(folder: string): Saved {
       .map(roundOf)
       .filter((round) => round !== null)
       .slice(0, KEPT),
-    starts: listOf(saved['starts'])
-      .map(startOf)
-      .filter((start) => start !== null),
+    starts: startsOf(saved['starts']),
     ...(contentStarts.length ? { contentStarts } : {}),
     tries: listOf(saved['tries'])
       .map(triesOf)
@@ -1643,7 +1640,12 @@ async function giveTask(
   // Written down before the work begins, and taken back when it did not begin. The app can be
   // closed while the agent works. What was spent on the plan of the owner must count then too.
   const now = io.now();
-  const start: Start = { area: objective(task), task: task.id, at: now.toISOString() };
+  const start: Start = {
+    area: objective(task),
+    task: task.id,
+    at: now.toISOString(),
+    ...(newPage(task) && { page: true }),
+  };
   // The weekly plan starts on Monday UTC, which can fall partway through a local day.
   const countFrom = Math.min(dayOf(now), Date.parse(monday(now)));
   const note = (to: Start | null, reserve = false) => {

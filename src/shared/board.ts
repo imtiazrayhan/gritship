@@ -607,6 +607,11 @@ export interface Task {
    * tasks saved before `kind` existed.
    */
   kind?: TaskKind;
+  /**
+   * There on a content task of Beacon that makes a page which the site does not have. In full
+   * autonomy Helm begins few of them in one week.
+   */
+  page?: true;
   /** Why it matters. */
   why: string;
   /** What the agent saw, and where. */

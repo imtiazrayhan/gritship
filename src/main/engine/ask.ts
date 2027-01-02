@@ -42,6 +42,8 @@ export interface Schema {
   additionalProperties?: boolean;
   items?: Schema;
   maxItems?: number;
+  /** What the field means, for the model. Nothing is checked against it. */
+  description?: string;
 }
 
 export interface Job {

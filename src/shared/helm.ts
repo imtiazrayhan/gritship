@@ -232,6 +232,11 @@ export interface Helm {
     misses: number;
     repairUntil?: string;
     pullsPaused?: number;
+    /**
+     * There in full autonomy while new pages wait, because Helm began the most that one week
+     * takes: the numbers of their tasks, and when the next one can begin, as an ISO date.
+     */
+    pagesPaused?: { tasks: number[]; until: string };
   };
   strategy?: import('./strategy').Strategy;
   /** True when Helm works by itself, a round every few minutes while the app runs. */

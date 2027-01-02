@@ -16,10 +16,52 @@ export interface Runs {
   signal: number;
 }
 
-interface Start {
-  task: number;
-  at: string;
+/** A task that Helm gave Forge or Beacon, as helm.json holds it. */
+export interface Start {
   area?: Objective;
+  task: number;
+  /** When, as an ISO date. */
+  at: string;
+  /**
+   * Set when the work ended and the task is used up. Not there while Forge works, after the
+   * app was closed before the work ended, and when no AI could do the work.
+   */
+  ended?: true;
+  /** There when the task makes a new page of the site. */
+  page?: true;
+}
+
+function startOf(value: unknown): Start | null {
+  if (!isRecord(value)) return null;
+  const { task, at } = value;
+  if (typeof task !== 'number' || !Number.isInteger(task) || task < 0) return null;
+  if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return null;
+  const area = objectives.find((o) => o === value.area);
+  return {
+    task,
+    at,
+    ...(area ? { area } : {}),
+    ...(value.ended === true ? { ended: true } : {}),
+    ...(value.page === true ? { page: true } : {}),
+  };
+}
+
+/** The starts of helm.json, which can be changed by hand. What does not show is left out. */
+export const startsOf = (value: unknown): Start[] =>
+  (Array.isArray(value) ? (value as unknown[]) : []).map(startOf).filter((one) => one !== null);
+
+/** The new pages that Helm begins in one week at most, in full autonomy. It is no target. */
+export const PAGES = 3;
+
+/**
+ * The new pages that Helm began in the week of `now`. A later attempt at one of them is no other
+ * page, and neither is one at a page that was begun in an earlier week.
+ */
+export function pagesOf(starts: readonly Start[], now: Date): number {
+  const week = Date.parse(monday(now));
+  const pages = starts.filter((one) => one.page);
+  const before = pages.filter((one) => Date.parse(one.at) < week).map((one) => one.task);
+  return new Set(pages.map((one) => one.task).filter((task) => !before.includes(task))).size;
 }
 
 // Compare the shortfall after the next turn, so an empty week starts with the focus.

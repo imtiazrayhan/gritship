@@ -178,12 +178,25 @@ const preventionShape = object({
   },
 });
 
+/** What Beacon says of one task: what each agent says, and whether the task makes a new page. */
+const SAID_OF_PAGES = {
+  ...SAID,
+  page: {
+    type: 'boolean',
+    description:
+      'True only when the task makes a page that the site does not have yet, such as a new guide or a new post. False for a change to a page that exists.',
+  },
+} satisfies Record<string, Schema>;
+
 /** The shape of the agent's answer. */
-const SHAPE = object({
-  tasks: { type: 'array', items: object(SAID), maxItems: PER_RUN },
-  summary: text,
-  blocked: text,
-});
+const shapeOf = (said: Record<string, Schema>) =>
+  object({
+    tasks: { type: 'array', items: object(said), maxItems: PER_RUN },
+    summary: text,
+    blocked: text,
+  });
+const SHAPE = shapeOf(SAID);
+const SHAPE_OF_PAGES = shapeOf(SAID_OF_PAGES);
 
 /**
  * A model that could read nothing still answers, with an empty list. That is no finding, so
@@ -210,6 +223,8 @@ const SAVED: Schema = {
     id: { type: 'integer' },
     added: text,
     by: { type: 'string', enum: [...ENGINES, 'you'] },
+    // Read by `said`. Whatever else it holds than true, the task makes no new page.
+    page: {},
     // Read by `markOf`.
     agent: {},
     // Read by `load`. Whatever it holds, the task counts as one that strangers had a part in.
@@ -353,6 +368,7 @@ export type Said = Pick<
   | 'title'
   | 'priority'
   | 'kind'
+  | 'page'
   | 'auto'
   | 'why'
   | 'evidence'
@@ -368,6 +384,21 @@ export function kindOf(task: Pick<Task, 'kind' | 'agent' | 'outside'>): TaskKind
   if (task.kind === 'content' || task.kind === 'code') return task.kind;
   if (task.agent === 'growth' && task.outside !== undefined) return 'content';
   return 'code';
+}
+
+/**
+ * True for a task that makes a page which the site does not have. The job of Beacon on the web
+ * proposes nothing else, and it marked none of them before there was a mark.
+ */
+export const newPage = (task: Pick<Task, 'kind' | 'agent' | 'outside' | 'page'>): boolean =>
+  task.agent === 'growth' &&
+  kindOf(task) === 'content' &&
+  (task.page === true || task.outside !== undefined);
+
+/** Any agent can say that its task makes a page. The mark stays on a content task of Beacon alone. */
+function marked(task: Task): Task {
+  if (task.page && !newPage(task)) delete task.page;
+  return task;
 }
 
 /** Which agent executes a task: Beacon for content tasks, Forge for code tasks. */
@@ -402,6 +433,7 @@ export function said(value: Record<string, unknown>): Said | null {
     priority,
     ...(kind ? { kind } : {}),
     ...(kind === 'code' && value['defect'] === true ? { defect: true as const } : {}),
+    ...(value['page'] === true ? { page: true as const } : {}),
     auto: value['auto'] === true,
     why: lines(seen('why'), 1200),
     evidence: lines(seen('evidence'), 1200),
@@ -1173,7 +1205,7 @@ function savedOf(raw: string): Saved | null {
     if (did) task.forged = did;
     const stuck = stuckOf(one.stuck);
     if (stuck) task.stuck = stuck;
-    tasks.push(task);
+    tasks.push(marked(task));
   }
   // Dropping an unreadable link would let a dependent step start by itself.
   const linked = new Set<number>();
@@ -1466,6 +1498,8 @@ export interface Filer {
   most?: number;
   /** When set, forces every task added by this filer to have this kind (e.g. 'content' for topics). */
   kind?: TaskKind;
+  /** True for a run that may propose no new page. One that the agent marks as such is left out. */
+  noPage?: boolean;
 }
 
 /** What a run can get beside what every agent that files tasks gets. */
@@ -1722,7 +1756,7 @@ async function work(
                 type: 'array',
                 maxItems: as?.most,
                 items: object({
-                  ...SAID,
+                  ...SAID_OF_PAGES,
                   source: text,
                   passage: text,
                   claim: text,
@@ -1733,7 +1767,9 @@ async function work(
               summary: text,
               blocked: text,
             })
-          : SHAPE,
+          : as?.agent === 'growth'
+            ? SHAPE_OF_PAGES
+            : SHAPE,
     ),
     check: web ? unsearched : unread,
     model: able,
@@ -1780,6 +1816,7 @@ async function work(
           one.evidence &&
           one.done),
     )
+    .filter((one) => !(one.page && as?.noPage))
     // What was seen on a line of a file that the repo does not have was not seen.
     .filter((one) => !paths.length || !invented(one.evidence, paths).length)
     // Whatever the agent answered: without a repo there is nothing that a coder could change.
@@ -1823,16 +1860,18 @@ async function work(
     findings,
     held,
     goal ? Math.min(1, roomFor(folder, board.tasks, as)) : roomFor(folder, board.tasks, as),
-  ).map((task): Task => ({
-    id: next++,
-    ...task,
-    ...(as?.kind ? { kind: as.kind } : {}),
-    ...(as?.agent === 'growth' && autonomyOf(folder) && { area: 'seo' as const }),
-    ...could(task.auto, strangers),
-    added: at,
-    by: answer.by,
-    ...(as ? { agent: as.agent } : {}),
-  }));
+  ).map((task) =>
+    marked({
+      id: next++,
+      ...task,
+      ...(as?.kind ? { kind: as.kind } : {}),
+      ...(as?.agent === 'growth' && autonomyOf(folder) && { area: 'seo' as const }),
+      ...could(task.auto, strangers),
+      added: at,
+      by: answer.by,
+      ...(as ? { agent: as.agent } : {}),
+    }),
+  );
   if (focus) coordinate(value['initiative'], added, focus);
   assess(board.tasks, queue, value.reviews, at, (evidence) => !!repo?.verified(evidence, true));
   if (same && original?.forged?.ok) {

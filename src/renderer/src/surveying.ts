@@ -13,7 +13,7 @@ import { dayOf, failing, filed, PUSHED, runsOf, type Push, type Standing } from 
 import { working, type Facts, type Said, type State } from './desk';
 import { currentLocale } from './locale';
 import { nameOf } from './Parts';
-import { clock, moment as scheduled } from './planning';
+import { clock, moment as scheduled, weekly } from './planning';
 import { blocked, follows, promise, READING } from './reading';
 import type { Place, Who } from './route';
 import { failedFor, held, LIMIT, resting, UNTIL } from './steering';
@@ -224,7 +224,8 @@ export function outlook(
         else if (held(worker)) agent(who, `${name} is waiting for the weekly limit to reset.`);
         else if (worker.again) agent(who, `${name} can retry at ${clock(worker.again)}.`);
         else if (worker.next === null) {
-          if (!discovery?.repairUntil && discovery?.pullsPaused === undefined)
+          const paged = who === 'beacon' && discovery?.pagesPaused;
+          if (!discovery?.repairUntil && discovery?.pullsPaused === undefined && !paged)
             agent(who, `${name} has no ready ${kind} tasks.`);
         } else
           lines.push({
@@ -232,6 +233,13 @@ export function outlook(
             text: `${name} has task #${worker.next} next.`,
           });
       }
+    }
+    if (content?.on && discovery?.pagesPaused) {
+      const { tasks: later, until } = discovery.pagesPaused;
+      agent(
+        'beacon',
+        `Beacon began three new pages this week, the most for one week. ${later.length} more ${later.length === 1 ? 'waits' : 'wait'} until ${weekly(until)}.`,
+      );
     }
     const { next } = radar;
     if (!radar.on) agent('radar', 'Automatic Radar scans are off.');

@@ -40,7 +40,7 @@ import {
   Two,
 } from './Parts';
 import { resting, UNTIL } from './steering';
-import { filer, ordered, workerOf } from './planning';
+import { filer, ordered, weekly, workerOf } from './planning';
 import { Icon } from './Icon';
 import { blocked } from './reading';
 import { FIVE, hashOf, to, type Who } from './route';
@@ -528,6 +528,9 @@ export function OverviewScreen({
       const agent = code ? helm.forge : helm.content;
       if (agent && !agent.on) return code ? 'Automatic coding is off' : 'Automatic writing is off';
       if (agent?.next === task.id) return 'Next in line';
+      const pages = helm.discovery?.pagesPaused;
+      if (pages?.tasks.includes(task.id))
+        return 'Three new pages began this week · Next start ' + weekly(pages.until);
       return 'No start time yet';
     }
     return null;
