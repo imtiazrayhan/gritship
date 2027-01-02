@@ -3,6 +3,7 @@ import {
   AUTO_SEND_PER_DAY,
   automatic,
   labels,
+  onlySender,
   permissions,
   toggle,
   type Autonomy,
@@ -164,7 +165,7 @@ export function Automation({
                 ? 'No direct pushes. Enables autonomous Sentinel review and merging after checks. A live test script requires your decision.'
                 : choice.delivery === 'review'
                   ? 'You review and merge pull requests.'
-                  : 'Choose a release route before saving changes to automation.'}
+                  : 'Choose a release route before you save other changes. The sender of outreach can be saved alone.'}
           </p>
         </div>
       )}
@@ -250,7 +251,13 @@ export function AutomationSettings({
             className="button primary"
             disabled={
               locked ||
-              !!(repo && choice && automatic(choice, 'releases') && !choice.delivery) ||
+              !!(
+                repo &&
+                choice &&
+                automatic(choice, 'releases') &&
+                !choice.delivery &&
+                !onlySender(current, choice)
+              ) ||
               JSON.stringify(choice) === JSON.stringify(current)
             }
             onClick={() => desk.acts.autonomy(choice ?? 'standard')}

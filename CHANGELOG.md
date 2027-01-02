@@ -75,6 +75,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 ### Fixed
 
 - GritShip follows a repository that you move to another account or rename on GitHub. Until now Sentinel stopped reading its pull requests and said that GitHub returned incomplete data. GritShip follows only when your GitHub account administers the repository at its new place, and after the work that runs in the project has ended. Reviews, holds and history stay. Otherwise Pull requests says where the repository is now and why GritShip did not follow.
+- The sender of outreach can be saved in the settings of an older project that has no release route yet. Until now “Save automation” was off until you chose a route, and each route took a permission to release away. GritShip now saves a new sender alone and leaves direct pushes and Sentinel as they are. Every other change of the automation still needs a route.
 - PR checks rotate through large queues across restarts. Reviews Sentinel can carry out stay out of the owner count until a decision is needed.
 - Saved projects remain accessible when AI tools disconnect. Task details wrap on keyboard focus and the State column stays aligned on narrow windows.
 - Progress distinguishes a responding page from a confirmed deployment and a verified change in behavior.

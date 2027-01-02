@@ -47,6 +47,12 @@ export function automatic(choice: Autonomy, permission: Permission) {
   return choice.mode === 'full' || choice.automatic.includes(permission);
 }
 
+/** True when two choices differ in the sender of outreach and in nothing else. */
+export function onlySender(a: Autonomy | undefined, b: Autonomy | undefined) {
+  const rest = (choice: typeof a) => JSON.stringify({ ...choice, sender: undefined });
+  return rest(a) === rest(b) && JSON.stringify(a?.sender) !== JSON.stringify(b?.sender);
+}
+
 export function toggle(choice: Autonomy, permission: Permission): Autonomy {
   return {
     mode: 'custom',

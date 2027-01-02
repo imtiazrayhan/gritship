@@ -50,7 +50,13 @@ import type {
 import type { AgentId, Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { compose, dueSocial, postsOf } from './social';
-import { AUTO_SEND_PER_DAY, automatic, workAreas, type Sender } from '../../shared/autonomy';
+import {
+  AUTO_SEND_PER_DAY,
+  automatic,
+  onlySender,
+  workAreas,
+  type Sender,
+} from '../../shared/autonomy';
 import type { Draft, Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
 import { startedIn } from './agy';
@@ -111,7 +117,7 @@ import { onSleep, strain } from './power';
 import { operation, refresh as reviewPulls } from './sentinel';
 import { blockedByCheck, entry as pullEntry, inBacklog, sharedChecks } from './sentinelGate';
 import type { Policy, ScheduledPull } from '../../shared/sentinel';
-import { autonomyOf, requestedAutonomy, sameSender, saveAutonomy } from './autonomy';
+import { autonomyOf, parseAutonomy, requestedAutonomy, sameSender, saveAutonomy } from './autonomy';
 import { known as senders } from './mail';
 import { clearReleaseGrant } from './release';
 import { chosen, policy, routeDelivery } from './sentinelPolicy';
@@ -2796,7 +2802,12 @@ function set(
 
 export function setAutonomy(name: unknown, value: unknown, root = projectsRoot): Helm {
   const project = find(name, root);
-  const choice = value === 'standard' ? value : requestedAutonomy(value);
+  // A sender says nothing about releases. So the grants stay as they are, also those of an older
+  // choice without a release route.
+  const plain = parseAutonomy(value);
+  const alone =
+    !!project && !!plain && onlySender(autonomyOf(path.join(root, project.name)), plain);
+  const choice = value === 'standard' ? value : alone ? plain : requestedAutonomy(value);
   if (!project || !choice) throw new Error('Choose valid automation settings.');
   if (
     choice !== 'standard' &&
@@ -2807,7 +2818,7 @@ export function setAutonomy(name: unknown, value: unknown, root = projectsRoot):
   const folder = path.join(root, project.name);
   if (statusOf(folder))
     throw new Error('Finish the investigation and enable ongoing maintenance first.');
-  if (project.repo) {
+  if (project.repo && !alone) {
     clearReleaseGrant(folder);
     if (choice !== 'standard') routeDelivery(folder, choice);
   }
