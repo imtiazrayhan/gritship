@@ -65,10 +65,19 @@ describe('gh', () => {
     ]);
   });
 
-  it('restricts Sentinel to PR queries, immutable comparisons and a synchronous merge pinned to one SHA', () => {
+  it('restricts Sentinel to PR queries, immutable comparisons, the log of a failed job and a synchronous merge pinned to one SHA', () => {
     const source = code.get('engine/sentinelGit.ts') ?? '';
     expect(source.match(/(?<!\.)\bexec\(/g)).toHaveLength(1);
-    expect(source).toMatch(/exec\(bin, args, \{ \.\.\.START, last: LONG, input \}\)/);
+    expect(source).toMatch(/exec\(bin, args, \{ \.\.\.START, last, input \}\)/);
+    // Each request goes through one of these two. What is asked for JSON stands below.
+    const texts = source.match(/(?<!function )\btext\([^)]*\)/g);
+    expect(texts?.map((x) => x.replace(/\s+/g, ''))).toEqual([
+      'text(args,LONG,input)',
+      "text(['api','--method','GET',path],LOG)",
+    ]);
+    expect(source.match(/\bpath = [^;]*/g)?.map((x) => x.replace(/\s+/g, ''))).toEqual([
+      'path=job&&logs++<2&&`repos/${owner}/${name}/actions/jobs/${job}/logs`',
+    ]);
     expect(
       source
         .match(/await api\(\s*\[[^\]]+\]/g)
