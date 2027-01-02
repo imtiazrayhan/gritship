@@ -12003,6 +12003,11 @@ describe('regression protection', () => {
       fixLink(dir);
       ship(at);
     };
+    /** Changes the released test on the main branch with a commit that GritShip did not make. */
+    const reword = (at: ReturnType<typeof projects>) => {
+      fs.writeFileSync(path.join(at.from, file), "it('checks the link of the docs', () => {});\n");
+      gitIn(at.from, 'commit', '--quiet', '-am', 'test: name the docs');
+    };
     const pushedTo = (at: ReturnType<typeof projects>) =>
       gitIn(at.from, 'branch', '--list', branchOf(2));
 
@@ -12055,6 +12060,80 @@ describe('regression protection', () => {
       expect(at.task(2)?.forged).toMatchObject({ held: expect.arrayContaining([lost(file)]) });
       expect(at.task(2)?.forged).not.toHaveProperty('pushed');
       expect(pushedTo(at)).toBe('');
+    });
+
+    it('pushes a change that adds the test as it was released and passes it', async () => {
+      const at = autonomous();
+      const edit = (dir: string) => {
+        write(text)(dir);
+        ship(at);
+      };
+
+      await work('thing', 2, {
+        root: at.root,
+        models: readers,
+        ask: acts({ edit }, { value: fine }).ask,
+        check: checks(green).check,
+      });
+
+      expect(at.task(2)?.forged).not.toHaveProperty('held');
+      expect(pushedTo(at)).not.toBe('');
+    });
+
+    it('pushes a change that keeps the test as a commit outside GritShip left it', async () => {
+      const at = autonomous();
+      ship(at);
+      reword(at);
+
+      await work('thing', 2, {
+        root: at.root,
+        models: readers,
+        ask: acts({ edit: fixLink }, { value: fine }).ask,
+        check: checks(green).check,
+      });
+
+      expect(at.task(2)?.forged).not.toHaveProperty('held');
+      expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true }, opened: there12 });
+      expect(pushedTo(at)).not.toBe('');
+    });
+
+    it.each([
+      ['changes it again', write('another test\n'), green],
+      ['removes it', (dir: string) => fs.rmSync(path.join(dir, file)), green],
+      ['reports no pass for it', fixLink, passed],
+    ])('keeps a change on this Mac that after such a commit %s', async (_, edit, ran) => {
+      const at = autonomous();
+      ship(at);
+      reword(at);
+
+      await work('thing', 2, {
+        root: at.root,
+        models: readers,
+        ask: acts({ edit }, { value: fine }).ask,
+        check: checks(ran).check,
+      });
+
+      expect(at.task(2)?.forged).toMatchObject({ held: expect.arrayContaining([lost(file)]) });
+      expect(at.task(2)?.forged).not.toHaveProperty('pushed');
+      expect(pushedTo(at)).toBe('');
+    });
+
+    it('asks for no correction of a waiting change that keeps the test as such a commit left it', async () => {
+      const at = autonomous();
+      ship(at);
+      reword(at);
+      const run = checks(green);
+      await work('thing', 2, { root: at.root, models, ask: tools().ask, check: run.check });
+      put(at, 2, { held: [lost(file)] });
+      const ai = acts({ value: fine });
+
+      await goOn('thing', 2, { root: at.root, models: readers, ask: ai.ask, check: run.check });
+
+      // The second reader alone.
+      expect(ai.jobs.map((job) => job.skill)).toEqual(['review']);
+      expect(at.task(2)?.forged).not.toHaveProperty('held');
+      expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true } });
+      expect(pushedTo(at)).not.toBe('');
     });
 
     it('pushes a waiting change whose hold no longer stands without asking for a correction', async () => {
@@ -12172,6 +12251,23 @@ describe('regression protection', () => {
         ask: ai.ask,
         check: checks().check,
       });
+
+      expect(ai.jobs[0]?.skill).toBe('forge');
+      expect(ai.jobs[0]?.prompt).toContain(lost(file).said);
+      expect(pushedTo(at)).toBe('');
+    });
+
+    it('takes no other version of the test when nothing says where the work began', async () => {
+      const at = autonomous();
+      ship(at);
+      reword(at);
+      const run = checks(green);
+      await work('thing', 2, { root: at.root, models, ask: tools().ask, check: run.check });
+      put(at, 2, { held: [lost(file)] });
+      gitIn(at.clone, 'update-ref', '-d', 'refs/gritship/base/task-2');
+      const ai = acts({ value: fine });
+
+      await goOn('thing', 2, { root: at.root, models: readers, ask: ai.ask, check: run.check });
 
       expect(ai.jobs[0]?.skill).toBe('forge');
       expect(ai.jobs[0]?.prompt).toContain(lost(file).said);
