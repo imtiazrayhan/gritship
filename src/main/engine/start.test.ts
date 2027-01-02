@@ -17,7 +17,6 @@ import {
   agree,
   known as helmOf,
   setAutonomy,
-  setLimit,
   tick,
   turn,
   turnBeacon,
@@ -298,7 +297,7 @@ describe('Find one bug', () => {
       expect((await addOnly(REPO, { ...io.add, root })).ok).toBe(true);
       const folder = path.join(root, 'thing');
       const one = { goal, phase: 'review', task: 1, detail: 'Review the fix.', used: 4, limit: 6 };
-      const before = { on: false, radar: false, forge: false, signal: true, limit: 2 };
+      const before = { on: false, radar: false, forge: false, signal: true, budget: false };
       put('thing', 'one.json', one);
       put('thing', 'helm.json', before);
 
@@ -873,16 +872,15 @@ describe('automatic changes and pending questions from earlier versions', () => 
     };
   };
 
-  it('reserves the last slot once when both workers are eligible for a new repo', async () => {
+  it('starts both kinds of eligible work in the same first round for a new repo', async () => {
     const { now, wrote, order, say } = await writer(add);
 
     expect(now()).toMatchObject(all);
     expect(now()).not.toHaveProperty('asks');
     expect(now().rounds).toHaveLength(1);
-    expect(now().rounds[0]).toMatchObject({ forge: { task: 1 } });
-    expect(now().capacity).toEqual({ used: 1, limit: 1 });
+    expect(now().rounds[0]).toMatchObject({ forge: { task: 1 }, content: { task: 9 } });
     expect(order).toContain('forge thing');
-    expect(wrote()).toBe(0);
+    expect(wrote()).toBe(1);
     expect(say(false)).toMatchObject(all);
   });
 
@@ -902,8 +900,7 @@ describe('automatic changes and pending questions from earlier versions', () => 
   });
 
   it('has Beacon begin at once after a yes, beside Forge', async () => {
-    const { say, now, wrote, order, root } = await writer();
-    setLimit('thing', 2, root);
+    const { say, now, wrote, order } = await writer();
 
     expect(say(true)).toMatchObject({ forge: { on: true }, content: { on: true } });
 

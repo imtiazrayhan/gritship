@@ -64,7 +64,7 @@ import {
 } from './forge';
 import type { Pull } from './github';
 import type { Camera } from './pictures';
-import { ENDS, round, setLimit, turn, turnForge, turnRadar } from './helm';
+import { ENDS, round, turn, turnForge, turnRadar } from './helm';
 import { refresh } from './project';
 import { refresh as patrol } from './sentinel';
 import type { github, Remote } from './sentinelGit';
@@ -8166,9 +8166,7 @@ describe('going on with the change that a task has', () => {
     expect(github.got).toHaveLength(1);
     expect(after.rounds[0]?.forge).toEqual({ ok: true, task: 1, end: 'pushed' });
     expect(at.log().map(({ did }) => did)).toEqual(['ended', 'began', 'began']);
-    expect(after.capacity).toEqual({ used: 1, limit: 1 });
-    expect(after.forge.next).toBeNull();
-    expect(setLimit('thing', 2, at.root).forge.next).toBe(2);
+    expect(after.forge.next).toBe(2);
   });
 });
 

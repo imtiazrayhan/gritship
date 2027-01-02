@@ -61,12 +61,12 @@ describe('the screen of Helm', () => {
     );
   });
 
-  it('shows the drain and permits an explicit choice of one, two or three changes', () => {
-    const html = drawn({ helm: { ...helm, capacity: { used: 9, limit: 1 } } });
-    expect(html).toContain('9 unfinished changes');
-    expect(html).toContain('Discovery and new assignments are paused');
-    expect(html).toContain('Unfinished change limit');
-    expect(html).toContain('<option value="3">3</option>');
+  it('offers no limit on unfinished changes', () => {
+    const counted = { capacity: { used: 9, limit: 1 as const } };
+    const html = drawn({ helm: { ...helm, ...counted } });
+    expect(html).toContain('Tasks for Forge today');
+    expect(html).not.toContain('Work in progress');
+    expect(html).not.toContain('Unfinished change limit');
   });
   it('keeps the reasons for a feature decision with links to its discussion and tasks', () => {
     const feature = {

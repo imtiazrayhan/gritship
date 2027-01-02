@@ -344,14 +344,15 @@ describe('Harbor', () => {
       },
     });
     const props = project([broken]);
-    props.state.facts.helm = { ...props.state.facts.helm!, capacity: { used: 2, limit: 1 } };
+    const counted = { capacity: { used: 2, limit: 1 as const } };
+    props.state.facts.helm = { ...props.state.facts.helm!, ...counted };
     props.ai.models = null;
     const html = renderToStaticMarkup(
       <View {...props} projects={[props.desk.project]} place={{ on: 'overview' }} />,
     );
     expect(html).toContain('Inspect checks');
     expect(html).toContain('Expected 200, received 503');
-    expect(html).toContain('2 unfinished');
+    expect(html).not.toContain('New work waits for an existing change to finish.');
     expect(html).toContain('Reconnect an AI tool');
     expect(html.indexOf('Inspect checks')).toBeLessThan(html.indexOf('Team map'));
     expect(html).not.toContain('What needs my review?');

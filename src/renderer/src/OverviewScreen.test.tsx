@@ -294,12 +294,9 @@ describe('OverviewScreen', () => {
     );
 
   it('shows the queue threshold instead of promising a time while assignments are paused', () => {
-    const html = resting({
-      discovery: { pullsPaused: 11, pullsUntil: at(25, '15:30'), area: 'Product' },
-    });
-    expect(html).toContain('11 open pull requests');
-    expect(html).toContain('fewer than five');
-    expect(html).not.toContain('Routine work can resume at');
+    const html = resting({ discovery: { pullsPaused: 26, area: 'Product' } });
+    expect(html).toContain('26 open pull requests');
+    expect(html).toContain('It resumes when fewer than ten remain.');
     expect(html).not.toContain('Forge has no ready code tasks.');
   });
 
@@ -318,12 +315,6 @@ describe('OverviewScreen', () => {
     for (const path of ['agents/beacon', 'agents/radar', 'pulls', 'tasks/7', 'tasks/12'])
       expect(html).toContain('href="#/p/thing/' + path + '"');
     expect(part(drawn({ helm: { ...facts.helm, radar: { on: true } } }), 'What’s next')).toBe('');
-  });
-
-  it('explains when the PR backlog slows routine work', () => {
-    const html = resting({ discovery: { pullsUntil: at(25, '15:30'), area: 'Product' } });
-    expect(html).toContain('Sentinel is working through open pull requests');
-    expect(html).not.toContain('Forge has no ready code tasks.');
   });
 
   it('explains pauses, failures and capacity instead of promising work during a hold', () => {

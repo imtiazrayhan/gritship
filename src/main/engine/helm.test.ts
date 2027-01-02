@@ -37,7 +37,6 @@ import {
   pick,
   round,
   setAutonomy,
-  setLimit,
   writePost,
   setQuiet,
   tick,
@@ -335,14 +334,7 @@ describe('project automation', () => {
 
   it('dispatches only selected work and applies a changed policy on the next look', async () => {
     const root = projects();
-    put(root, 'helm', {
-      limit: 3,
-      on: true,
-      forge: true,
-      content: true,
-      beacon: true,
-      radar: false,
-    });
+    put(root, 'helm', { on: true, forge: true, content: true, beacon: true, radar: false });
     put(root, 'autonomy', { mode: 'custom', automatic: ['security', 'documentation'] });
     putBoard(root, [
       old(1, { auto: true, area: 'features', priority: 'p1' }),
@@ -517,37 +509,55 @@ describe('discovery for repositories on autopilot', () => {
         }),
       }),
     );
-  it('drains unfinished changes without prospecting or assigning more work even with Sentinel off', async () => {
+  it.each([
+    ['that waits in an open pull request', queued(1)[0]!.forged],
+    [
+      'that is kept on the Mac',
+      change({ held: [{ stops: 'push', said: 'It changes a script.' }] }),
+    ],
+  ])('gives Forge the next task beside a change %s', async (_, forged) => {
     const root = projects();
-    enable(root, { beacon: false });
+    enable(root, { radar: false, beacon: false });
+    putBoard(root, [ready(1, { forged }), ready(2), ready(3, { priority: 'p1' })]);
     const forge = smith(root);
-    const radar = vi.fn(async () => boardOf('thing', root));
-    const io = { root, now, models: both, forge: forge.start, radar };
-    putBoard(root, [
-      ...queued(2),
-      ready(3),
-      ready(4, { priority: 'p1' }),
-      ready(5, { outside: { able: true }, forged: change() }),
-    ]);
-    for (let i = 0; i < 2; i++) await round('thing', io, false);
-    expect(radar).not.toHaveBeenCalled();
-    expect(forge.got).toEqual([]);
-    expect(known('thing', root, noon)).toMatchObject({
-      capacity: { used: 2, limit: 1 },
-      forge: { next: null },
-    });
-    setLimit('thing', 2, root);
-    expect(setLimit('thing', 4, root).capacity).toEqual({ used: 2, limit: 2 });
-    putBoard(root, [...queued(1), ready(3), ready(4, { priority: 'p1' })]);
-    const copy = temp('gritship-resume-');
-    fs.cpSync(root, copy, { recursive: true });
-    expect(known('thing', copy, noon)).toMatchObject({
-      capacity: { used: 1, limit: 2 },
-      forge: { next: 4 },
-    });
-    expect(setLimit('thing', 3, root).capacity).toEqual({ used: 1, limit: 3 });
+    const io = { root, now, models: both, forge: forge.start };
+    for (let i = 0; i < 3; i++) await round('thing', io, false);
+    expect(forge.got).toEqual([3, 2]);
   });
-  it('shares one slot across simultaneous assignments and counts a change only once', async () => {
+
+  it('has Radar, Beacon and the agents of the owner look for work while changes are unfinished', async () => {
+    const root = projects();
+    enable(root, { forge: false });
+    const own = {
+      id: 1,
+      name: 'Watch',
+      assignment: 'Check the prices in the docs.',
+      added: ago(900),
+    };
+    put(root, 'agents', { next: 2, agents: [{ ...own, often: 'day', last: null }] });
+    putBoard(root, queued(2), null);
+    const began: string[] = [];
+    const scan = radar(root);
+    const io: Partial<Io> = {
+      ...{ root, now, models: both, same: async () => false },
+      radar: (name) => {
+        began.push('radar');
+        return scan.start(name);
+      },
+      beacon: async () => {
+        began.push('beacon');
+        return beaconOf('thing', root);
+      },
+      agent: async () => {
+        began.push('own');
+        return agentsOf('thing', root);
+      },
+    };
+    await round('thing', io, false);
+    expect(began).toEqual(['radar', 'beacon', 'own']);
+  });
+
+  it('gives Forge and Beacon a task each in the same scheduled round', async () => {
     const root = projects();
     enable(root, { radar: false, content: true });
     putBoard(root, [ready(1), ready(2, { kind: 'content' })]);
@@ -562,12 +572,10 @@ describe('discovery for repositories on autopilot', () => {
       beacon: async () => beaconOf('thing', root),
     };
     await round('thing', io, false);
-    expect([...forge.got, ...writing.got]).toHaveLength(1);
-    expect(known('thing', root, noon).capacity).toEqual({ used: 1, limit: 1 });
-    setLimit('thing', 2, root);
-    await round('thing', io, false);
-    expect([...forge.got, ...writing.got]).toEqual([1, 2]);
+    expect(forge.got).toEqual([1]);
+    expect(writing.got).toEqual([2]);
   });
+
   it('revisits a repair seen only in merge previews and returns to Sentinel as soon as it passes', async () => {
     const root = projects();
     enable(root, { radar: false, beacon: false, starts: [start] });
@@ -690,65 +698,65 @@ describe('discovery for repositories on autopilot', () => {
       history: [],
       pulls,
     });
-    putBoard(root, [...queued(7), ready(25), ready(26, { kind: 'content' })]);
+    putBoard(root, [...queued(12), ready(25), ready(26, { kind: 'content' })]);
     const report = known('thing', root, noon);
     expect(report.discovery?.pullsPaused).toBeUndefined();
-    expect(report.discovery?.pullsUntil).toBeUndefined();
-    expect(report.capacity).toEqual({ used: 7, limit: 1 });
-    expect(report.forge.next).toBeNull();
-    expect(report.content?.next).toBeNull();
-    putBoard(root, [ready(25), ready(26, { kind: 'content' })]);
-    expect(known('thing', root, noon)).toMatchObject({
-      forge: { next: 25 },
-      content: { next: 26 },
-    });
+    expect(report.forge.next).toBe(25);
+    expect(report.content?.next).toBe(26);
     putBoard(root, [...queued(14), ready(25)]);
     expect(known('thing', root, noon).discovery?.pullsPaused).toBe(11);
   });
 
-  it('paces routine assignments in both lanes while task PRs pile up, even in full mode', () => {
+  it('gives routine work at once below the pause, however new the pull requests are', () => {
+    const root = projects();
+    enable(root, { content: true });
+    put(root, 'services', { github: true });
+    put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
+    const minuteLater = new Date(ago(-1 / 60));
+    for (const size of [5, 25]) {
+      putBoard(root, [...queued(size), ready(26), ready(27, { kind: 'content' })]);
+      const helm = known('thing', root, minuteLater);
+      expect(helm, String(size)).toMatchObject({
+        forge: { next: 26 },
+        content: { next: 27 },
+        discovery: { code: 1, content: 1, hours: 3 },
+      });
+      expect(helm.discovery, String(size)).not.toHaveProperty('pullsUntil');
+    }
+  });
+
+  it('pauses routine work of both kinds, but no repair, urgent work or task of the owner, even in full mode', () => {
     const root = projects();
     enable(root, { content: true });
     put(root, 'autonomy', { mode: 'full' });
     put(root, 'services', { github: true });
     put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
-    const queue = queued();
-    const routine = [ready(6), ready(7, { kind: 'content' })];
-    putBoard(root, [...queue, ...routine]);
+    const paused = [...queued(26), ready(27), ready(28, { kind: 'content' })];
+    putBoard(root, paused);
     expect(known('thing', root, noon)).toMatchObject({
       forge: { next: null },
       content: { next: null },
-      discovery: { pullsUntil: ago(-1), code: 0, content: 0 },
-    });
-    expect(known('thing', root, new Date(ago(-1)))).toMatchObject({
-      forge: { next: null },
-      content: { next: null },
-      capacity: { used: 5, limit: 1 },
+      discovery: { pullsPaused: 26, code: 0, content: 0 },
     });
     for (const exception of [
-      ready(8, { priority: 'p1' }),
-      ready(8, { repairs: { script: 'test', out: null } }),
-      ready(8, { by: 'you', notes: [{ by: 'helm', text: 'Ready.', at: ago(0) }] }),
+      ready(29, { priority: 'p1' }),
+      ready(29, { repairs: { script: 'test', out: null } }),
+      ready(29, { by: 'you', notes: [{ by: 'helm', text: 'Ready.', at: ago(0) }] }),
     ]) {
-      putBoard(root, [...queue, ...routine, exception]);
-      expect(known('thing', root, noon).forge.next).toBeNull();
-      expect(pick([...queue, ...routine, exception], [], 'code', [], noon, true, true)?.id).toBe(8);
+      putBoard(root, [...paused, exception]);
+      expect(known('thing', root, noon).forge.next).toBe(29);
     }
-    putBoard(root, [...queue.slice(1), ...routine]);
-    expect(known('thing', root, noon).forge.next).toBeNull();
-    putBoard(root, [...queued(35), ready(36)]);
-    expect(known('thing', root, noon).discovery?.pullsUntil).toBe(ago(-6));
-    putBoard(root, [...queue, ...routine]);
+    putBoard(root, paused);
     put(root, 'sentinel-policy', { mode: 'assisted', requirePull: true });
-    expect(known('thing', root, noon).forge.next).toBeNull();
+    expect(known('thing', root, noon).forge.next).toBe(27);
   });
 
-  it('honors the pull request delay on scheduled rounds and allows an explicit check-in', async () => {
+  it('honors the pause on scheduled rounds and allows an explicit check-in', async () => {
     const root = projects();
     enable(root, { radar: false, beacon: false });
     put(root, 'services', { github: true });
     put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
-    putBoard(root, [...queued(), ready(6)]);
+    putBoard(root, [...queued(26), ready(27)]);
     const forge = smith(root);
     const sentinel = vi.fn(async () => {});
     const io = { root, now, models: both, forge: forge.start, sentinel };
@@ -756,10 +764,10 @@ describe('discovery for repositories on autopilot', () => {
     expect(sentinel).toHaveBeenCalledOnce();
     expect(forge.got).toEqual([]);
     await round('thing', io, true);
-    expect(forge.got).toEqual([6]);
+    expect(forge.got).toEqual([27]);
   });
 
-  it('pauses routine assignments above ten PRs until fewer than five remain, even after a restart', async () => {
+  it('pauses routine assignments above 25 PRs until fewer than ten remain, even after a restart', async () => {
     const root = projects();
     enable(root, { radar: false, beacon: false });
     put(root, 'services', { github: true });
@@ -768,61 +776,54 @@ describe('discovery for repositories on autopilot', () => {
     const forge = smith(root);
     const io = { root, now: later, models: both, forge: forge.start, sentinel: async () => {} };
     const fill = (size: number, extra: Task[] = []) =>
-      putBoard(root, [...queued(size), ready(12), ready(13, { kind: 'content' }), ...extra]);
-    fill(10);
-    expect(known('thing', root, later()).forge.next).toBeNull();
+      putBoard(root, [...queued(size), ready(31), ready(32, { kind: 'content' }), ...extra]);
+    fill(25);
+    expect(known('thing', root, later()).forge.next).toBe(31);
     expect(known('thing', root, later()).discovery?.pullsPaused).toBeUndefined();
-    fill(11);
+    fill(26);
     await round('thing', io, false);
     expect(forge.got).toEqual([]);
     expect(known('thing', root, later()).discovery).toMatchObject({
-      pullsPaused: 11,
+      pullsPaused: 26,
       code: 0,
       content: 0,
     });
     const copy = temp('gritship-after-restart-');
     fs.cpSync(root, copy, { recursive: true });
-    putBoard(copy, [...queued(5), ready(12)]);
+    putBoard(copy, [...queued(10), ready(31)]);
     expect(known('thing', copy, later()).forge.next).toBeNull();
-    fill(5, [ready(14, { repairs: { script: 'test', out: null } })]);
+    fill(10, [ready(33, { repairs: { script: 'test', out: null } })]);
     await round('thing', io, false);
-    expect(forge.got).toEqual([]);
-    await round('thing', io, true);
-    expect(forge.got).toEqual([14]);
-    fill(5, [ready(15, { priority: 'p1' })]);
+    expect(forge.got).toEqual([33]);
+    fill(10, [ready(34, { priority: 'p1' })]);
     await round('thing', io, false);
-    expect(forge.got).toEqual([14]);
-    await round('thing', io, true);
-    expect(forge.got).toEqual([14, 15]);
-    fill(4);
+    expect(forge.got).toEqual([33, 34]);
+    fill(9);
     await round('thing', io, false);
-    expect(forge.got).toEqual([14, 15]);
-    fill(0);
-    await round('thing', io, false);
-    expect(forge.got).toEqual([14, 15, 12]);
-    fill(7);
+    expect(forge.got).toEqual([33, 34, 31]);
+    fill(25);
     expect(known('thing', root, later()).discovery?.pullsPaused).toBeUndefined();
   });
 
-  it('remembers a queue that first crossed ten before the same pass merged three', async () => {
+  it('remembers a queue that first crossed 25 before the same pass merged three', async () => {
     const root = projects();
     enable(root, { radar: false, beacon: false });
     put(root, 'services', { github: true });
     put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
     const forge = smith(root);
-    const fill = (size: number) => putBoard(root, [...queued(size), ready(12)]);
-    fill(8);
+    const fill = (size: number) => putBoard(root, [...queued(size), ready(27)]);
+    fill(23);
     const sentinel: Io['sentinel'] = async (_, _allowed, _correcting, schedule) => {
-      fill(11);
+      fill(26);
       schedule.listed();
-      fill(8);
+      fill(23);
     };
     const helm = await round(
       'thing',
       { root, sentinel, models: both, forge: forge.start, now: () => new Date(ago(-12)) },
       false,
     );
-    expect(helm.discovery?.pullsPaused).toBe(8);
+    expect(helm.discovery?.pullsPaused).toBe(23);
     expect(forge.got).toEqual([]);
   });
 
@@ -1068,7 +1069,7 @@ describe('discovery for repositories on autopilot', () => {
     expect(checkBase.mock.calls.map((c) => c[1])).toEqual(['test']);
   });
 
-  it('keeps independent work eligible but waits for room when a repair is blocked or waiting on a PR', () => {
+  it('keeps independent work moving when a repair is blocked or waiting on a PR', () => {
     const root = projects();
     enable(root, { content: true });
     for (const forged of [
@@ -1089,22 +1090,14 @@ describe('discovery for repositories on autopilot', () => {
       const helm = known('thing', root, noon);
       expect(helm.discovery).toMatchObject({ code: 1, content: 1, hours: 3 });
       expect(helm.discovery?.repairUntil).toBeUndefined();
-      expect(helm.forge.next).toBeNull();
-      expect(helm.content?.next).toBeNull();
-      expect(pick([broken(1), broken(2), { ...stuck, forged }, ready(4)])?.id).toBe(4);
-      expect(
-        pick(
-          [broken(1), broken(2), { ...stuck, forged }, ready(5, { kind: 'content' })],
-          [],
-          'content',
-        )?.id,
-      ).toBe(5);
+      expect(helm.forge.next).toBe(4);
+      expect(helm.content?.next).toBe(5);
     }
   });
 
   it('checks the unchanged branch once and retires an obsolete repair without passing the changes', async () => {
     const root = projects();
-    enable(root, { limit: 3, starts: [start], radar: false, beacon: false });
+    enable(root, { starts: [start], radar: false, beacon: false });
     put(root, 'autonomy', { mode: 'full' });
     putBoard(root, [broken(1), broken(2), stuck, ready(4)]);
     const checkBase = vi.fn(async () => base(true));
@@ -1132,7 +1125,7 @@ describe('discovery for repositories on autopilot', () => {
 
   it('gives a blocked repair one independent attempt, asks once, and continues with the queue', async () => {
     const root = projects();
-    enable(root, { limit: 3, starts: [start], radar: false, beacon: false });
+    enable(root, { starts: [start], radar: false, beacon: false });
     put(root, 'autonomy', { mode: 'custom', automatic: ['bugs'] });
     putBoard(root, [
       broken(1),
@@ -1423,7 +1416,7 @@ describe('discovery for repositories on autopilot', () => {
 
   it('waits after inconclusive checks and keeps other tasks moving without taking manual work', async () => {
     const root = projects();
-    enable(root, { limit: 3, radar: false, beacon: false });
+    enable(root, { radar: false, beacon: false });
     putBoard(root, [broken(1), broken(2), stuck, ready(4)]);
     const checkBase = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(base(false));
     const forge = smith(root);
@@ -1457,7 +1450,7 @@ describe('discovery for repositories on autopilot', () => {
 
   it('escalates a repeated failing check in full mode without endlessly reworking the same change', async () => {
     const root = projects();
-    enable(root, { limit: 2, starts: [start], radar: false, beacon: false });
+    enable(root, { starts: [start], radar: false, beacon: false });
     put(root, 'autonomy', { mode: 'full' });
     const failed = change({
       checks: {
@@ -1592,7 +1585,7 @@ describe('discovery for repositories on autopilot', () => {
 
   it('rotates after successful scans, backs off on empty results and resets on fresh work', async () => {
     const root = projects();
-    enable(root, { limit: 2, beacon: false });
+    enable(root, { beacon: false });
     putBoard(root, olds(8));
     const seen: string[] = [];
     const look = async (hour: number, useful = false) => {
@@ -1666,7 +1659,7 @@ describe('discovery for repositories on autopilot', () => {
 
   it('slows routine code, content and discovery for a shared failure without starving the queue', async () => {
     const root = projects();
-    enable(root, { limit: 3, content: true });
+    enable(root, { content: true });
     put(root, 'growth', { last: ranAt(1) });
     const blocked = (id: number) =>
       ready(id, {
@@ -1704,14 +1697,8 @@ describe('discovery for repositories on autopilot', () => {
     expect(content.got).toEqual([]);
     expect(scan.names).toEqual([]);
     const later = known('thing', root, new Date(ago(-5)));
-    expect(later.forge.next).toBeNull();
-    expect(later.content?.next).toBeNull();
-    expect(
-      pick([...pending, { ...repair, forged: change() }], [], 'code', [], new Date(ago(-5)))?.id,
-    ).toBe(4);
-    expect(
-      pick([...pending, { ...repair, forged: change() }], [], 'content', [], new Date(ago(-5)))?.id,
-    ).toBe(5);
+    expect(later.forge.next).toBe(4);
+    expect(later.content?.next).toBe(5);
     putBoard(root, [...pending, repair, ready(6, { priority: 'p1' })]);
     expect(known('thing', root, noon).forge.next).toBe(6);
     const owner = ready(7, { by: 'you', notes: [{ by: 'helm', text: 'Ready.', at: ago(0) }] });
@@ -2134,7 +2121,6 @@ describe('round', () => {
     });
 
     expect(helm).toEqual({
-      capacity: { used: 0, limit: 1 },
       strategy: expect.objectContaining({
         focus: 'Build',
         start: '2026-12-25',
@@ -3023,7 +3009,7 @@ describe('round with Forge', () => {
       );
     const preview = () => known('thing', root, noon).strategy!.budget!;
     putBoard(root, [ready(1), ready(2)]);
-    set(root, { limit: 2 });
+    set(root);
     stage('development');
     const before = saved(root);
     expect(preview().stage).toBe('development');
@@ -3071,7 +3057,7 @@ describe('round with Forge', () => {
   it('gives Forge the task that is next, and keeps which one and how it ended', async () => {
     const root = projects();
     putBoard(root, [ready(1), ready(2, { priority: 'p1' }), old(3, { priority: 'p1' })]);
-    set(root, { limit: 2 });
+    set(root);
     const forge = smith(root);
 
     const helm = await round('thing', ioOf(root, forge), false);
@@ -3196,7 +3182,7 @@ describe('round with Forge', () => {
       { task: 93, at: at(40 * 3_600_000) },
     ];
     // No round is left that tells of them.
-    set(root, { starts, limit: 2 });
+    set(root, { starts });
 
     expect(known('thing', root, noon).forge.today).toBe(3);
     const fourth = await round('thing', ioOf(root, forge), false);
@@ -3341,7 +3327,7 @@ describe('round with Forge', () => {
   it('retries a task that no AI could do after a wait, even after three starts', async () => {
     const root = projects();
     putBoard(root, [ready(1, { priority: 'p1' }), ready(2)]);
-    set(root, { limit: 2 });
+    set(root);
     const out = smith(root, { ok: false, at: ago(0), why: 'later', detail: 'out of quota' });
     const at = (minutes: number) => ioOf(root, out, { now: later(minutes) });
 
@@ -3543,7 +3529,6 @@ describe('round after the app was closed while Forge or Beacon worked', () => {
     const folder = path.join(root, 'thing');
     note(folder, { did: 'began', who: more.worker ?? 'forge', at: ago(3), task: 1 });
     for (const which of [turn, turnForge]) which('thing', true, root);
-    setLimit('thing', 2, root);
     return { root, folder };
   };
   /** Stands in for the work that goes on from a change: it logs its beginning and its end as the real one does. */
@@ -5101,7 +5086,7 @@ describe('an agent that fails again and again with the same fault', () => {
     expect(await runs(root, [FAULT, FAULT], undefined, 20)).toEqual([20, 21]);
   });
 
-  it('resumes after the owner resolves each held change, whatever one of its jobs met', async () => {
+  it('gets tasks on while its changes only wait for the owner, whatever one of its jobs met', async () => {
     const at2 = at(0).toISOString();
     const held = [{ stops: 'push', said: 'It changes a script of package.json.' }] as const;
     const unread = { read: false, at: at2, why: 'failed', detail: FAULT } as const;
@@ -5122,14 +5107,6 @@ describe('an agent that fails again and again with the same fault', () => {
       const forge = smith(root, change(more));
       for (const hours of [0, 1, 24, 25, 48]) {
         await round('thing', { ...ioFor(root, forge), now: () => at(hours) }, false);
-        expect(known('thing', root).forge.next).toBeNull();
-        const tasks = boardOf('thing', root).tasks;
-        putBoard(
-          root,
-          tasks.map((t) =>
-            t.forged ? { ...t, closed: { as: 'done', at: at(hours).toISOString() } } : t,
-          ),
-        );
       }
       expect(forge.got, JSON.stringify(more)).toEqual([1, 2, 3, 4, 5]);
       expect(known('thing', root).forge.stopped).toBeUndefined();
@@ -5214,7 +5191,7 @@ describe('an agent that fails again and again with the same fault', () => {
     const root = projects();
     const tasks = [1, 2, 3, 4, 5].map((id) => old(id, { auto: true }));
     putBoard(root, tasks);
-    put(root, 'helm', { limit: 2, on: true, forge: true, radar: false, rounds: [] });
+    put(root, 'helm', { on: true, forge: true, radar: false, rounds: [] });
     const look = (
       forge: { start: (name: string, id: number) => Promise<Forging> },
       hours: number,
@@ -5266,7 +5243,6 @@ describe('known', () => {
     ]);
 
     expect(known('thing', root, noon)).toEqual({
-      capacity: { used: 0, limit: 1 },
       strategy: expect.objectContaining({ focus: 'Build', start: '2026-12-25', end: '2027-01-23' }),
       on: false,
       busy: false,
@@ -5282,6 +5258,20 @@ describe('known', () => {
     });
     fs.writeFileSync(file(root, 'board'), 'not json');
     expect(known('thing', root).waits).toEqual([]);
+  });
+
+  it('reads a file that still holds a limit of unfinished changes, and drops it with the next save', () => {
+    const root = projects();
+    putBoard(root, [old(1, { auto: true, forged: change() }), old(2, { auto: true })]);
+    put(root, 'helm', { limit: 2, on: true, forge: true, rounds: [] });
+
+    const helm = known('thing', root, noon);
+
+    expect(helm).toMatchObject({ on: true, forge: { on: true, next: 2 } });
+    expect(helm).not.toHaveProperty('capacity');
+    turnRadar('thing', false, root);
+    expect(saved(root)).toMatchObject({ on: true, forge: true, radar: false });
+    expect(saved(root)).not.toHaveProperty('limit');
   });
 
   it('reads a file that was changed by hand like the answer of a model', () => {
@@ -5423,7 +5413,6 @@ describe('known', () => {
     for (const text of ['not json', '[]', '"on"', JSON.stringify({ on: 'yes', rounds: 'none' })]) {
       fs.writeFileSync(file(root, 'helm'), text);
       expect(known('thing', root, noon), text).toEqual({
-        capacity: { used: 0, limit: 1 },
         strategy: expect.objectContaining({
           focus: 'Build',
           start: '2026-12-25',
@@ -6061,15 +6050,7 @@ describe('the part of a weekly limit that is left to the owner', () => {
       null,
       name,
     );
-    const on = {
-      limit: 2,
-      on: true,
-      forge: true,
-      radar: true,
-      beacon: true,
-      signal: true,
-      rounds: [],
-    };
+    const on = { on: true, forge: true, radar: true, beacon: true, signal: true, rounds: [] };
     fs.writeFileSync(file(root, 'helm', name), JSON.stringify(on));
     const assignment = 'Check that each price in the docs is the one in the code.';
     const own = { id: 1, name: 'Watch', assignment, added: ago(900), often: 'day', last: null };
