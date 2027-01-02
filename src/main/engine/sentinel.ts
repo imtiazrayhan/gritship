@@ -1312,6 +1312,8 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     );
     const failed = !start.focused && result?.ran ? result.failedOnMerge : undefined;
     const shared = !start.focused && result?.ran ? result.failedOnBase : undefined;
+    const untested =
+      result?.ran && !result.left.length && !result.steps.some((step) => step.name === 'test');
     const passed = passedScripts(result, start.required, start.taken);
     const latest = failed || shared || passed ? (await fresh(item)).item : item;
     const end = candidate(latest, reviewing);
@@ -1394,6 +1396,14 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
           state,
           pr,
           'The ' + failed + ' check failed on the proposed merge but passed on the default branch.',
+        );
+      } else if (untested && useLocalChecks(pr, policy(folder)) && alone(latest)) {
+        // Another run gives the same answer until the project gets a test script.
+        latest.retryAfter = new Date(Date.now() + 1440 * 60_000).toISOString();
+        log(
+          state,
+          pr,
+          'The checks of the proposed merge include no tests. Sentinel cannot merge this PR without GitHub CI.',
         );
       } else log(state, pr, 'Local recheck did not pass. The original checks still apply.');
       checkpoint();
