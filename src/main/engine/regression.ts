@@ -55,9 +55,13 @@ export function passedFiles(output: string): string[] {
   return [...files];
 }
 
+// Another check that fails without the change too says nothing about it, so the test still counts.
 export function passing(checks: Checks | undefined): Step | undefined {
-  return checks?.ran && !checks.marks && !checks.left.length && checks.steps.every((s) => s.ok)
-    ? checks.steps.find((s) => s.name === 'test' && !s.empty)
+  return checks?.ran &&
+    !checks.marks &&
+    !checks.left.length &&
+    checks.steps.every((s) => s.ok || s.alone)
+    ? checks.steps.find((s) => s.name === 'test' && s.ok && !s.empty)
     : undefined;
 }
 

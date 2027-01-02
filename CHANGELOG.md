@@ -82,6 +82,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - For a PR in conflict, Sentinel also asked the worker for evidence that only a run on the merge can give. The correction could not finish, and the resolved conflict was discarded. Sentinel now asks for the resolution alone.
 - After a correction of an open PR that the worker could not finish, the next correction stopped with “Could not apply the correction safely.” Git took every file in the task folder for a local edit. GritShip now has git look at the files again before it applies a correction, and a real edit by hand still stops it.
 - Forge held a finished change for every released regression test that its work folder lacked, including tests that reached the default branch after the work began. In a fully autonomous project such a change stayed on the Mac, and each retry asked the AI to bring back a file that the change never had. Forge now asks only for a test that the work began with or that the change adds. A waiting change goes on to its checks without a correction when nothing else holds it.
+- In a project where another check fails without any change, such as a build that needs the internet, Forge counted no regression test as passed. Each fix of a defect waited for a proof that its checks already had, and after two attempts Helm asked you about it. A passing test now counts beside such a check. The release still waits as long as the other check fails.
 
 ## 0.14.0 - 2026-12-28
 
