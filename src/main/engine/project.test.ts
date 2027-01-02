@@ -34,8 +34,8 @@ afterEach(() => {
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-/** A repo with one commit, as a stand-in for the repo on GitHub. */
-function origin(): string {
+/** A stand-in for the repo on GitHub, with one commit by default. */
+function origin(withCommit = true): string {
   const dir = temp('gritship-origin-');
   const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'pipe' });
   git('init', '--quiet');
@@ -45,6 +45,7 @@ function origin(): string {
   git('config', 'commit.gpgsign', 'false');
   // A commit would start a cleanup that goes on after it, and that writes into `.git/objects`.
   git('config', 'maintenance.auto', 'false');
+  if (!withCommit) return dir;
   fs.writeFileSync(path.join(dir, 'README.md'), '# A product\n');
   git('add', '-A');
   git('commit', '--quiet', '-m', 'first');
@@ -370,6 +371,21 @@ describe('add', () => {
 
     expect(added).toMatchObject({ ok: true, project: { name: 'owner-.github' } });
     expect(list(root)).toHaveLength(1);
+  });
+
+  it('adds a previously empty repo once it has a first commit', async () => {
+    const root = freshRoot();
+    const from = origin(false);
+    const io = { root, remotes: () => [from] };
+    const link = 'github.com/owner/thing';
+
+    expect(await add(link, io)).toEqual({ ok: false, why: 'empty', detail: null });
+    expect(fs.existsSync(root)).toBe(false);
+
+    commit(from, 'README.md', '# A product\n');
+
+    expect(await add(link, io)).toMatchObject({ ok: true, project: { name: 'thing' } });
+    expect(fs.readFileSync(path.join(root, 'thing/repo/README.md'), 'utf8')).toBe('# A product\n');
   });
 
   it('says that the repo is closed to this Mac, and makes no folder', async () => {

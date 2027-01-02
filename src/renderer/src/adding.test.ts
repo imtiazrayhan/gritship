@@ -40,6 +40,7 @@ describe('problem', () => {
       'shared-folder',
       'taken',
       'access',
+      'empty',
       'offline',
       'silent',
       'busy',
@@ -68,6 +69,13 @@ describe('problem', () => {
     for (const why of ['link', 'offline', 'silent', 'failed', 'exists'] as const) {
       expect(problem(why, 'x').command, why).toBeNull();
     }
+  });
+
+  it('asks for a first commit when the repo is empty', () => {
+    expect(problem('empty', null)).toEqual({
+      text: 'This repo is empty. Push your first commit to GitHub, then add the project again.',
+      command: null,
+    });
   });
 
   it('names the project that is there already, and the folder that is in the way', () => {

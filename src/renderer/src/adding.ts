@@ -39,6 +39,10 @@ export function problem(why: Refusal, detail: string | null): Problem {
         'GitHub does not show this repo to your Mac. Check the link. If the repo is private, sign in with the GitHub CLI in Terminal, then try again.',
         'gh auth login',
       );
+    case 'empty':
+      return say(
+        'This repo is empty. Push your first commit to GitHub, then add the project again.',
+      );
     case 'offline':
       return say('GitHub gave no answer. Check your internet connection, then try again.');
     case 'silent':
