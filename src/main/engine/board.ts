@@ -2466,7 +2466,7 @@ export function mending(
       title: `Repair the check "${script}", which fails without any change`,
       priority: 'p1',
       auto: true,
-      why: `GritShip runs the script "${script}" of package.json on each change of Forge. The script fails on the repo as it is, so it says nothing about a change. Until it passes, GritShip judges each change without it, and releases none by itself.`,
+      why: `GritShip runs the script "${script}" of package.json on each change of Forge. The script fails on the repo as it is, so it says nothing about a change. Until it passes, GritShip judges each change without it. By itself it releases only a change whose pull request passed the script on GitHub.`,
       evidence:
         'GritShip ran the script on a copy of the repo without any change, shut in as every check is, and it failed. What it printed is on this task.',
       todo: 'Find out why the script fails on the repo as it is, and repair that in the repo. Make the build work offline where possible. Preserve production behavior and every check. Identify any missing resource you cannot supply.',
