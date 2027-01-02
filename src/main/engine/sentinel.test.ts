@@ -24,6 +24,7 @@ import {
 import { apart } from './diffGate';
 import { known as helm, workerStarted } from './helm';
 import { act, configure, known, pullPage, refresh } from './sentinel';
+import { entry } from './sentinelGate';
 import { github, type Remote } from './sentinelGit';
 import { policy } from './sentinelPolicy';
 import { addsAssertions } from './sentinelRecovery';
@@ -5610,6 +5611,267 @@ describe('Sentinel in a fully autonomous project', () => {
     expect(get().pulls[0]?.manual).toEqual(
       expect.arrayContaining([flagged, expect.stringContaining('Only you can merge this PR')]),
     );
+  });
+
+  describe('with a check that only GitHub can run', () => {
+    const step = (name: string, more: object = {}) => ({
+      name,
+      ok: true,
+      secs: 1,
+      out: null,
+      ...more,
+    });
+    const alone = (name: string) => step(name, { ok: false, alone: true });
+    const green = step('test');
+    const offline = [green, alone('build')];
+    const onGitHub: Remote = { ...pr, ran: ['test', 'build'] };
+    const said = apart(offline);
+    const sharedHold = { stops: 'release', said };
+    /** A PR of Forge with these checks. Each of them that fails has an open repair task. */
+    const routed = (
+      steps: ReturnType<typeof step>[] = offline,
+      row: Remote = onGitHub,
+      more: object = {},
+    ) => {
+      const p = setup();
+      const show = (row: Remote) => {
+        p.remote.list.mockResolvedValue([row]);
+        p.remote.view.mockResolvedValue(row);
+      };
+      show(row);
+      const held = [{ stops: 'release', said: apart(steps) }];
+      p.put('board', {
+        tasks: [
+          {
+            ...own,
+            forged: { ...made, checks: { ran: true, at, steps, left: [] }, held, ...more },
+          },
+          ...steps
+            .filter(({ ok }) => !ok)
+            .map(({ name }, n) => ({
+              ...own,
+              id: n + 2,
+              key: 'check-' + name,
+              forged: undefined,
+              repairs: { script: name, out: null, base: { at, commit: base, passed: false } },
+            })),
+        ],
+      });
+      const rounds = async (most = 4) => {
+        for (let n = 0; n < most && !p.remote.merge.mock.calls.length; n++) await p.tick();
+      };
+      const said = () => p.get().history.map(({ what }) => what);
+      return { ...p, show, rounds, said };
+    };
+
+    it('merges when nothing else is open, and says which check came from GitHub', async () => {
+      const { io, remote, recheck, rounds, said } = routed();
+      await rounds();
+      expect(io.review).toHaveBeenCalledOnce();
+      expect(recheck).not.toHaveBeenCalled();
+      expect(remote.merge).toHaveBeenCalledExactlyOnceWith(onGitHub, 'merge');
+      expect(said()).toContain(
+        'Sentinel requested a merge into main. GitHub ran the check build, which this Mac cannot judge.',
+      );
+    });
+
+    it('merges when GitHub ran each check that fails without the change', async () => {
+      const { remote, rounds, said } = routed([alone('lint'), green, alone('build')], {
+        ...pr,
+        ran: ['lint', 'build'],
+      });
+      await rounds();
+      expect(remote.merge).toHaveBeenCalledOnce();
+      expect(said()).toContain(
+        'Sentinel requested a merge into main. GitHub ran the checks lint and build, which this Mac cannot judge.',
+      );
+    });
+
+    it.each(['the reviewer flags it', 'the checks are of another base'])(
+      'asks for fresh evidence before the merge when %s',
+      async (why) => {
+        const older = { ran: true, at, steps: offline, left: [], against: { head, base: merged } };
+        const { io, remote, recheck, tick, get, rounds } = routed(
+          offline,
+          onGitHub,
+          why === 'the reviewer flags it' ? {} : { checks: older },
+        );
+        if (why === 'the reviewer flags it') io.review.mockResolvedValue({ ...good, owner: true });
+        await tick();
+        expect(recheck).toHaveBeenCalledOnce();
+        expect(remote.merge).not.toHaveBeenCalled();
+        expect(get().pulls[0]).toMatchObject({ rechecked: true });
+        await rounds();
+        expect(recheck).toHaveBeenCalledOnce();
+        expect(remote.merge).toHaveBeenCalledOnce();
+      },
+    );
+
+    it('takes a named check of the criterion from GitHub too', async () => {
+      const steps = [green, alone('typecheck')];
+      const p = routed(steps, { ...pr, ran: ['typecheck'] }, {});
+      const [first, ...others] = board('demo', p.root).tasks;
+      const checks = { ran: true, at, steps, left: [], against: { head, base } };
+      p.put('board', {
+        tasks: [
+          { ...first, done: 'The typecheck passes.', forged: { ...first?.forged, checks } },
+          ...others,
+        ],
+      });
+      await p.rounds();
+      expect(p.recheck).not.toHaveBeenCalled();
+      expect(p.remote.merge).toHaveBeenCalledOnce();
+    });
+
+    const incomplete = 'Local checks are incomplete or failing.';
+    const leavesOut = { stops: 'release', said: 'It leaves out tests in ui.test.ts.' };
+    const waits = { next: 'wait', shared: true };
+    it.each<[string, Parameters<typeof routed>, string, object]>([
+      ['GitHub named no check', [offline, pr], incomplete, waits],
+      ['GitHub ran other checks', [offline, { ...pr, ran: ['lint', 'test'] }], incomplete, waits],
+      ['CI failed', [offline, { ...pr, ci: 'failed' }], incomplete, waits],
+      ['CI is pending', [offline, { ...pr, ci: 'pending' }], incomplete, { next: 'wait' }],
+      ['CI is missing', [offline, { ...pr, ci: 'missing' }], incomplete, { next: 'wait' }],
+      [
+        'GitHub ran one of two such checks',
+        [[alone('lint'), green, alone('build')]],
+        incomplete,
+        waits,
+      ],
+      [
+        'another hold stops the release',
+        [offline, onGitHub, { held: [sharedHold, leavesOut] }],
+        leavesOut.said,
+        { next: 'owner' },
+      ],
+      [
+        'another check fails because of the change',
+        [[step('test', { ok: false }), alone('build')]],
+        incomplete,
+        { next: 'wait' },
+      ],
+      [
+        'the same check fails because of the change',
+        [[green, step('build', { ok: false })]],
+        incomplete,
+        { next: 'owner' },
+      ],
+      [
+        'another check ran no test',
+        [[step('test', { empty: true }), alone('build')]],
+        incomplete,
+        { next: 'wait' },
+      ],
+    ])('does not merge when %s', async (_, how, blocker, left) => {
+      const { io, remote, recheck, rounds, get } = routed(...how);
+      await rounds();
+      expect(get().pulls[0]).toMatchObject(left);
+      expect(get().pulls[0]?.blockers).toContain(blocker);
+      expect(remote.merge).not.toHaveBeenCalled();
+      expect(recheck).not.toHaveBeenCalled();
+      expect(io.repair).not.toHaveBeenCalled();
+    });
+
+    // GitHub names a check only beside green CI. The gate itself must not count on that.
+    it.each<[string, object, object]>([
+      ['CI failed', { ci: 'failed' }, {}],
+      ['CI is pending', { ci: 'pending' }, {}],
+      ['CI is missing', { ci: 'missing' }, {}],
+      [
+        'the checks of this Mac stand in for CI',
+        { ci: 'missing', ciUnavailable: 'absent' },
+        { finishRepairs: true, finishVerified: true, localChecks: true },
+      ],
+    ])('takes no check from GitHub when %s', async (_, more, extra) => {
+      const { root, folder, run, saved } = routed();
+      configure('demo', { ...grant, ...extra }, root);
+      await run();
+      const item = saved();
+      const ask = (row: object) =>
+        entry(
+          folder,
+          { ...item, pr: { ...item.pr, ...row } },
+          policy(folder),
+          board('demo', root).tasks,
+        ).blockers;
+      expect(ask({})).toEqual([]);
+      expect(ask(more)).toEqual(expect.arrayContaining([said, incomplete]));
+    });
+
+    it.each<[string, object, object, Partial<Verdict>]>([
+      ['the reviewer found a problem', {}, {}, { findings: ['Broken URL.'] }],
+      ['a conflict is open', { merge: 'conflicts' }, {}, {}],
+      [
+        'the branch must be updated',
+        { merge: 'behind' },
+        { checks: { ran: true, at, steps: offline, left: [], against: { head, base } } },
+        {},
+      ],
+    ])(
+      'waits without a correction that cannot be published when %s',
+      async (_, row, more, found) => {
+        const { root, io, remote, recheck, rounds, get } = routed(
+          offline,
+          { ...onGitHub, ...row },
+          more,
+        );
+        configure('demo', grant, root);
+        io.review.mockResolvedValue({ ...good, ...found });
+        await rounds();
+        expect(get().pulls[0]).toMatchObject({ next: 'wait' });
+        expect(io.repair).not.toHaveBeenCalled();
+        expect(recheck).not.toHaveBeenCalled();
+        expect(remote.merge).not.toHaveBeenCalled();
+      },
+    );
+
+    it('judges the repair of the check on this Mac', async () => {
+      const p = routed();
+      const [first, repair] = board('demo', p.root).tasks;
+      p.put('board', { tasks: [{ ...first, repairs: repair?.repairs }] });
+      await p.rounds();
+      expect(p.get().pulls[0]?.blockers).toContain(said);
+      expect(p.remote.merge).not.toHaveBeenCalled();
+    });
+
+    it('leaves a PR that GritShip does not manage as it is', async () => {
+      const { rounds, remote, get } = routed(offline, onGitHub, {
+        opened: { ok: true, number: 12, at },
+      });
+      await rounds();
+      expect(get().pulls[0]?.managed).toBeUndefined();
+      expect(get().pulls[0]?.blockers).toContain(said);
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+
+    it('asks GitHub which checks ran only for open PRs with a check that fails without the change', async () => {
+      const p = setup();
+      const row = (id: number, steps: object[], more: object = {}, opened: object = {}) => ({
+        ...own,
+        id,
+        key: 'task-' + id,
+        forged: {
+          ...made,
+          branch: 'gritship/task-' + id,
+          checks: { ran: true, at, steps, left: [] },
+          opened: { ok: true, number: 10 + id, at, routed: head, ...opened },
+        },
+        ...more,
+      });
+      p.put('board', {
+        tasks: [
+          row(1, offline),
+          row(2, [green]),
+          row(3, [green, step('build', { ok: false })]),
+          row(4, offline, { closed: { as: 'done', at } }),
+          row(5, offline, {}, { end: { as: 'merged', at } }),
+          row(6, [alone('lint')]),
+          { ...own, id: 7, key: 'task-7', forged: undefined },
+        ],
+      });
+      await p.run();
+      expect(p.remote.list).toHaveBeenCalledExactlyOnceWith(new Set([11, 16]));
+    });
   });
 
   describe('with a review of the other request', () => {
