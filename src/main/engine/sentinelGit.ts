@@ -6,7 +6,7 @@ import { json } from './audit';
 import { isDate, printed, PRINTED } from './board';
 import { KNOWN } from './check';
 import { prose } from './diffGate';
-import { exec, halted } from './exec';
+import { exec, halted, LEFT_OUT } from './exec';
 import { visible } from './fence';
 import { line } from './profile';
 import { target } from './project';
@@ -333,6 +333,49 @@ function failures(row: unknown, head: string) {
     .slice(0, 3);
 }
 
+/** How the common tools mark a line that names a failure. The last line of every failed step of
+ * GitHub Actions names only its exit code. */
+const MARK =
+  /\bFAIL(?:ED)?\b|^\s*[✗✘✕✖×] |\bnot ok\b|Error(?: \[\w{1,60}\])?:|\berror TS\d|^\s*\d+:\d+\s+error\b|##\[error](?!Process completed)|\bnpm (?:ERR!|error )/;
+
+/** What a failed step printed, as `printed` cuts it. Of a longer text that names failures, the
+ * first of them stay too, with the lines around: in a long run of tests a failure is seldom near
+ * the beginning or the end. */
+function aroundFailures(text: string): string {
+  // Secrets go here, before any cut. A part of one has no form by which it is masked.
+  const whole = printed(text, Infinity);
+  const all = whole.split('\n');
+  const marks = all.flatMap((row, i) => (MARK.test(row) ? [i] : []));
+  if (whole.length <= PRINTED || !marks.length) return printed(whole, PRINTED);
+  // One line alone must not take the room of all the others.
+  const rows = all.map((row) => (row.length > 500 ? [...row].slice(0, 499).join('') + '…' : row));
+  const kept = new Set<number>();
+  const gap = LEFT_OUT.length + 1;
+  let room = PRINTED - gap;
+  /** Keeps these lines if that leaves at least `rest` letters. */
+  const keep = (from: number, to: number, rest: number) => {
+    const more: number[] = [];
+    for (let i = Math.max(0, from); i < Math.min(to, rows.length); i++)
+      if (!kept.has(i)) more.push(i);
+    const size = more.reduce((sum, i) => sum + rows[i]!.length + 1, 0);
+    if (room - size < rest) return false;
+    for (const i of more) kept.add(i);
+    room -= size;
+    return true;
+  };
+  // The start says what ran. The failures get half of the room, and the end what is left.
+  for (let i = 0; i < rows.length && keep(i, i + 1, (PRINTED * 7) / 8); i++);
+  for (const i of marks) {
+    const apart = !kept.has(Math.max(0, i - 3));
+    if (!keep(i - 2, i + 6, (PRINTED * 3) / 8 + gap)) break;
+    if (apart) room -= gap;
+  }
+  for (let i = rows.length; i > 0 && keep(i - 1, i, 0); i--);
+  return rows
+    .flatMap((row, i) => (kept.has(i) ? [row] : kept.has(i - 1) ? [LEFT_OUT] : []))
+    .join('\n');
+}
+
 /** What the failed step of a job printed, out of the log of the job. `began` is when that step
  * began: one before it whose failure the workflow ignored ends in the log in the same way. */
 export function failedStep(log: string, began: unknown): string {
@@ -354,7 +397,7 @@ export function failedStep(log: string, began: unknown): string {
       break;
     }
   }
-  return printed(rows.slice(start, end).join('\n'), PRINTED);
+  return aroundFailures(rows.slice(start, end).join('\n'));
 }
 
 function status(pr: Record<string, unknown>): PullRequest['merge'] {
