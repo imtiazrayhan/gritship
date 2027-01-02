@@ -1,7 +1,7 @@
 // The settings of a project, drawn as text without a window. The parts "Mail" and "Services" have
 // their own tests, and what the sentences say is tested with their modules.
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiState } from '../../shared/ai';
 import type { Project } from '../../shared/project';
 import type { Desk, State } from './desk';
@@ -9,7 +9,14 @@ import { ABOUT, KEEPING } from './mailing';
 import { AGAIN, blocked, BUILT, follows, promise, READING } from './reading';
 import type { Measurement, SettingsTab } from './route';
 import { helm } from './agentsFixture';
+import * as page from './pressFixture';
 import { SettingsScreen } from './SettingsScreen';
+
+vi.mock('react', async (real) => (await import('./pressFixture')).holding(await real()));
+vi.mock('react/jsx-dev-runtime', async (real) =>
+  (await import('./pressFixture')).keeping(await real()),
+);
+beforeEach(page.reset);
 
 const project: Project = {
   name: 'thing',
@@ -424,6 +431,36 @@ it('keeps optional mail and service forms folded until a connection or setting i
   expect(drawn({ known: { mail: [gmail] } })).toContain(
     '<details class="shut optional-services" open="">',
   );
+});
+
+it('keeps unfinished edits when Radar replaces suggestions and evidence', async () => {
+  const show = (workflow: string, evidence: string) => {
+    const intelligence = { suggestions: { workflow }, evidence };
+    const profile = { found: { ...found, brief: { workflow: 'Pick a date' }, intelligence } };
+    return page.drawn(
+      <SettingsScreen
+        desk={{ project, acts: {} } as unknown as Desk}
+        state={{ facts: { ...facts, profile }, doing: {}, said: {} } as unknown as State}
+        ai={ready}
+      />,
+    );
+  };
+  const field = (id: string) => page.part('textarea', (props) => props.id === id);
+  show('Book a visit', 'README');
+  await page.does(field('about'), 'onChange', 'My description');
+  await page.does(field('audience'), 'onChange', 'My audience');
+  await page.does(field('brief-workflow'), 'onChange', 'My workflow');
+
+  // Draw again to include any state changes made while receiving the new profile.
+  show('Reserve a seat', 'Booking form');
+  const html = show('Reserve a seat', 'Booking form');
+  expect(html).toContain('Reserve a seat');
+  expect(html).toContain('Sources for suggestions · Booking form');
+  expect(html).not.toContain('Book a visit');
+  expect(field('about').value).toBe('My description');
+  expect(field('audience').value).toBe('My audience');
+  expect(field('brief-workflow').value).toBe('My workflow');
+  expect(button(html, 'Save changes')).not.toContain('disabled');
 });
 
 it('shows editable product facts separately from reading suggestions', () => {

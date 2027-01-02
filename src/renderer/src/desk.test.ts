@@ -604,6 +604,65 @@ describe('openDesk', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  it('shows the new suggestions in Settings once a scheduled Radar run ends', async () => {
+    const profile = {
+      ...screen().state.facts.profile!.found!,
+      about: 'A booking page.',
+      intelligence: { suggestions: { workflow: 'Choose a time' }, evidence: 'README' },
+    };
+    const known = vi.fn().mockResolvedValue({ profile, reading: false });
+    const before = ran('2026-12-20T10:00:00Z', 0, 'First scan');
+    const boards = vi.fn(async () => board([], { last: before, running: true }));
+    const desk = openDesk(project, app({ projects: { known }, board: { known: boards } }));
+    desk.listen(() => {});
+    await settle();
+    const last = ran('2026-12-21T10:00:00Z', 0, 'Next scan');
+    boards.mockResolvedValue(board([], { last }));
+    known.mockRejectedValueOnce(new Error('Profile unavailable'));
+    await vi.advanceTimersByTimeAsync(LOOK);
+    expect(desk.now().facts.board?.last).toEqual(last);
+    expect(desk.now().facts.profile?.found).toEqual(profile);
+    expect(desk.now().said.radar).toBeUndefined();
+    const previous = page(desk, { on: 'settings' });
+    expect(previous).toContain('Choose a time');
+    expect(previous).toContain('Sources for suggestions · README');
+
+    const intelligence = { suggestions: { workflow: 'Book a visit' }, evidence: 'Booking form' };
+    known.mockResolvedValue({ profile: { ...profile, intelligence }, reading: false });
+    await vi.advanceTimersByTimeAsync(LOOK);
+    const html = page(desk, { on: 'settings' });
+    expect(html).toContain('Book a visit');
+    expect(html).toContain('Sources for suggestions · Booking form');
+    expect(html).not.toContain('Choose a time');
+    expect(html).not.toContain('Sources for suggestions · README');
+    await vi.advanceTimersByTimeAsync(LOOK);
+    expect(known).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps a newer reading when the profile from a Radar run arrives late', async () => {
+    const profile = screen().state.facts.profile!.found!;
+    const newer = { ...profile, read: '2026-12-22T10:00:00Z', about: 'A new reading.' };
+    const known = vi.fn().mockResolvedValue({ profile, reading: false });
+    const read = async () => ({ ok: true, profile: newer });
+    const boards = vi.fn(async () => board([]));
+    const desk = openDesk(project, app({ projects: { known, read }, board: { known: boards } }));
+    desk.listen(() => {});
+    await settle();
+
+    const answer = later<object>();
+    known.mockReturnValue(answer.promise);
+    const last = ran('2026-12-21T10:00:00Z', 0, 'Scan');
+    boards.mockResolvedValue(board([], { last }));
+    await vi.advanceTimersByTimeAsync(LOOK);
+    expect(known).toHaveBeenCalledTimes(2);
+    desk.acts.read();
+    await settle();
+    const intelligence = { evidence: 'Old source' };
+    answer.give({ profile: { ...profile, intelligence }, reading: false });
+    await settle();
+    expect(desk.now().facts.profile?.found).toEqual(newer);
+  });
+
   it('waits for a reading that goes on, says why it failed, and is not at work after it', async () => {
     const answer = later();
     const desk = openDesk(

@@ -457,10 +457,34 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     state = { ...state, ...next };
     for (const heard of listeners) heard();
   };
+  // The first board comes with a fresh profile. Later Radar results can come from a press or Helm.
+  let checked: string | undefined;
+  const update = (facts: Partial<Facts>) => {
+    const previous = state.facts.board;
+    set({ facts: { ...state.facts, ...facts } });
+    const last = facts.board?.last;
+    if (!project.repo || !last?.ok || last.at === checked) return;
+    checked = last.at;
+    if (!previous || !state.facts.profile?.found) return;
+
+    void app.projects.known(name).then(
+      ({ profile }) => {
+        const current = state.facts.profile;
+        if (!listeners.size || checked !== last.at || !current?.found) return;
+        if (!profile?.intelligence || profile.read !== current.found.read) return;
+        const found = { ...current.found, intelligence: profile.intelligence };
+        set({ facts: { ...state.facts, profile: { ...current, found } } });
+      },
+      () => {
+        // Keep the board and the previous suggestions. The next look can try again.
+        if (checked === last.at) checked = undefined;
+      },
+    );
+  };
   /** Puts in its place what an answer to the user said. */
   const take = (facts: Partial<Facts>) => {
     stamp++;
-    set({ facts: { ...state.facts, ...facts } });
+    update(facts);
   };
   const say = <K extends keyof Said>(spot: K, what: Said[K] | null) => {
     const said = { ...state.said };
@@ -489,7 +513,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       const facts = await ask();
       // The page knows something newer than this answer, or nobody looks any more.
       if (at !== stamp || !listeners.size) return;
-      set({ facts: { ...state.facts, ...facts } });
+      update(facts);
       const why = blind[spot];
       blind[spot] = null;
       if (why && state.said[spot] === why) say(spot, null);

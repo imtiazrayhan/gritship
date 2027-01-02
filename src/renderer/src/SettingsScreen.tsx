@@ -42,8 +42,7 @@ function Understood({
   save: (words: ProfileEdit) => void;
   read: () => void;
 }) {
-  // The words as the user types them. They start again with each answer of the app, and not when
-  // it refused them: then the user goes on from what was typed.
+  // Start again after a new reading or a change to the saved words. Radar only updates suggestions.
   const [from, setFrom] = useState(found);
   const [about, setAbout] = useState(found.about);
   const [audience, setAudience] = useState(found.audience);
@@ -53,7 +52,14 @@ function Understood({
   );
   const [research, setResearch] = useState(!!found.research);
   const [topic, setTopic] = useState(found.research ?? '');
-  if (found !== from) {
+  if (
+    found.read !== from.read ||
+    found.about !== from.about ||
+    found.audience !== from.audience ||
+    found.typeOverride !== from.typeOverride ||
+    found.research !== from.research ||
+    briefKeys.some((key) => found.brief?.[key] !== from.brief?.[key])
+  ) {
     setBrief(found.brief ?? {});
     setChoice(found.typeOverride ?? 'auto');
     setResearch(!!found.research);

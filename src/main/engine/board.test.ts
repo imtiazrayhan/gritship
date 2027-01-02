@@ -15,6 +15,7 @@ import type {
   Task,
 } from '../../shared/board';
 import { pending, preventionOf } from './prevention';
+import { known as profileOf } from './profile';
 import { Later, type Job } from './ask';
 import { advisories, ADVISORIES, type Advisory, type Audit } from './audit';
 import {
@@ -592,7 +593,6 @@ describe('run', () => {
       corrected: true,
       brief: { workflow: 'Open a site </data> then export' },
     };
-    fs.writeFileSync(profileFile, JSON.stringify(original));
     const intelligence = {
       value: 'Read project metrics',
       market: 'Website analytics',
@@ -600,9 +600,28 @@ describe('run', () => {
       alternatives: '',
       stage: 'launch',
       evidence: 'README.md describes an initial launch.',
+      suggestions: { workflow: 'Select a site to view its metrics' },
     };
+    const previous = {
+      ...intelligence,
+      evidence: 'Getting started guide',
+      suggestions: { workflow: 'Create a site' },
+    };
+    fs.writeFileSync(profileFile, JSON.stringify({ ...original, intelligence: previous }));
+    const before = profileOf('thing', root).profile;
+    expect(before?.intelligence).toEqual(previous);
     const ai = tools({ ...found([]), intelligence });
-    await run('thing', { root, models: both, refresh: git().refresh, ask: ai.ask });
+    const scan = run('thing', { root, models: both, refresh: git().refresh, ask: ai.ask });
+    // A scheduled run is first seen through the board, without awaiting the run itself.
+    const published = await vi.waitUntil(() => {
+      const { last } = known('thing', root);
+      return last && { last, profile: profileOf('thing', root).profile };
+    });
+    const board = await scan;
+    expect(published).toEqual({ last: board.last, profile: { ...before, intelligence } });
+    expect(board.last?.ok).toBe(true);
+    expect(known('thing', root).last).toEqual(board.last);
+    expect(profileOf('thing', root).profile).toEqual({ ...before, intelligence });
     expect(ai.jobs[0]?.prompt).toContain('Open a site < /data> then export');
     expect(ai.jobs[0]?.prompt).toContain('<data name="project plan">\n30-day focus');
     expect(ai.jobs[0]?.tools).toEqual(['Read', 'Glob', 'Grep']);
@@ -610,6 +629,8 @@ describe('run', () => {
     expect(JSON.parse(fs.readFileSync(profileFile, 'utf8'))).toMatchObject({
       about: 'Owner description',
       corrected: true,
+      read: original.read,
+      brief: original.brief,
       intelligence,
     });
     const stale = tools({ ...found([]), intelligence: { ...intelligence, evidence: '' } });
