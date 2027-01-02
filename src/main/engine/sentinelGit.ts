@@ -58,7 +58,9 @@ const fields = (more?: Detail) => `
         ... on StatusContext { state }
         ... on CheckRun {
           status conclusion${more.billing ? ` isRequired(pullRequestNumber: ${more.number})` : ''}
-          checkSuite { app { databaseId slug } commit { oid } }${
+          checkSuite { app { databaseId slug } commit { oid }${
+            more.steps ? ' workflowRun { file { path } }' : ''
+          } }${
             more.billing
               ? `
           steps(first: 1) { totalCount }
@@ -129,8 +131,26 @@ const commands = (script: string) => [
   ...(script === 'test' ? ['npm test'] : []),
 ];
 
+/** A step that ran the command of a script to a good end, and the workflow file it ran from. */
+interface Step {
+  script: string;
+  command: string;
+  file: string;
+}
+
+// A step can have any name, and for a reusable workflow GitHub names the file of its caller. Such
+// a step passes only beside the plain line in that file, and a change of it waits for the owner.
+function workflowOf(suite: unknown) {
+  const run = isRecord(suite) && suite.workflowRun;
+  const file = isRecord(run) && run.file;
+  return isRecord(file) && typeof file.path === 'string'
+    ? /^\.github\/workflows\/([^/]+\.ya?ml)$/.exec(file.path)?.[1]
+    : undefined;
+}
+
 // A green result alone is never enough, since a deployment gives it without any script.
-function scriptsRun(rollup: unknown, head: string) {
+function stepsRun(row: unknown, head: string): Step[] {
+  const rollup = isRecord(row) && row.statusCheckRollup;
   if (
     checks(rollup) !== 'passed' ||
     !isRecord(rollup) ||
@@ -140,10 +160,11 @@ function scriptsRun(rollup: unknown, head: string) {
     !Array.isArray(rollup.contexts.nodes)
   )
     return [];
-  const ran = new Set<unknown>();
+  const steps: Step[] = [];
   for (const check of rollup.contexts.nodes as unknown[]) {
+    const file = isRecord(check) && workflowOf(check.checkSuite);
     if (
-      !isRecord(check) ||
+      !file ||
       check.__typename !== 'CheckRun' ||
       check.status !== 'COMPLETED' ||
       check.conclusion !== 'SUCCESS' ||
@@ -152,11 +173,15 @@ function scriptsRun(rollup: unknown, head: string) {
       !Array.isArray(check.named.nodes)
     )
       continue;
-    for (const step of check.named.nodes as unknown[])
-      if (isRecord(step) && step.status === 'COMPLETED' && step.conclusion === 'SUCCESS')
-        ran.add(step.name);
+    for (const step of check.named.nodes as unknown[]) {
+      if (!isRecord(step) || step.status !== 'COMPLETED' || step.conclusion !== 'SUCCESS') continue;
+      for (const script of KNOWN) {
+        const command = commands(script).find((one) => step.name === 'Run ' + one);
+        if (command) steps.push({ script, command, file });
+      }
+    }
   }
-  return KNOWN.filter((script) => commands(script).some((command) => ran.has('Run ' + command)));
+  return steps;
 }
 
 // Read line by line and not as YAML, so that whatever is unusual does not count.
@@ -175,30 +200,23 @@ function runLines(text: string) {
 }
 
 // The name of a step does not say that its failure was ignored or that it ran in another
-// folder, so the files must. One that cannot be read could say either.
-function plainScripts(folder: unknown): string[] {
-  if (!isRecord(folder) || !Array.isArray(folder.entries)) return [];
-  const files: { lines: Set<string>; altered: boolean }[] = [];
+// folder, so its file must. One that says either, or that cannot be read, is left out.
+function plainFiles(folder: unknown): Map<string, Set<string>> {
+  const files = new Map<string, Set<string>>();
+  if (!isRecord(folder) || !Array.isArray(folder.entries)) return files;
   for (const entry of folder.entries as unknown[]) {
-    if (!isRecord(entry) || typeof entry.name !== 'string') return [];
-    if (!/\.ya?ml$/.test(entry.name)) continue;
+    if (!isRecord(entry) || typeof entry.name !== 'string') return new Map();
     const file = entry.object;
     if (
-      !isRecord(file) ||
-      file.isTruncated !== false ||
-      file.isBinary !== false ||
-      typeof file.text !== 'string'
+      isRecord(file) &&
+      file.isTruncated === false &&
+      file.isBinary === false &&
+      typeof file.text === 'string' &&
+      !/continue-on-error|working-directory/.test(file.text)
     )
-      return [];
-    files.push({
-      lines: runLines(file.text),
-      altered: /continue-on-error|working-directory/.test(file.text),
-    });
+      files.set(entry.name, runLines(file.text));
   }
-  return KNOWN.filter((script) => {
-    const holds = files.filter(({ lines }) => commands(script).some((run) => lines.has(run)));
-    return holds.length && !holds.some((file) => file.altered);
-  });
+  return files;
 }
 
 // A failed check is never enough. GitHub Actions must confirm that every
@@ -318,7 +336,6 @@ function parse(row: unknown, repo: Record<string, unknown>): Remote {
     tip.parents.nodes[0].oid !== head && { base: tip.parents.nodes[0].oid, tree: tip.tree.oid };
   const merge = status(row);
   const rollup = row.statusCheckRollup;
-  const ran = scriptsRun(rollup, head);
   return {
     number,
     ...(direct && (direct.base === base ? { tree: direct.tree } : { earlier: direct })),
@@ -343,7 +360,6 @@ function parse(row: unknown, repo: Record<string, unknown>): Remote {
     body: clean(row.body, 4000),
     author: isRecord(row.author) ? clean(row.author.login, 100) || 'unknown' : 'unknown',
     ci: checks(rollup),
-    ...(ran.length && { ran }),
     ...(merge === 'clean' && rollup === null && { ciUnavailable: 'absent' as const }),
     ...(row.mergeable === 'MERGEABLE' &&
       row.mergeStateStatus === 'UNSTABLE' &&
@@ -658,10 +674,11 @@ export function github(repo: string, bin = find(), localChecks = false) {
       throw invalid();
     return project;
   }
-  /** Leaves in `ran` only what the workflow files at the head and at the base confirm. */
-  async function confirm(rows: Remote[]): Promise<Remote[]> {
-    const commits = [...new Set(rows.flatMap((pr) => (pr.ran ? [pr.head, pr.base] : [])))];
-    const plain = new Map<string, string[]>();
+  /** Names in `ran` the scripts with a step that its own file confirms at the head and the base. */
+  async function confirm(rows: Remote[], steps: Map<number, Step[]>): Promise<Remote[]> {
+    const named = rows.filter((pr) => steps.get(pr.number)?.length);
+    const commits = [...new Set(named.flatMap((pr) => [pr.head, pr.base]))];
+    const plain = new Map<string, Map<string, Set<string>>>();
     try {
       // In small groups, since the files of many commits would be too long an answer.
       while (commits.length) {
@@ -678,23 +695,27 @@ export function github(repo: string, bin = find(), localChecks = false) {
       }
     }`;
         const project = await ask(query, { owner, name });
-        for (const commit of some) plain.set(commit, plainScripts(project['c' + commit]));
+        for (const commit of some) plain.set(commit, plainFiles(project['c' + commit]));
       }
     } catch (error) {
       // The pull requests are known without the files. Only a stop has to end the work.
       if (halted()) throw error;
     }
-    return rows.map(({ ran, ...pr }) => {
-      const sure = ran?.filter((script) =>
-        [pr.head, pr.base].every((commit) => plain.get(commit)?.includes(script)),
-      );
-      return { ...pr, ...(sure?.length && { ran: sure }) };
+    return rows.map((pr) => {
+      const sure = steps
+        .get(pr.number)
+        ?.filter(({ file, command }) =>
+          [pr.head, pr.base].every((commit) => plain.get(commit)?.get(file)?.has(command)),
+        );
+      const ran = KNOWN.filter((script) => sure?.some((step) => step.script === script));
+      return { ...pr, ...(ran.length && { ran }) };
     });
   }
   return {
     /** Says which scripts GitHub ran only for the wanted numbers, since each costs a longer answer. */
     async list(wanted?: ReadonlySet<number>): Promise<Remote[]> {
       const rows = new Map<number, Remote>();
+      const found = new Map<number, Step[]>();
       const seen = new Set<string>();
       let cursor: string | null = null;
       for (;;) {
@@ -729,10 +750,11 @@ export function github(repo: string, bin = find(), localChecks = false) {
             const pr = parse(details['pr' + n], details);
             if (pr.number !== n || pr.state !== 'OPEN') throw invalid();
             rows.set(n, pr);
+            found.set(n, stepsRun(details['pr' + n], pr.head));
           }
         }
         const { hasNextPage, endCursor } = page.pageInfo;
-        if (hasNextPage === false) return confirm([...rows.values()]);
+        if (hasNextPage === false) return confirm([...rows.values()], found);
         if (
           hasNextPage !== true ||
           typeof endCursor !== 'string' ||
@@ -748,7 +770,8 @@ export function github(repo: string, bin = find(), localChecks = false) {
       const project = await query({ number, billing: localChecks, steps: true });
       const pr = parse(project.pullRequest, project);
       if (pr.number !== number) throw invalid();
-      return (await confirm([pr]))[0]!;
+      const steps = stepsRun(project.pullRequest, pr.head);
+      return (await confirm([pr], new Map([[number, steps]])))[0]!;
     },
     async diff(
       pr: PullRequest,
