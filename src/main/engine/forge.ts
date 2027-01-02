@@ -3218,7 +3218,13 @@ async function once(
       ];
       now.step = 'fix';
       const fixed = await correct(project, folder, task, { found }, models, mark, io, worker);
-      if (!('stop' in fixed)) {
+      if ('stop' in fixed) {
+        // Helm passes the reason on, and it counts no attempt that no AI did.
+        const { stop, detail } = fixed;
+        const how = { ...from.change, fixes: { made: 0, ...from.change.fixes, stop, detail } };
+        const noted = told(forged(project.name, id, how, fixed.words, io.root, worker));
+        if (!noted.ok) return noted;
+      } else {
         const kept = await keep(fixed.did, fixed.words);
         if (!kept.ok || !fixed.did.ok) return kept;
         at = fixed.did.at;
