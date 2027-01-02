@@ -241,7 +241,7 @@ export const workOf = (folder: string, id: number) => path.join(folder, 'work', 
 const adminOf = (clone: string, id: number) => path.join(clone, '.git', 'worktrees', `task-${id}`);
 
 /** git shows a change by itself here: no program from the settings of the user formats it. */
-const PLAIN = ['--no-renames', '--no-ext-diff', '--no-textconv'];
+export const PLAIN = ['--no-renames', '--no-ext-diff', '--no-textconv'];
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 /** True when the record that git keeps at `admin` is the one of this work folder. */
@@ -341,8 +341,13 @@ async function changed(
     return did.out;
   };
   if (!staged) await run(['add', '-A']);
+  return filed(await run(['diff', '--cached', '--numstat', '-z', ...PLAIN]));
+}
+
+/** The files of a change, from what `git diff --numstat -z` says of it. */
+export function filed(out: string): { files: Filed[]; more: number } {
   const counted = (said: string | undefined) => (/^\d+$/.test(said ?? '') ? Number(said) : null);
-  const all = (await run(['diff', '--cached', '--numstat', '-z', ...PLAIN]))
+  const all = out
     .split('\0')
     .filter(Boolean)
     .map((entry): Filed => {
@@ -2417,8 +2422,8 @@ async function correctionTip(
   id: number,
   head: string,
   previous?: Made,
+  pending: { base: string; tree: string; sending?: string } | undefined = previous?.repair,
 ) {
-  const pending = previous?.repair;
   const admin = adminOf(clone, id);
   if (!ours(admin, work)) return;
   const branch = await inWork(admin, work, ['symbolic-ref', 'HEAD']);
@@ -2448,6 +2453,40 @@ async function correctionTip(
   )
     return;
   return ref;
+}
+
+/**
+ * What the work folder of a task holds beside the commit `head` that GritShip published, for a
+ * record that lost that commit: null when nothing, or else the local change, as a pending correction
+ * names it. A folder that is gone is made new at that commit, which began from `from`, because
+ * nobody could check or correct the pull request without one. Undefined when anything stands in the
+ * folder that the record does not name.
+ */
+export async function beside(
+  folder: string,
+  { id, forged: change }: Task,
+  head: string,
+  from: string,
+): Promise<{ base: string; tree: string } | null | undefined> {
+  const clone = cloneOf(folder);
+  const work = workOf(folder, id);
+  try {
+    if (!fs.existsSync(work)) {
+      // Asked in the same step as the next call, which takes away what an agent made there.
+      if (atWork(folder, id)) return;
+      await make(clone, work, id, head);
+    } else if (!(await correctionTip(clone, work, id, head))) {
+      const began = await inClone(clone, ['rev-parse', '--verify', baseOf(id)]);
+      const base = commitName(began.out.trim());
+      if (!change?.ok || began.code !== 0 || !base) return;
+      const local = { base, tree: await tree(adminOf(clone, id), work) };
+      return (await correctionTip(clone, work, id, head, change, local)) ? local : undefined;
+    }
+    const noted = await inClone(clone, ['update-ref', baseOf(id), from]);
+    return noted.code === 0 ? null : undefined;
+  } catch {
+    return;
+  }
 }
 
 export const incompleteCorrection =
@@ -3553,15 +3592,7 @@ async function once(
       now.step = 'release';
       const note = (state: Released) => told(released(project.name, id, change.at, state, io.root));
       const out = await release(folder, task, sent, to.url ?? '', io, now, note);
-      // A known refusal leaves the tested head available for a PR. Never
-      // infer that a push failed from a timeout or an ambiguous response.
-      if (
-        !out.ok &&
-        ['guarded', 'moved', 'down'].includes(out.why) &&
-        fallback(folder) &&
-        route.mode === 'autonomous' &&
-        !to.script
-      ) {
+      if (refused(out) && fallback(folder) && route.mode === 'autonomous' && !to.script) {
         routePull = true;
       } else {
         kept = note(out);
@@ -4152,6 +4183,10 @@ async function send(
     return fail('failed', reason(error));
   }
 }
+
+/** A known refusal leaves the tested head available for a PR. Never infer that a push failed from a
+ * timeout or an ambiguous response. */
+export const refused = (out: Released) => !out.ok && ['guarded', 'moved', 'down'].includes(out.why);
 
 /** Why GitHub did not take a push to the main branch, from git's own words. */
 export function releaseRefusal(said: string, timedOut = false): Exclude<Unreleased, 'down'> {

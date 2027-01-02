@@ -2287,6 +2287,19 @@ export function forged(
   );
 }
 
+/** Puts back into the record of a task what it lost of its pull request. A task that changed since
+ * it was `seen` stays as it is, and so does one whose new record could not be read again. */
+export function relinked(name: string, seen: Task, did: Forged, root = projectsRoot): Changed {
+  const kept = forgedOf(did);
+  return change(name, root, (tasks) =>
+    one(tasks, seen.id, (task) =>
+      kept && JSON.stringify(task) === JSON.stringify(seen)
+        ? { ...task, forged: kept }
+        : not('gone'),
+    ),
+  );
+}
+
 /** Writes on a task how the push of the change ended that Forge made at `at`. */
 export function pushed(
   name: unknown,

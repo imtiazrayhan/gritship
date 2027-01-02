@@ -12,7 +12,15 @@ import {
 import type { Step, Task, Worker } from '../../shared/board';
 import type { Request, Sentinel, Verdict } from '../../shared/sentinel';
 import { isRecord } from './ask';
-import { checkedBase, followed, forged, known as board, mending, rechecked } from './board';
+import {
+  checkedBase,
+  followed,
+  forged,
+  known as board,
+  mending,
+  rechecked,
+  relinked,
+} from './board';
 import { apart, stillHeld } from './diffGate';
 import { focusedSteps } from './check';
 import { supported } from './criteria';
@@ -54,6 +62,7 @@ import { github, incompleteDiff, Moved, numbered, oid, type Remote } from './sen
 import {
   addsAssertions,
   matchingRepair,
+  ownPull,
   publishedAssets,
   recover,
   verifiableHolds,
@@ -1495,6 +1504,26 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     state.absent = [...absent.values()];
     state.at = new Date().toISOString();
     checkpoint();
+    const full = () => mode === 'autonomous' && autonomyOf(folder)?.mode === 'full';
+    for (const [index, item] of state.pulls.entries()) {
+      if (!full()) break;
+      const pr = rows[index]!;
+      const task = all.find((t) => branchOf(t.id) === pr.branch);
+      if (!task || item.held || pr.draft || describe(item).managed) continue;
+      const did = await ownPull(folder, repo, pr, task);
+      check();
+      if (!did || !full() || atWork(folder, task.id) || !relinked(name, task, did, root).ok)
+        continue;
+      all = tasks();
+      // Outside full autonomy only the owner can merge a PR that lost its record, as before.
+      state.pulls[index] = { ...current(pr, all, item), ownerMerge: true };
+      log(
+        state,
+        pr,
+        'Linked this PR to task #' + task.id + ' again. GritShip pushed exactly this commit.',
+      );
+      checkpoint();
+    }
     if (
       io.automatic &&
       io.workerStarted &&

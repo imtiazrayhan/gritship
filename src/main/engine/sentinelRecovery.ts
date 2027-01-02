@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Task } from '../../shared/board';
+import type { Forged, Task } from '../../shared/board';
 import { waitingForStep } from '../../shared/initiative';
 import { passedScripts, publication } from '../../shared/repairs';
 import type { Decision } from '../../shared/sentinel';
@@ -9,9 +9,22 @@ import { isDate } from './board';
 import { supported } from './criteria';
 import { stillHeld } from './diffGate';
 import { halted } from './exec';
-import { atWork, baseOf, lastReading, sentOf, testAddition, unchangedMerge, workOf } from './forge';
+import {
+  atWork,
+  baseOf,
+  beside,
+  filed,
+  lastReading,
+  PLAIN,
+  refused,
+  sentOf,
+  testAddition,
+  unchangedMerge,
+  workOf,
+} from './forge';
 import { inClone, withCloneLock } from './git';
 import { load as activity } from './log';
+import { shown } from './project';
 import { redact } from './redact';
 import { regressionId } from './regression';
 import { approvedBlobs } from './resources';
@@ -69,6 +82,96 @@ function eligible(task: Task) {
     !made.checks?.marks &&
     !made.held?.some((h) => h.stops === 'push')
   );
+}
+
+/**
+ * The record that a task should have of the open PR on its branch, in a project with full autonomy.
+ * Only a push of GritShip writes the ref of the task. So a PR whose head is exactly that commit is
+ * GritShip's own, also when the record lost it. What the record lacks comes from Git and from
+ * GitHub. It gets no checks and no review that way, so the gate asks for new ones before a merge.
+ * Undefined when nothing is missing, and when anything speaks against the proof.
+ */
+export async function ownPull(
+  folder: string,
+  repo: string,
+  pr: Remote,
+  task: Task,
+): Promise<Forged | undefined> {
+  const made = task.forged;
+  // Without a record the owner can have discarded the change, and the ref is still there then.
+  if (
+    !made ||
+    pr.fork ||
+    !pr.main ||
+    !oid(pr.head) ||
+    !oid(pr.base) ||
+    !task.auto ||
+    task.outside ||
+    task.approval ||
+    task.closed ||
+    atWork(folder, task.id)
+  )
+    return;
+  const { number, head, target } = pr;
+  const at = new Date().toISOString();
+  const sent = async (read: (...args: string[]) => Promise<string>) =>
+    (await read('rev-parse', '--verify', sentOf(task.id))) === head;
+  const known = publication(task);
+  if (known?.pushed?.ok) {
+    const { opened, pushed, released } = known;
+    if (
+      pushed.commit !== head ||
+      (pushed.base ?? target) !== target ||
+      known.cleared ||
+      (opened?.ok && (opened.end || opened.number !== number)) ||
+      (released && !refused(released))
+    )
+      return;
+    const granted = opened?.ok && (opened.routed === head || opened.existing === head);
+    if ((granted && !released) || !(await inspect(folder, repo, sent))) return;
+    const back = {
+      ...known,
+      pushed: { ...pushed, base: target },
+      opened: granted
+        ? opened
+        : { ok: true as const, at: opened?.ok ? opened.at : at, number, existing: head },
+    };
+    // The direct push did not happen, and the PR took its place.
+    delete back.released;
+    return made.ok && made.repair
+      ? { ...made, repair: { ...made.repair, published: back, existing: true } }
+      : back;
+  }
+  const { by, worker } = made;
+  if (!by || (made.ok && made.branch !== pr.branch)) return;
+  const found = await inspect(folder, repo, async (read) => {
+    if (!(await sent(read))) return;
+    const from = await read('merge-base', pr.base, head);
+    return {
+      from,
+      at: new Date(await read('show', '-s', '--format=%cI', head)).toISOString(),
+      ...filed(await read('diff', '--numstat', '-z', ...PLAIN, from, head)),
+    };
+  });
+  // A new board counts its tasks from 1 again, and the refs of the old one are still there.
+  if (!found || found.at < task.added) return;
+  const local = await beside(folder, task, head, found.from);
+  if (local === undefined) return;
+  const published = {
+    ok: true as const,
+    at: found.at,
+    by,
+    ...(worker && { worker }),
+    branch: pr.branch,
+    folder: made.ok ? made.folder : shown(workOf(folder, task.id)),
+    files: found.files,
+    more: found.more,
+    pushed: { ok: true as const, at: found.at, commit: head, base: target },
+    opened: { ok: true as const, at, number, existing: head },
+  };
+  return made.ok && local
+    ? { ...made, repair: { repo, added: task.added, published, ...local, existing: true } }
+    : published;
 }
 
 function failingTest(out: string | null) {
