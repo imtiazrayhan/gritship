@@ -6021,6 +6021,20 @@ describe('Sentinel in a fully autonomous project', () => {
       expect(p.remote.merge).toHaveBeenCalledOnce();
     });
 
+    it.each([
+      ['GitHub ran it', onGitHub, true],
+      ['GitHub did not run it', { ...pr, ran: ['test'] }, false],
+    ])('tells the reviewer about the check when %s', (_, row, told) => {
+      const { folder } = setup();
+      const checks = { ran: true as const, at, steps: offline, left: [], against: { head, base } };
+      const ours = { ...task, forged: { ...made!, checks } };
+      const { prompt } = request(folder, row, 'patch', ours, ['reader']);
+      expect(prompt).toContain('Passed on the proposed merge (exact PR head and base): test.');
+      expect(
+        prompt.includes('GitHub ran the check build on this exact PR head and it passed'),
+      ).toBe(told);
+    });
+
     it('does not merge when GitHub no longer names the check at the last read', async () => {
       const { remote, rounds } = routed();
       remote.view.mockResolvedValue(pr);
