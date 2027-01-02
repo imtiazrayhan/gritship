@@ -548,7 +548,7 @@ describe('a run of Beacon that looks for new pages', () => {
     const beacon = await run('thing', {
       root,
       models: both,
-      ask: tools({ look: pages([page(1), page(2, { auto: false })]) }).ask,
+      ask: tools({ look: pages([page(1, { page: true }), page(2, { auto: false })]) }).ask,
       refresh: git().refresh,
       suggest: engine().suggest,
     });
@@ -567,6 +567,7 @@ describe('a run of Beacon that looks for new pages', () => {
       id: 2,
       ...page(1),
       kind: 'content',
+      page: true,
       auto: false,
       outside: { able: true },
       added: beacon.topics?.at,

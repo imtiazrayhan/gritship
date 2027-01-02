@@ -6939,6 +6939,102 @@ describe('pauseAll', () => {
   });
 });
 
+describe('the new pages of one week in full autonomy', () => {
+  const page = (id: number, more: Partial<Task> = {}) =>
+    old(id, { auto: true, kind: 'content', agent: 'growth', page: true, ...more });
+  // The tests are on a Friday. Their week began on Monday the 21st at midnight UTC.
+  const monday = '2026-12-21T00:00:00.000Z';
+  const sunday = '2026-12-20T23:59:59.000Z';
+  const began = (task: number, at = ago(30)) => ({ task, at, page: true as const });
+  const three = [began(1, monday), began(2), began(3)];
+  const next = (tasks: Task[], starts: object[], full = true, at = noon) =>
+    pick(tasks, starts as Parameters<typeof pick>[1], 'content', [], at, full)?.id ?? null;
+
+  it('are three at most, and the fourth one waits for Monday while other content goes on', () => {
+    const tasks = [page(4, { priority: 'p1' }), old(5, { auto: true, kind: 'content' })];
+
+    expect(next(tasks, three.slice(1))).toBe(4);
+    expect(next(tasks, three)).toBe(5);
+    expect(next([tasks[0]!], three)).toBeNull();
+    expect(next([tasks[0]!], three, true, new Date('2026-12-28T00:00:00.000Z'))).toBe(4);
+    // The third one was begun on the Sunday before.
+    expect(next(tasks, [began(1, sunday), began(2), began(3)])).toBe(4);
+    // Code of Beacon is no page, and neither is a change to a page that the site has.
+    expect(next([page(6, { page: undefined })], three)).toBe(6);
+  });
+
+  it('hold no page back in another mode', () => {
+    expect(next([page(4)], three, false)).toBe(4);
+  });
+
+  it('count a page once, and let its next attempt begin in a full week', () => {
+    const failed = page(3, {
+      forged: { ok: false, at: ago(29), why: 'failed', detail: null },
+    });
+    const ended = { ...began(3), ended: true as const };
+
+    expect(next([failed], [began(1), began(2), ended])).toBe(3);
+    // Its second attempt is no fourth page, and a page of last week takes no place in this one.
+    expect(next([page(4)], [began(1), began(1, ago(20)), began(2)])).toBe(4);
+    expect(next([page(4)], [began(1, sunday), began(1), began(2), began(3)])).toBe(4);
+  });
+
+  const running = (root: string, tasks: Task[], contentStarts: object[]) => {
+    putBoard(root, tasks);
+    put(root, 'growth', { last: ranAt(1), topics: null });
+    put(root, 'autonomy', { mode: 'full' });
+    const on = { on: true, radar: false, forge: false, beacon: true, content: true };
+    put(root, 'helm', { ...on, contentStarts });
+  };
+
+  it('are written down when they begin', async () => {
+    const root = projects();
+    running(root, [page(1), old(2, { auto: true, kind: 'content' })], []);
+    const beacon = smith(root, change({ worker: 'beacon' }));
+    const ask = tools(new Error('No AI is asked here.')).ask;
+    const io = { root, models: both, ask, beaconWork: beacon.start, now };
+
+    await round('thing', io, false);
+    await round('thing', io, false);
+
+    expect(beacon.got).toEqual([1, 2]);
+    const { contentStarts } = saved(root) as { contentStarts: object[] };
+    expect(contentStarts).toMatchObject([{ task: 1, page: true }, { task: 2 }]);
+    expect(contentStarts[1]).not.toHaveProperty('page');
+  });
+
+  it('are named as the reason why a page waits, with the day on which it can begin', () => {
+    const root = projects();
+    running(root, [page(4), page(5), page(6, { closed: { at: ago(1), as: 'done' } })], three);
+
+    const helm = known('thing', root, noon);
+
+    expect(helm.discovery).toMatchObject({
+      content: 0,
+      pagesPaused: { tasks: [4, 5], until: '2026-12-28T00:00:00.000Z' },
+    });
+    expect(helm.content?.next).toBeNull();
+    put(root, 'autonomy', { mode: 'custom', automatic: ['seo'] });
+    expect(known('thing', root, noon).discovery).not.toHaveProperty('pagesPaused');
+  });
+
+  it('ask the owner nothing while they wait', async () => {
+    const root = projects();
+    running(root, [page(4)], three);
+    const beacon = smith(root, change({ worker: 'beacon' }));
+    const ai = tools(new Error('No AI is asked here.'));
+    const io = { root, models: both, ask: ai.ask, beaconWork: beacon.start, now };
+
+    await round('thing', io, false);
+
+    expect(beacon.got).toEqual([]);
+    expect(boardOf('thing', root).tasks).toEqual([page(4)]);
+    // A round that the owner asks for begins no fourth page either.
+    await round('thing', { ...io, beacon: async () => beaconOf('thing', root) });
+    expect(beacon.got).toEqual([]);
+  });
+});
+
 describe('content task routing and concurrent dispatch in Helm', () => {
   const codeTask = (id: number, more: Partial<Task> = {}) =>
     old(id, { auto: true, kind: 'code', ...more });

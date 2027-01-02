@@ -6,6 +6,7 @@ import type { Helm } from '../../shared/helm';
 import type { Project } from '../../shared/project';
 import type { Standing } from './counting';
 import type { State } from './desk';
+import { weekly } from './planning';
 import { trouble } from './reading';
 import type { Who } from './route';
 import {
@@ -21,6 +22,7 @@ import {
   lately,
   narrowed,
   numbered,
+  outlook,
   rests,
   since,
   span,
@@ -479,5 +481,30 @@ describe('the rest', () => {
   it('says that the log is empty, for everyone or for one agent', () => {
     expect(narrowed(null)).toBe('The agents did nothing in this project yet.');
     expect(narrowed('Beacon')).toBe('Beacon did nothing in this project yet.');
+  });
+});
+
+describe('what Helm does next', () => {
+  const due = { on: false, next: { ok: true, at: null } };
+  const giving = { on: true, next: null, today: 0, again: null };
+  const helm = (more: object = {}) =>
+    ({
+      ...{ on: true, waits: [], rounds: [], agents: [], radar: due, beacon: due, signal: due },
+      ...{ forge: { ...giving, on: false }, content: giving },
+      discovery: { area: 'search', code: 0, content: 0, hours: 1, misses: 0, ...more },
+    }) as unknown as Helm;
+  const says = (more?: object) =>
+    outlook(helm(more), [], project, ai, [], now).map(({ text }) => text);
+
+  it('says that new pages wait for the next week, and nothing of tasks that are not ready', () => {
+    const until = at(28, '00:00');
+
+    expect(says()).toContain('Beacon has no ready content tasks.');
+    const lines = says({ pagesPaused: { tasks: [7, 9], until } });
+    expect(lines).toContain(
+      `Beacon began three new pages this week, the most for one week. 2 more wait until ${weekly(until)}.`,
+    );
+    expect(lines).not.toContain('Beacon has no ready content tasks.');
+    expect(says({ pagesPaused: { tasks: [7], until } }).join()).toContain('1 more waits until');
   });
 });

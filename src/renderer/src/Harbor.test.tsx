@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Task } from '../../shared/board';
 import type { Draft } from '../../shared/signal';
 import { at, screen, task, website } from './agentsFixture';
+import { weekly } from './planning';
 import { View } from './Project';
 import { reviewQueue } from './ReviewQueue';
 import { Studio } from './Studio';
@@ -263,6 +264,25 @@ describe('Harbor', () => {
     expect(daily).toContain('Refresh the help page');
     expect(daily).toContain('No start time yet');
     expect(daily).not.toContain('>In progress<');
+  });
+
+  it('says of a new page that it waits for the next week, and when it can start', () => {
+    const page = { auto: true, kind: 'content', agent: 'growth', page: true } as const;
+    const props = project([task(4, page), task(5, { auto: true, kind: 'content' })]);
+    const until = at('01:00', 28);
+    const helm = props.state.facts.helm!;
+    props.state.facts.helm = {
+      ...helm,
+      content: { ...helm.forge, on: true },
+      discovery: {
+        ...{ area: 'search', code: 0, content: 1, hours: 1, misses: 0 },
+        pagesPaused: { tasks: [4], until },
+      },
+    };
+    const daily = home(props).split('<summary>Project details and reports</summary>')[0]!;
+    const waits = `Three new pages began this week · Next start ${weekly(until)}`;
+    expect(daily.split(waits)).toHaveLength(2);
+    expect(daily).toContain('No start time yet');
   });
 
   it('uses the latest release event for the last visit, with revision separate from availability', () => {

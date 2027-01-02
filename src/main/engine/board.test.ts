@@ -33,6 +33,7 @@ import {
   look,
   looked,
   mending,
+  newPage,
   NOTE,
   NOTES,
   OPEN,
@@ -1593,6 +1594,36 @@ describe('known', () => {
       ['added', 'at', 'by', 'ok', 'summary'].sort(),
     );
     expect(board.last?.ok === true && board.last.summary).toHaveLength(300);
+  });
+
+  it('reads the mark of a new page on a content task of Beacon alone', () => {
+    const root = projects();
+    const beacons = { agent: 'growth', kind: 'content' } as const;
+    putBoard(root, {
+      tasks: [
+        old(1, { ...beacons, page: true }),
+        old(2, { ...beacons, kind: 'code', page: true }),
+        old(3, { kind: 'content', page: true }),
+        old(4, { ...beacons, by: 'you', page: true }),
+        { ...old(5, beacons), page: 'yes' },
+      ],
+      last: null,
+    });
+
+    const { tasks } = known('thing', root);
+
+    expect(tasks.map(({ id, page }) => [id, page])).toEqual([
+      [1, true],
+      [2, undefined],
+      [3, undefined],
+      [4, undefined],
+      [5, undefined],
+    ]);
+    expect(tasks.map(newPage)).toEqual([true, false, false, false, false]);
+    // The web job proposed nothing else, before there was a mark.
+    const before = old(6, { agent: 'growth', outside: { able: true } });
+    expect(newPage(before)).toBe(true);
+    expect(newPage({ ...before, kind: 'code' })).toBe(false);
   });
 
   it('shows the way a run ended only when it is one that a run can end', () => {
