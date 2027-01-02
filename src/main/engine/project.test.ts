@@ -103,6 +103,18 @@ describe('target', () => {
     }
     expect(target('git@github.com:Owner/my.repo-1.git')).toEqual({ ...repo, ssh: true });
     expect(target('ssh://git@github.com/Owner/my.repo-1')).toEqual({ ...repo, ssh: true });
+    expect(target('ssh://git@github.com:22/Owner/my.repo-1.git')).toEqual({ ...repo, ssh: true });
+  });
+
+  it('rejects SSH URLs with an incomplete path or an unsupported port or host', () => {
+    for (const link of [
+      'ssh://git@github.com:22/Owner',
+      'ssh://git@github.com:2222/repo',
+      'ssh://git@github.com:2222/Owner/repo.git',
+      'ssh://git@gitlab.com:22/Owner/repo.git',
+    ]) {
+      expect(target(link).kind, link).toBe('none');
+    }
   });
 
   it('says so when a GitHub link names no repo', () => {

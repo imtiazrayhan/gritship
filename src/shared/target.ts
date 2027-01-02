@@ -25,7 +25,9 @@ export function target(link: unknown): Target {
   const text = link.trim();
   if (!text || text.length > MAX_LINK_LENGTH || /\s/.test(text)) return none('link');
 
-  const ssh = text.match(/^(?:ssh:\/\/)?git@github\.com[:/]([^/]+)\/([^/]+?)\/?$/i);
+  const ssh = text.match(
+    /^(?:git@github\.com[:/]|ssh:\/\/git@github\.com(?::22)?\/)([^/]+)\/([^/]+?)\/?$/i,
+  );
   if (ssh?.[1] && ssh[2]) return repoTarget(ssh[1], ssh[2], true);
 
   let url: URL;
