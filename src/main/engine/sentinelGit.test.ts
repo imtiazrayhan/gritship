@@ -427,6 +427,21 @@ describe('the GitHub requests of Sentinel', () => {
         'repos/owner/site/actions/jobs/2/logs',
       ]);
     });
+    it('reports a job with a failed step before the ones that were cancelled for it', async () => {
+      const steps = {
+        nodes: [{ name: 'Run npm test', conclusion: 'CANCELLED', startedAt: began }],
+      };
+      const cancelled = [1, 2, 3].map((n) =>
+        job({ name: `Job ${n}`, databaseId: n, conclusion: 'CANCELLED', steps }),
+      );
+      const logs = answers(rolled(...cancelled, job({ name: 'Job 4', databaseId: 4 })));
+      const found = await api.failed(pr);
+      expect(found.map(({ name }) => name)).toEqual(['Job 4', 'Job 1', 'Job 2']);
+      expect(found[0]).toMatchObject({ step: 'Run npm test', out: printed });
+      expect(logs().map(([, args]) => args.at(-1))).toEqual([
+        'repos/owner/site/actions/jobs/4/logs',
+      ]);
+    });
     it('makes a request only from a job number, whatever else GitHub answers', async () => {
       const ids = [0, -1, 1.5, 2 ** 53, '7', '7/../../../user', null, undefined, { id: 7 }];
       for (const databaseId of ids) {
