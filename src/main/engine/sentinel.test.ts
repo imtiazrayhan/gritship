@@ -7283,3 +7283,75 @@ describe('a PR with files that a command of the site wrote', () => {
     }
   });
 });
+
+describe('a PR of GritShip that changes the database', () => {
+  const database = {
+    stops: 'release',
+    said: 'It changes the database, in schema.sql. An undo of the release does not undo that.',
+  };
+  const supported: Verdict = {
+    ...good,
+    criteria: [{ criterion: task.done, status: 'supported', evidence: 'schema.sql' }],
+  };
+
+  it.each(
+    ['with green CI', 'with the checks of this Mac in place of CI'].flatMap((ci) =>
+      // Forge leaves no mark on a PR with a hold. The log proves that it is GritShip's own.
+      ['none', 'existing', 'routed'].map((mark) => [ci, mark] as const),
+    ),
+  )('merges with full autonomy %s only without that hold (mark: %s)', async (ci, mark) => {
+    const local = ci !== 'with green CI';
+    // Without CI nothing merges a PR that has no mark, so that one has no counterpart.
+    for (const held of local && mark === 'none' ? [[database]] : [[], [database]]) {
+      const p = archived({ file: 'schema.sql', before: 'old\n', after: 'new\n' });
+      const { root, row, made, put, get, io, remote, recheck } = p;
+      if (local) Object.assign(row, { ci: 'missing', ciUnavailable: 'absent' });
+      put('autonomy', { mode: 'full' });
+      put('activity', {
+        entries: [
+          { did: 'ended', who: 'forge', at, task: task.id, end: 'pushed', pull: row.number },
+        ],
+      });
+      const files = [{ path: 'schema.sql', added: 1, removed: 1 }];
+      const opened = { ...made.opened, ...(mark !== 'none' && { [mark]: row.head }) };
+      put('board', {
+        tasks: [{ ...task, forged: { ...made, files, opened, ...(held.length && { held }) } }],
+      });
+      configure(
+        'demo',
+        {
+          mode: 'autonomous',
+          requirePull: true,
+          repairForReview: true,
+          finishRepairs: true,
+          finishVerified: true,
+          ...(local && { localChecks: true }),
+        },
+        root,
+      );
+      io.review.mockResolvedValue(supported);
+      for (let n = 0; n < 6 && !remote.merge.mock.calls.length; n++)
+        await refresh('demo', {
+          ...io,
+          automatic: () => true,
+          workerStarted,
+          recheck,
+          checkRepair: async () => made.checks!,
+        });
+
+      expect(io.review).toHaveBeenCalled();
+      if (!held.length) {
+        expect(remote.merge).toHaveBeenCalledExactlyOnceWith(row, 'merge');
+        continue;
+      }
+      expect(remote.merge).not.toHaveBeenCalled();
+      expect(io.repair).not.toHaveBeenCalled();
+      expect(get().pulls[0]).toMatchObject({
+        next: 'owner',
+        managed: mark === 'routed' ? 'routed' : 'existing',
+        review: { findings: [] },
+        blockers: expect.arrayContaining([database.said]),
+      });
+    }
+  });
+});

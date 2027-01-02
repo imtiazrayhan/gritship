@@ -112,6 +112,28 @@ describe('standing', () => {
     expect(standing(one, none)?.kind).toBe('change');
   });
 
+  it('waits for the owner with an open PR that changes the database', () => {
+    const head = 'a'.repeat(40);
+    const one = task(1, {
+      auto: true,
+      forged: made({
+        held: [
+          {
+            stops: 'release',
+            said: 'It changes the database, in schema.sql. An undo of the release does not undo that.',
+          },
+        ],
+        opened: { ok: true, at: at(20), number: 12 },
+        pushed: { ok: true, at: at(20), commit: head, base: 'main' },
+      }),
+    });
+    // Sentinel leaves a PR for the owner out of its work.
+    const now = facts([one], { helm: { waits: [], sentinel: { work: [] } } as never });
+    expect(standing(one, now)).toEqual({ kind: 'change', text: 'Change to review', tone: 'blue' });
+    expect(waitsForYou(now)).toEqual([one]);
+    expect(totalWaiting(now)).toBe(1);
+  });
+
   it('keeps repairs on the board without counting them as owner approvals', () => {
     const one = task(1, { forged: made({ checks: broken }) });
     const two = task(2, { auto: true, approval: true });
