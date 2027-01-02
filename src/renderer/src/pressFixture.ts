@@ -12,19 +12,21 @@ import { renderToStaticMarkup } from 'react-dom/server';
 type Props = Record<string, unknown>;
 type Make = (type: unknown, props: Props, ...rest: unknown[]) => unknown;
 
-const states: unknown[] = [];
+const states = new Map<string, unknown>();
 const parts: { type: string; props: Props }[] = [];
-let turn = 0;
+let drawing = false;
 
-/** React with states that stay. A screen must ask for the same ones in each drawing of a test. */
-export const holding = (react: object) => ({
+/** React's server IDs keep each state in its place when a sibling appears before it. */
+export const holding = (react: Pick<typeof import('react'), 'useId' | 'useState'>) => ({
   ...react,
   useState: (first: unknown) => {
-    const at = turn++;
-    if (!(at in states)) states[at] = typeof first === 'function' ? first() : first;
-    const put = (next: unknown) =>
-      void (states[at] = typeof next === 'function' ? next(states[at]) : next);
-    return [states[at], put];
+    if (!drawing) return react.useState(first);
+    const id = react.useId();
+    if (!states.has(id)) states.set(id, typeof first === 'function' ? first() : first);
+    const put = (next: unknown) => {
+      states.set(id, typeof next === 'function' ? next(states.get(id)) : next);
+    };
+    return [states.get(id), put];
   },
 });
 
@@ -45,14 +47,17 @@ export const keeping = (runtime: Record<string, unknown>) => {
 };
 
 export const drawn = (what: ReactNode): string => {
-  turn = 0;
   parts.length = 0;
-  return renderToStaticMarkup(what).replaceAll('&quot;', '"').replaceAll('&#x27;', "'");
+  drawing = true;
+  try {
+    return renderToStaticMarkup(what).replaceAll('&quot;', '"').replaceAll('&#x27;', "'");
+  } finally {
+    drawing = false;
+  }
 };
 /** Forgets the states of the test before. Called before each test. */
 export const reset = () => {
-  turn = 0;
-  states.length = 0;
+  states.clear();
 };
 
 /** The props of one part of the last drawing. */
