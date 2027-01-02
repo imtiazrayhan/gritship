@@ -3010,6 +3010,17 @@ describe('mending', () => {
     expect(task?.todo).not.toContain('change nothing');
   });
 
+  it('says on the task how a change can still be released while the check fails', () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(1)], last: null });
+
+    mending('thing', 'build', out, 'claude', root);
+
+    expect(known('thing', root).tasks[1]?.why).toBe(
+      'GritShip runs the script "build" of package.json on each change of Forge. The script fails on the repo as it is, so it says nothing about a change. Until it passes, GritShip judges each change without it. By itself it releases only a change whose pull request passed the script on GitHub.',
+    );
+  });
+
   it('files no second task while one is open, or after the owner did not want it', () => {
     const root = projects();
     const has = (...tasks: Task[]) => {
