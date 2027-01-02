@@ -17,6 +17,12 @@ export function repairedAt(task: Task, target?: string) {
   if (change.opened?.ok) return change.opened.end?.at;
 }
 
+/** This Mac cannot judge a check that fails without the change too. GitHub's own run of it can.
+ * `taken` names the checks for which that run counts. */
+export function judgedByGitHub(step: Step, taken: readonly string[]) {
+  return !step.ok && !!step.alone && !step.empty && taken.includes(step.name);
+}
+
 /** Both the proposed merge and a subsequent branch update must pass every original check. */
 export function passedAgain(
   before: Checks | undefined,
@@ -36,6 +42,7 @@ export function passedAgain(
 export function passedScripts(
   after: Checks | null | undefined,
   required: readonly string[],
+  taken: readonly string[] = [],
 ): after is Extract<Checks, { ran: true }> {
   return !!(
     after?.ran &&
@@ -43,7 +50,7 @@ export function passedScripts(
     !after.left.length &&
     !after.marks &&
     !after.workflow &&
-    after.steps.every((s) => s.ok && !s.empty) &&
+    after.steps.every((s) => (s.ok && !s.empty) || judgedByGitHub(s, taken)) &&
     required.every((name) => after.steps.some((s) => s.name === name))
   );
 }

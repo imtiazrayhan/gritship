@@ -4552,7 +4552,8 @@ export async function unchangedMerge(clone: string, head: string, base: string, 
   return tree && (await samePatch(clone, head, base, tree, original)) ? tree : undefined;
 }
 
-/** Check the proposed merge in the normal sandbox. Neither checkout is changed. */
+/** Check the proposed merge in the normal sandbox. Neither checkout is changed. `taken` names the
+ * checks that GitHub ran on the PR. One that also fails on the default branch does not end the run. */
 export async function checkPull(
   name: string,
   id: number,
@@ -4562,6 +4563,7 @@ export async function checkPull(
   io: Partial<Io> = {},
   focused = false,
   compare = false,
+  taken: readonly string[] = [],
 ): Promise<
   | (Checks & {
       regression?: Made['regression'];
@@ -4594,11 +4596,20 @@ export async function checkPull(
   const index = path.join(admin, 'gritship-preview-index');
   const tasks = boardOf(project.name, at.root).tasks;
   const task = tasks.find((task) => task.id === id);
+  const onBase = new Map<string, Awaited<ReturnType<typeof checkBase>>>();
   const result = await at.check((to) => copy(admin, work, to, tree, undefined, index), {
     report: true,
     ...suites(tasks, task),
     verify: task?.done,
     focused,
+    ...(taken.length && {
+      alone: async (script) => {
+        if (!taken.includes(script)) return false;
+        const end = await checkBase(name, script, active, io);
+        onBase.set(script, end);
+        return end?.commit === base && !end.step.ok;
+      },
+    }),
   });
   if (focused || !active()) return result;
   // A failed sandbox or a broken default branch is not a reason to rewrite each PR.
@@ -4611,14 +4622,14 @@ export async function checkPull(
     !result.workflow &&
     KNOWN.some((name) => name === failed.name)
   ) {
-    const baseline = await checkBase(name, failed.name, active, io);
+    const baseline = onBase.get(failed.name) ?? (await checkBase(name, failed.name, active, io));
     if (!baseline || baseline.commit !== base || !active()) return result;
     return baseline.step.ok
       ? { ...result, failedOnMerge: failed.name }
       : { ...result, failedOnBase: baseline.step };
   }
   const checks =
-    compare && passedScripts(result, []) && (await samePatch(clone, head, base, tree))
+    compare && passedScripts(result, [], taken) && (await samePatch(clone, head, base, tree))
       ? { ...result, samePatch: true as const, checkedTree: tree }
       : result;
   if (!missingRegression(task) || !active()) return checks;
