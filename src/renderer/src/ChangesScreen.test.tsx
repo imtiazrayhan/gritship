@@ -24,7 +24,9 @@ const task = (id: number, when: string, forged: object, more: object = {}) => ({
   ...more,
 });
 const read = { read: true, found: [], then: null };
-const live = (test: string, more: object = {}) => ({ released: { ok: true, test, ...more } });
+const live = (test: string | null, more: object = {}) => ({
+  released: { ok: true, test, ...more },
+});
 const tasks = [
   task(
     3,
@@ -121,6 +123,21 @@ describe('ChangesScreen', () => {
         '16 December',
       ],
     ]);
+  });
+
+  it('shows a failed startup check as a release failure without an undo', () => {
+    const down = task(4, at(21), {
+      checks: checks(true),
+      ...live(null, { seen: { at: at(22), up: false } }),
+    });
+    const up = task(3, at(16), {
+      checks: checks(true),
+      ...live(null, { seen: { at: at(17), up: true } }),
+    });
+    const html = drawn({ board: { tasks: [down, up] } });
+
+    expect(numbers(html)).toContainEqual(['Stopped', '1', 'The release failed on task 4']);
+    expect(rows(html).map((row) => row[5])).toEqual(['Release failed', 'Released']);
   });
 
   it('shows the eight newest changes, and then how many more there are', () => {
