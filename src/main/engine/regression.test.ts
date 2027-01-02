@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import type { Task } from '../../shared/board';
+import { describe, expect, it } from 'vitest';
+import type { Checks, Step, Task } from '../../shared/board';
 import { protectedTests, passedFiles, reproduced, regressionId, passing } from './regression';
 
 const file = 'src/gritship-regression-1.test.ts';
@@ -54,6 +54,30 @@ it('requires a clean baseline and a matching assertion failure', () => {
     fail + ' cannot find module',
   ])
     expect(red(msg)).toBe(false);
+});
+describe('the proof that a test passed', () => {
+  const test: Step = { name: 'test', ok: true, secs: 1, out: null, regressions: [file] };
+  const build: Step = { name: 'build', ok: false, secs: 1, out: 'offline' };
+  const ran = (steps: Step[], left: string[] = []): Checks => ({
+    ran: true,
+    at: '2026-12-28T12:00:00Z',
+    steps,
+    left,
+  });
+  it('counts beside another check that fails without the change too', () => {
+    expect(passing(ran([test, { ...build, alone: true }]))?.regressions).toEqual([file]);
+  });
+  it('does not count beside a check that failed because of the change', () => {
+    expect(passing(ran([test, build]))).toBeUndefined();
+  });
+  it('is missing when the test itself fails, with or without the change', () => {
+    const red: Step = { ...test, ok: false, out: 'FAIL' };
+    expect(passing(ran([red]))).toBeUndefined();
+    expect(passing(ran([{ ...red, alone: true }]))).toBeUndefined();
+  });
+  it('is missing when a check was left out', () => {
+    expect(passing(ran([test, { ...build, alone: true }], ['lint']))).toBeUndefined();
+  });
 });
 it('keeps regression protection after a failed rollback but retires it after a successful undo', () => {
   const regression = { file, blob: 'a'.repeat(40) };

@@ -11379,6 +11379,78 @@ describe('regression protection', () => {
     });
   });
 
+  describe('beside a check that fails without the change too', () => {
+    const needsPass =
+      'The fix needs one new regression test with a passing result from the test reporter.';
+    /** Has Forge fix a defect with a new test in a project in which one script always fails. */
+    const fix = async (broken: 'test' | 'build') => {
+      const at = projects([old(1, { kind: 'code', defect: true })]);
+      const check: Io['check'] = async (fill, asked = {}) => {
+        const to = temp('gritship-beside-');
+        await fill(to + path.sep);
+        const fixed = fs.readFileSync(path.join(to, 'README.md'), 'utf8').includes('/docs');
+        const added = fs.existsSync(path.join(to, file));
+        const steps: Step[] = [];
+        for (const name of asked.only ?? ['test', 'build']) {
+          const out =
+            name === broken
+              ? 'getaddrinfo ENOTFOUND'
+              : name === 'test' && added && !fixed
+                ? 'FAIL ' + file + ' > checks the link\nAssertionError: expected /docs'
+                : null;
+          const alone = out !== null && (await asked.alone?.(name)) === true;
+          const listed = name === 'test' && out === null && added;
+          steps.push({
+            name,
+            ok: out === null,
+            secs: 1,
+            out,
+            ...(alone && { alone: true as const }),
+            ...(listed && { regressions: [file] }),
+          });
+        }
+        return { ran: true, at: passed.at, steps, left: [] };
+      };
+      const ai = tools((dir) => {
+        fixLink(dir);
+        fs.writeFileSync(
+          path.join(dir, file),
+          "it('checks the link',()=>expect(link()).toBe('/docs'));\n",
+        );
+      });
+      await work('thing', 1, { root: at.root, models, ask: ai.ask, check });
+      return at;
+    };
+
+    it('counts the pass of the new test, and keeps the hold of the other check', async () => {
+      const at = await fix('build');
+      const made = at.task(1)?.forged;
+      expect(made?.ok && made.held).toEqual([
+        {
+          stops: 'release',
+          said: 'The check build fails without this change too, so it says nothing about it.',
+        },
+      ]);
+      const blob = gitIn(at.folder(1), 'rev-parse', ':' + file);
+      expect(made).toMatchObject({ regression: { file, blob } });
+    });
+
+    it('asks for a pass when the test itself is that check', async () => {
+      const at = await fix('test');
+      const made = at.task(1)?.forged;
+      expect(made).toMatchObject({
+        checks: {
+          steps: [
+            { name: 'test', ok: false, alone: true },
+            { name: 'build', ok: true },
+          ],
+        },
+        held: expect.arrayContaining([{ stops: 'release', said: needsPass }]),
+      });
+      expect(made).not.toHaveProperty('regression');
+    });
+  });
+
   describe('of a test that another task released', () => {
     const text = "it('checks the link', () => {});\n";
     /** As the boards of users hold it: a change can wait with it since an earlier version. */
@@ -11500,6 +11572,25 @@ describe('regression protection', () => {
       expect(ai.jobs.map((job) => job.skill)).toEqual(['review']);
       expect(at.task(2)?.forged).not.toHaveProperty('held');
       expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true }, opened: there12 });
+      expect(pushedTo(at)).not.toBe('');
+    });
+
+    it('pushes a change that keeps the test and passes it while the build fails without any change', async () => {
+      const at = autonomous();
+      ship(at);
+      const offline = { name: 'build', ok: false, secs: 1, out: 'offline', alone: true as const };
+
+      await work('thing', 2, {
+        root: at.root,
+        models: readers,
+        ask: acts({ edit: fixLink }, { value: fine }).ask,
+        check: checks({ ...green, steps: [...green.steps, offline] }).check,
+      });
+
+      const made = at.task(2)?.forged;
+      expect(made?.ok && made.held).toEqual([
+        { stops: 'release', said: expect.stringContaining('The check build fails without') },
+      ]);
       expect(pushedTo(at)).not.toBe('');
     });
 
