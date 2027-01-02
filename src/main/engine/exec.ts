@@ -67,7 +67,8 @@ export interface ExecOptions {
   first?: number;
   /**
    * Gets each whole line of the standard output as it comes. A tool that works for minutes
-   * says in its lines what it does now. What this throws is dropped.
+   * says in its lines what it does now. What this throws is dropped. A line of more than 64 MB
+   * is left out, all of it: a part of it must not pass for the line.
    */
   heard?: (line: string) => void;
   /**
@@ -177,9 +178,9 @@ export function stopAll(): void {
 export const LEFT_OUT = '[The middle is left out here.]';
 
 /**
- * The letters of a stream that are kept when nobody said how many. A text of more than 512 MB is
- * an error in V8. It would come in the middle of the reading, where nothing catches it, and end
- * the app.
+ * The letters of a stream that are kept when nobody said how many, and of a line that is handed
+ * on. A text of more than 512 MB is an error in V8. It would come in the middle of the reading,
+ * where nothing catches it, and end the app.
  */
 const MOST = 64 * 1024 * 1024;
 
@@ -515,8 +516,9 @@ export function exec(
       flooded = true;
       stop();
     };
-    // The end of the output that is no whole line yet.
-    let open = '';
+    // The end of the output that is no whole line yet. Null from where that line is too long until
+    // its end comes.
+    let open: string | null = '';
     const hear = (line: string) => {
       try {
         heard?.(line);
@@ -535,14 +537,14 @@ export function exec(
       if ((!heard && !nextInput) || flooded) return;
       // A long line comes in many pieces. It is put together once, at its end, or each piece
       // would copy all of the line that came before it.
-      const end = text.lastIndexOf('\n');
-      if (end < 0) {
-        open += text;
-        return;
-      }
-      const lines = (open + text.slice(0, end)).split('\n');
-      open = text.slice(end + 1);
-      lines.forEach(hear);
+      text.split('\n').forEach((part, n) => {
+        // A line break stands before each part but the first.
+        if (n > 0) {
+          if (open !== null) hear(open);
+          open = '';
+        }
+        open = open === null || open.length + part.length > MOST ? null : open + part;
+      });
     });
     child.stderr.setEncoding('utf8').on('data', (text: string) => take('err', text));
     // A program that ends without reading its input is no failure of ours.
