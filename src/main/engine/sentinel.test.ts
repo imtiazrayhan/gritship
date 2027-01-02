@@ -5824,32 +5824,220 @@ describe('Sentinel in a fully autonomous project', () => {
       expect(ask(more)).toEqual(expect.arrayContaining([said, incomplete]));
     });
 
-    it.each<[string, object, object, Partial<Verdict>]>([
-      ['the reviewer found a problem', {}, {}, { findings: ['Broken URL.'] }],
-      ['a conflict is open', { merge: 'conflicts' }, {}, {}],
-      [
-        'the branch must be updated',
-        { merge: 'behind' },
-        { checks: { ran: true, at, steps: offline, left: [], against: { head, base } } },
-        {},
-      ],
-    ])(
-      'waits without a correction that cannot be published when %s',
-      async (_, row, more, found) => {
-        const { root, io, remote, recheck, rounds, get } = routed(
-          offline,
-          { ...onGitHub, ...row },
-          more,
+    describe('when the PR needs an edit', () => {
+      const current = {
+        checks: { ran: true, at, steps: offline, left: [], against: { head, base } },
+      };
+      const needs: [string, 'fix' | 'update', object, object, Verdict][] = [
+        ['a finding is open', 'fix', {}, {}, { ...good, findings: ['Broken URL.'] }],
+        ['a conflict is open', 'fix', { merge: 'conflicts' }, {}, good],
+        ['a criterion is uncertain', 'fix', {}, current, uncertain],
+        ['the branch must be updated', 'update', { merge: 'behind' }, current, good],
+      ];
+      const edited = (row: object, more: object, verdict: Verdict, ran = onGitHub.ran) => {
+        const p = routed(offline, { ...onGitHub, ...row, ran }, more);
+        configure('demo', grant, p.root);
+        p.io.review.mockResolvedValue(verdict);
+        p.io.repair.mockResolvedValue({ ok: true, board: board('demo', p.root) });
+        return p;
+      };
+      const shared =
+        'The local correction is waiting for a shared check to pass on the default branch.';
+      const judged = ' GitHub ran the check build, which this Mac cannot judge.';
+
+      it.each(needs)(
+        'asks for it with the word of GitHub when %s',
+        async (_, next, row, more, verdict) => {
+          const { io, get, run, tick, said: history } = edited(row, more, verdict);
+          await run();
+          expect(get().pulls[0]).toMatchObject({ next });
+          expect(get().pulls[0]?.shared).toBeUndefined();
+          expect(get().pulls[0]?.blockers).not.toContain(said);
+          await tick();
+          expect(io.repair).toHaveBeenCalledOnce();
+          expect(io.repair.mock.lastCall?.[2]).toMatchObject({ head, taken: ['test', 'build'] });
+          expect(history()).toContain(
+            (next === 'update'
+              ? 'Sentinel requested an update to the repaired base.'
+              : 'Sentinel requested a correction from Forge.') + judged,
+          );
+        },
+      );
+
+      it.each(needs)(
+        'waits for the shared repair without the word of GitHub when %s',
+        async (_, _next, row, more, verdict) => {
+          const { io, remote, recheck, rounds, get } = edited(row, more, verdict, ['test']);
+          await rounds();
+          expect(get().pulls[0]).toMatchObject({ next: 'wait' });
+          expect(get().pulls[0]?.blockers).toContain(said);
+          expect(io.repair).not.toHaveBeenCalled();
+          expect(recheck).not.toHaveBeenCalled();
+          expect(remote.merge).not.toHaveBeenCalled();
+        },
+      );
+
+      it('asks GitHub once more before the push, for the checks that the push relies on', async () => {
+        const p = edited({}, {}, { ...good, findings: ['Broken URL.'] });
+        const answers: unknown[] = [];
+        p.io.repair.mockImplementation(async (...call) => {
+          const ask = async (taken: string[], row: Remote) => {
+            p.remote.view.mockResolvedValue(row);
+            answers.push([row.ci, row.ran, taken, await call[2].verify?.(taken)]);
+          };
+          await ask(['build'], onGitHub);
+          await ask(['build'], { ...pr, ran: ['test'] });
+          await ask(['build'], { ...pr, ci: 'pending' });
+          await ask(['build'], { ...onGitHub, ci: 'pending' });
+          // A correction that passes each check here needs no word of GitHub, as before.
+          await ask([], { ...pr, ci: 'pending' });
+          return { ok: true, board: board('demo', p.root) };
+        });
+        await p.tick();
+        expect(answers).toEqual([
+          ['passed', onGitHub.ran, ['build'], true],
+          ['passed', ['test'], ['build'], false],
+          ['pending', undefined, ['build'], false],
+          ['pending', onGitHub.ran, ['build'], false],
+          ['pending', undefined, [], true],
+        ]);
+      });
+
+      it('takes nothing for a task that repairs the check', async () => {
+        const p = edited({}, {}, { ...good, findings: ['Broken URL.'] });
+        const [first, repair] = board('demo', p.root).tasks;
+        const mine = { script: 'build', out: null, base: { at, commit: base, passed: false } };
+        const steps = [green, step('build')];
+        p.put('board', {
+          tasks: [
+            {
+              ...first,
+              repairs: mine,
+              forged: { ...first?.forged, held: [], checks: { ran: true, at, steps, left: [] } },
+            },
+            { ...repair, closed: { as: 'done', at } },
+          ],
+        });
+        await p.tick();
+        expect(p.io.repair).toHaveBeenCalledOnce();
+        expect(p.io.repair.mock.lastCall?.[2].taken).toEqual(['test']);
+      });
+
+      /** A correction that stayed on this Mac because of the check that cannot pass here. */
+      const local = (steps = offline) => ({
+        checks: { ran: true, at, steps, left: [] },
+        pushed: undefined,
+        opened: undefined,
+        repair: {
+          repo: 'https://github.com/owner/demo',
+          added: own.added,
+          published: { ...made, checks: { ran: true, at, steps: offline, left: [] } },
+          base,
+          tree: 'd'.repeat(40),
+        },
+      });
+
+      it.each([
+        ['GitHub ran the check', offline, onGitHub.ran, 'fix'],
+        ['GitHub did not run it', offline, ['test'], 'wait'],
+        ['GitHub ran one of two', [alone('lint'), green, alone('build')], onGitHub.ran, 'wait'],
+      ] as const)('goes on with a local correction when %s', async (_, steps, ran, next) => {
+        const p = edited({}, local([...steps]), good, [...(ran ?? [])]);
+        await p.run();
+        const pull = p.get().pulls[0];
+        expect(pull).toMatchObject({ next });
+        expect(pull?.blockers.includes(shared)).toBe(next === 'wait');
+        await p.tick();
+        expect(p.io.repair).toHaveBeenCalledTimes(next === 'fix' ? 1 : 0);
+        expect(p.remote.merge).not.toHaveBeenCalled();
+      });
+
+      it('asks GitHub about a PR whose local correction alone has such a check', async () => {
+        const p = edited({}, local(), good);
+        const [first, ...others] = board('demo', p.root).tasks;
+        if (!first?.forged?.ok || !first.forged.repair) throw new Error();
+        first.forged.repair.published.checks = passed;
+        p.put('board', { tasks: [first, ...others] });
+        await p.run();
+        expect(p.remote.list).toHaveBeenLastCalledWith(new Set([12]));
+      });
+
+      it('gives an exhausted local correction one more try outside full autonomy', async () => {
+        const p = edited({}, local(), good);
+        p.put('autonomy', byArea);
+        await p.run();
+        p.mark({ attempts: 2, stopped: at, ownerMerge: true });
+        expect(p.get().pulls[0]).toMatchObject({ next: 'fix', resuming: true });
+        await p.tick();
+        expect(p.io.repair).toHaveBeenCalledOnce();
+        expect(p.io.repair.mock.lastCall?.[2].found.join(' ')).not.toContain('shared checks');
+        expect(p.said()).toContain('Retrying the correction.' + judged);
+        await p.tick();
+        expect(p.io.repair).toHaveBeenCalledOnce();
+        expect(p.get().pulls[0]?.next).toBe('owner');
+      });
+
+      it('names no check that GitHub judges when the correction failed for another reason', async () => {
+        const p = edited({}, {}, { ...good, findings: ['Broken URL.'] });
+        p.io.repair.mockImplementation(async () => {
+          const [first, ...others] = board('demo', p.root).tasks;
+          const steps = [step('test', { ok: false }), alone('build')];
+          p.put('board', {
+            tasks: [{ ...first, forged: { ...first?.forged, ...local(steps) } }, ...others],
+          });
+          return { ok: true, board: board('demo', p.root) };
+        });
+        await p.tick();
+        expect(p.said()).toContain(
+          'The local correction for task #1 did not pass test. The published PR is unchanged.',
         );
-        configure('demo', grant, root);
-        io.review.mockResolvedValue({ ...good, ...found });
-        await rounds();
-        expect(get().pulls[0]).toMatchObject({ next: 'wait' });
-        expect(io.repair).not.toHaveBeenCalled();
-        expect(recheck).not.toHaveBeenCalled();
-        expect(remote.merge).not.toHaveBeenCalled();
-      },
-    );
+      });
+
+      describe('and the correction was pushed', () => {
+        const sent = '9'.repeat(40);
+        const confirmed = 'Confirmed the corrected branch on GitHub.';
+        const pushed = (more: object) => {
+          const change = local();
+          return {
+            ...change,
+            held: [sharedHold],
+            repair: { ...change.repair, sending: sent, tested: base, ...more },
+          };
+        };
+
+        it.each([
+          ['CI is pending', { ci: 'pending', ran: undefined }],
+          ['CI passed', {}],
+        ] as const)('confirms it on the next read while %s', async (_, row) => {
+          const p = edited({ head: sent, ...row }, pushed({ taken: ['build'] }), good);
+          p.show({ ...onGitHub, head: sent, ...row });
+          await p.run();
+          expect(p.said()).toContain(confirmed);
+          const change = board('demo', p.root).tasks[0]?.forged;
+          expect(change).toMatchObject({
+            pushed: { ok: true, commit: sent },
+            opened: { routed: sent },
+            checks: { steps: offline, against: { head: sent, base } },
+            held: [sharedHold],
+          });
+          expect(change).not.toHaveProperty('repair');
+          await p.rounds();
+          expect(p.remote.merge).toHaveBeenCalledTimes('ci' in row ? 0 : 1);
+        });
+
+        it.each([
+          ['no check', {}],
+          ['another check', { taken: ['test'] }],
+        ])('does not confirm it when the push took %s from GitHub', async (_, more) => {
+          const p = edited({}, pushed(more), good);
+          p.show({ ...onGitHub, head: sent });
+          await p.rounds();
+          expect(p.said()).not.toContain(confirmed);
+          expect(board('demo', p.root).tasks[0]?.forged).toHaveProperty('repair');
+          expect(p.remote.merge).not.toHaveBeenCalled();
+        });
+      });
+    });
 
     it('judges the repair of the check on this Mac', async () => {
       const p = routed();
