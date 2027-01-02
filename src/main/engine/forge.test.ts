@@ -37,6 +37,7 @@ import {
   READ,
   recheck,
   releaseRefusal,
+  repeatedFailure,
   revise,
   rewatch,
   confirmLate,
@@ -1354,6 +1355,111 @@ describe('a change whose check failed', () => {
     });
   });
 
+  it('keeps correcting when each failure names a different numbered test file', async () => {
+    const at = projects();
+    const ai = acts(
+      { edit: fixLink },
+      { edit: add('a.txt') },
+      { edit: add('b.txt') },
+      { edit: add('c.txt') },
+    );
+    const run = inTurn(
+      fails('test', 'FAIL regression-27.test.ts'),
+      fails('test', 'FAIL regression-33.test.ts'),
+      fails('test', 'FAIL regression-46.test.ts'),
+      passed,
+    );
+
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
+
+    expect(at.task(1)?.forged).toMatchObject({
+      checks: passed,
+      fixes: { made: 3, stop: null },
+    });
+  });
+
+  it('distinguishes numbered files and diagnostic codes but ignores counts and timings', () => {
+    const attempt = (out: string): Forged => ({
+      ok: true,
+      at: passed.at,
+      by: 'claude',
+      branch: 'gritship/task-1',
+      folder: 'thing/work/task-1',
+      files: [{ path: 'a.ts', added: 1, removed: 1 }],
+      more: 0,
+      checks: fails('test', out),
+    });
+    const first = attempt('FAIL regression-27.test.ts');
+    expect(repeatedFailure(first, attempt('FAIL regression-33.test.ts'))).toBeNull();
+    expect(
+      repeatedFailure(attempt('FAIL run-27m.test.ts'), attempt('FAIL run-33m.test.ts')),
+    ).toBeNull();
+    expect(repeatedFailure(attempt('error TS2741'), attempt('error TS2322'))).toBeNull();
+
+    const before = attempt(
+      'FAIL a.test.ts\nTests 2 failed | 8 passed (10)\nStart at 10:05:00\nDuration 310 ms',
+    );
+    const after = attempt(
+      'FAIL a.test.ts\nTests 1 failed | 6 passed (7)\nStart at 10:06:22\nDuration 1.2s',
+    );
+    expect(repeatedFailure(before, after)).toContain('The test check failed the same way twice.');
+
+    for (const prefix of ['#', 'ℹ']) {
+      const firstRun = attempt(
+        `FAIL a.test.ts\n${prefix} tests 12\n${prefix} pass 11\n${prefix} duration_ms 52.31`,
+      );
+      const nextRun = attempt(
+        `FAIL a.test.ts\n${prefix} tests 14\n${prefix} pass 13\n${prefix} duration_ms 49.87`,
+      );
+      expect(repeatedFailure(firstRun, nextRun)).toContain(
+        'The test check failed the same way twice.',
+      );
+    }
+
+    for (const [one, two] of [
+      [
+        'FAIL regression-27.test.ts\n1 failed\n12 passed (1.2m)',
+        'FAIL regression-27.test.ts\n1 failed\n12 passed (1.4m)',
+      ],
+      ['FAIL a.test.ts\nTime: 1m3.456s', 'FAIL a.test.ts\nTime: 1m5.120s'],
+      ['src/a.ts(3,1): error TS2741', 'src/a.ts(4,1): error TS2741'],
+      [
+        'FAIL a.test.ts\n ❯ a.test.ts:12:5\n  11| const a = 1;\n  12| expect(a).toBe(2);',
+        'FAIL a.test.ts\n ❯ a.test.ts:13:5\n  12| const a = 1;\n  13| expect(a).toBe(2);',
+      ],
+      [
+        'FAIL a.test.ts\n  11 | const a = 1;\n> 12 | expect(a).toBe(2);\n     |           ^',
+        'FAIL a.test.ts\n  12 | const a = 1;\n> 13 | expect(a).toBe(2);\n     |           ^',
+      ],
+      [
+        'src/a.ts:3:1 - error TS2741\n\n3 const x: Foo = {};\n  ~~~~~',
+        'src/a.ts:4:1 - error TS2741\n\n4 const x: Foo = {};\n  ~~~~~',
+      ],
+      ['src/a.ts\n  12:5  error  unused', 'src/a.ts\n  13:5  error  unused'],
+      [
+        'FAIL a.test.ts\n\n(node:12345) Warning: Experimental feature',
+        'FAIL a.test.ts\n\n(node:67890) Warning: Experimental feature',
+      ],
+    ] as const) {
+      expect(repeatedFailure(attempt(one), attempt(two))).toContain(
+        'The test check failed the same way twice.',
+      );
+    }
+
+    expect(
+      repeatedFailure(
+        attempt('src/regression-27.ts(3,1): error TS2741'),
+        attempt('src/regression-33.ts(4,1): error TS2741'),
+      ),
+    ).toBeNull();
+    expect(
+      repeatedFailure(
+        attempt('(node:12345) [DEP0040] DeprecationWarning: old'),
+        attempt('(node:67890) [DEP0041] DeprecationWarning: old'),
+      ),
+    ).toBeNull();
+  });
+
   it('is corrected five times at most in one piece of work', async () => {
     const at = projects();
     const ai = acts(
@@ -1385,6 +1491,37 @@ describe('a change whose check failed', () => {
         fails('test', 'FAIL a.test.ts\n 2 failed in 310 ms'),
         fails('test', 'FAIL a.test.ts\n 2 failed in 295 ms'),
       ],
+      [
+        fails(
+          'test',
+          'not ok 1 - link\n  duration_ms: 3.42\n# tests 12\n# pass 11\n# duration_ms 52.31',
+        ),
+        fails(
+          'test',
+          'not ok 1 - link\n  duration_ms: 2.75\n# tests 14\n# pass 13\n# duration_ms 49.87',
+        ),
+      ],
+      [
+        fails('test', 'FAIL a.test.ts\nTime: 58.3s'),
+        fails('test', 'FAIL a.test.ts\nTime: 1m3.456s'),
+        fails('test', 'FAIL a.test.ts\nTime: 1m5.120s'),
+      ],
+      // Only line positions, code-frame numbers, or Node process IDs changed.
+      [
+        fails('typecheck', 'src/a.ts(3,1): error TS2741'),
+        fails('typecheck', 'src/a.ts(4,1): error TS2741'),
+        fails('typecheck', 'src/a.ts(5,1): error TS2741'),
+      ],
+      [
+        fails('test', 'FAIL a.test.ts\n ❯ a.test.ts:12:5\n> 12 | expect(a).toBe(2)'),
+        fails('test', 'FAIL a.test.ts\n ❯ a.test.ts:13:5\n> 13 | expect(a).toBe(2)'),
+        fails('test', 'FAIL a.test.ts\n ❯ a.test.ts:14:5\n> 14 | expect(a).toBe(2)'),
+      ],
+      [
+        fails('test', 'FAIL a.test.ts\n\n(node:12345) Warning: Experimental feature'),
+        fails('test', 'FAIL a.test.ts\n\n(node:23456) Warning: Experimental feature'),
+        fails('test', 'FAIL a.test.ts\n\n(node:34567) Warning: Experimental feature'),
+      ],
       // The correction broke a check that had passed.
       [
         fails('test', 'FAIL a.test.ts', ['lint']),
@@ -1398,7 +1535,7 @@ describe('a change whose check failed', () => {
         { edit: add('b.txt') },
         { edit: add('c.txt') },
       );
-      const run = inTurn(...(ways as [Checks, Checks]));
+      const run = inTurn(...ways);
 
       await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
 
@@ -1475,6 +1612,25 @@ describe('a change whose check failed', () => {
       // The linter failed in between, so the test did not run: no correction had got past it. It
       // is corrected two times, as ever.
       [[a(310), lint, a(295), a(280)], 3, null],
+      [
+        [
+          fails('test', 'FAIL a.test.ts\n1 failed\n12 passed (1.2m)'),
+          b,
+          fails('test', 'FAIL a.test.ts\n1 failed\n12 passed (1.4m)'),
+        ],
+        2,
+        'round',
+      ],
+      // The same failure came back on a shifted line with a new Node process ID.
+      [
+        [
+          fails('test', 'FAIL a.test.ts:12:5\n(node:12345) Warning: Experimental'),
+          b,
+          fails('test', 'FAIL a.test.ts:14:5\n(node:67890) Warning: Experimental'),
+        ],
+        2,
+        'round',
+      ],
     ] as const) {
       const at = projects();
       const ai = acts(

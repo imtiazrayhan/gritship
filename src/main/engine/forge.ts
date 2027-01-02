@@ -1474,12 +1474,31 @@ const failedOf = (checks: Checks | undefined): Step | undefined =>
   checks?.ran ? checks.steps.find((step) => !step.ok && !step.alone) : undefined;
 
 /**
- * What a check failed with, as a text that is the same for the same failure. Digits and the
- * order of the lines do not count: a time, a number of tests and which test ends first differ
- * from one run to the next.
+ * Timings, summary counts, source positions, process IDs and the order of the lines can vary
+ * between runs. Keep the numbers that identify a file or a diagnostic.
  */
 function failure({ name, out }: Step): string {
-  const rows = (out ?? '').split('\n').map((row) => row.replace(/[\d\s]+/g, ' ').trim());
+  const duration =
+    /\b\d+(?:\.\d+)? ?(?:ms|s|secs?|seconds?|milliseconds?|mins?|minutes?|m(?: ?\d+(?:\.\d+)? ?s)?)\b(?!\.\w)/gi;
+  const count =
+    /\b\d+ (failed|passed|skipped|todo|total|tests?|errors?|warnings?|passing|failing|pending)\b(?: \(\d+\))?/gi;
+  const normalize = (row: string, index: number, all: readonly string[]) => {
+    const clean = row
+      .replace(/^Start at \d{1,2}:\d{2}:\d{2}\b/i, 'Start at <time>')
+      .replace(/^([#ℹ] duration_ms|duration_ms:) \d+(?:\.\d+)?$/, '$1 <time>')
+      .replace(/^([#ℹ] (?:tests|suites|pass|fail|cancelled|skipped|todo)) \d+$/, '$1 #')
+      .replace(/\(node:\d+\)/g, '(node:#)')
+      .replace(/(?<=\.[a-z][a-z0-9]{0,7})\(\d+, ?\d+\)|\(\d+, ?\d+\)(?=:)/gi, '(#,#)')
+      .replace(/(?<=\S):\d+:\d+(?:-\d+(?::\d+)?)?\b/g, ':#:#')
+      .replace(/(?<=\.[a-z][a-z0-9]{0,7}):\d+(?:-\d+)?(?=$|[\s:)\],'"`])/gi, ':#')
+      .replace(/^\d+:\d+(?:-\d+(?::\d+)?)?(?=\s)/, '#:#')
+      .replace(/^([>❯])? ?\d+ ?([|│])(?=\s|$)/, '$1#$2')
+      .replace(duration, '<time>')
+      .replace(count, '# $1');
+    return /^[~^]+$/.test(all[index + 1] ?? '') ? clean.replace(/^\d+(?= |$)/, '#') : clean;
+  };
+  const trimmed = (out ?? '').split('\n').map((row) => row.trim().replace(/\s+/g, ' '));
+  const rows = trimmed.map(normalize);
   return [name, ...[...new Set(rows)].filter(Boolean).sort()].join('\n');
 }
 
