@@ -12065,6 +12065,20 @@ describe('regression protection', () => {
       expect(usual).toContain('The change holds no regression test file for this task.');
     });
 
+    it('says that no test ran when the test of the change is no test of node', async () => {
+      const at = defect(suite);
+      gitIn(at.clone, 'pull', '--quiet');
+      await begin(at, right);
+
+      const own = await rework(at);
+
+      expect(own).toContain('There is no test script, and no test ran.');
+      expect(own).toContain('when each of them imports node:test');
+      expect(own).toContain(`The change holds ${right}.`);
+      // The change hides the suite. The place for the test is still the same.
+      expect(own).toContain(`named ${right}`);
+    });
+
     it('counts the test in the right place while the one that nothing runs is still there', async () => {
       const at = defect(suite);
       await begin(at, wrong);
