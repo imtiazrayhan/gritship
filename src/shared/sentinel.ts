@@ -124,6 +124,9 @@ export interface PullRequest extends Revision {
   ci: 'passed' | 'failed' | 'pending' | 'missing';
   /** GitHub reported no checks or confirmed an optional job never started. */
   ciUnavailable?: 'absent' | 'billing';
+  /** The checks of the project that GitHub Actions ran to a good end on this exact head.
+   * Absent when none is known, also because nobody asked GitHub. */
+  ran?: string[];
   approval: 'approved' | 'required' | 'changes' | 'none' | 'unknown';
   merge: 'clean' | 'conflicts' | 'behind' | 'blocked' | 'unknown';
   method: 'merge' | 'squash' | 'rebase' | null;

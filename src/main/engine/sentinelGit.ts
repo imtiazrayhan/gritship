@@ -4,6 +4,7 @@ import type { PullRequest, Revision } from '../../shared/sentinel';
 import { isRecord } from './ask';
 import { json } from './audit';
 import { isDate } from './board';
+import { KNOWN } from './check';
 import { prose } from './diffGate';
 import { exec, halted } from './exec';
 import { visible } from './fence';
@@ -33,23 +34,42 @@ export interface Remote extends PullRequest {
   mergeCommit?: string;
 }
 
-const fields = (number?: number) => `
+/** What a request asks about one pull request beyond the fields of a plain list. */
+interface Detail {
+  number: number;
+  /** The evidence that billing stopped a job. */
+  billing: boolean;
+  /** The steps of each job, which say what GitHub ran. */
+  steps: boolean;
+}
+
+// GraphQL refuses one field with two arguments, so the steps with names have an alias.
+const fields = (more?: Detail) => `
   number state mergedAt mergeCommit { oid } title body author { login } headRefName headRefOid
   baseRefName baseRefOid baseRef { name target { oid } }
   headRef { target { ... on Commit { oid tree { oid } parents(first: 1) { totalCount nodes { oid } } } } }
   isCrossRepository isDraft changedFiles additions deletions mergeStateStatus mergeable
   statusCheckRollup { state commit { oid } ${
-    number
+    more
       ? `
     contexts(first: 10) {
       totalCount nodes {
         __typename
         ... on StatusContext { state }
         ... on CheckRun {
-          status conclusion isRequired(pullRequestNumber: ${number})
-          checkSuite { app { databaseId slug } commit { oid } }
+          status conclusion${more.billing ? ` isRequired(pullRequestNumber: ${more.number})` : ''}
+          checkSuite { app { databaseId slug } commit { oid } }${
+            more.billing
+              ? `
           steps(first: 1) { totalCount }
-          annotations(first: 1) { totalCount nodes { annotationLevel message } }
+          annotations(first: 1) { totalCount nodes { annotationLevel message } }`
+              : ''
+          }${
+            more.steps
+              ? `
+          named: steps(first: 50) { nodes { name status conclusion } }`
+              : ''
+          }
         }
       }
     }`
@@ -93,6 +113,52 @@ function checks(rollup: unknown): PullRequest['ci'] {
   return rollup.state === 'FAILURE' || rollup.state === 'ERROR' ? 'failed' : 'pending';
 }
 
+/** Whether a check is a job of GitHub Actions on this exact commit. */
+const ofActions = (suite: unknown, head: string) =>
+  isRecord(suite) &&
+  isRecord(suite.app) &&
+  suite.app.slug === 'github-actions' &&
+  suite.app.databaseId === 15368 &&
+  isRecord(suite.commit) &&
+  suite.commit.oid === head;
+
+// GitHub names a step without a name of its own after its command. Only the whole name
+// says what ran: a flag can leave out a part, and "Lint and build" can be any command.
+const commands = (script: string) => [
+  ...['npm run', 'pnpm run', 'pnpm', 'yarn run', 'yarn', 'bun run'].map((by) => `${by} ${script}`),
+  ...(script === 'test' ? ['npm test'] : []),
+];
+
+// A green result alone is never enough, since a deployment gives it without any script.
+function scriptsRun(rollup: unknown, head: string) {
+  if (
+    checks(rollup) !== 'passed' ||
+    !isRecord(rollup) ||
+    !isRecord(rollup.commit) ||
+    rollup.commit.oid !== head ||
+    !isRecord(rollup.contexts) ||
+    !Array.isArray(rollup.contexts.nodes)
+  )
+    return [];
+  const ran = new Set<unknown>();
+  for (const check of rollup.contexts.nodes as unknown[]) {
+    if (
+      !isRecord(check) ||
+      check.__typename !== 'CheckRun' ||
+      check.status !== 'COMPLETED' ||
+      check.conclusion !== 'SUCCESS' ||
+      !ofActions(check.checkSuite, head) ||
+      !isRecord(check.named) ||
+      !Array.isArray(check.named.nodes)
+    )
+      continue;
+    for (const step of check.named.nodes as unknown[])
+      if (isRecord(step) && step.status === 'COMPLETED' && step.conclusion === 'SUCCESS')
+        ran.add(step.name);
+  }
+  return KNOWN.filter((script) => commands(script).some((command) => ran.has('Run ' + command)));
+}
+
 // A failed check is never enough. GitHub Actions must confirm that every
 // non-passing job was optional and never ran a step on this exact commit.
 function billingOnly(rollup: unknown, head: string) {
@@ -112,16 +178,11 @@ function billingOnly(rollup: unknown, head: string) {
     if (check.__typename === 'StatusContext' && check.state === 'SUCCESS') continue;
     if (check.__typename !== 'CheckRun' || check.status !== 'COMPLETED') return false;
     if (check.conclusion === 'SUCCESS') continue;
-    const { checkSuite: suite, steps, annotations } = check;
+    const { steps, annotations } = check;
     if (
       check.conclusion !== 'FAILURE' ||
       check.isRequired !== false ||
-      !isRecord(suite) ||
-      !isRecord(suite.app) ||
-      suite.app.slug !== 'github-actions' ||
-      suite.app.databaseId !== 15368 ||
-      !isRecord(suite.commit) ||
-      suite.commit.oid !== head ||
+      !ofActions(check.checkSuite, head) ||
       !isRecord(steps) ||
       steps.totalCount !== 0 ||
       !isRecord(annotations) ||
@@ -215,6 +276,7 @@ function parse(row: unknown, repo: Record<string, unknown>): Remote {
     tip.parents.nodes[0].oid !== head && { base: tip.parents.nodes[0].oid, tree: tip.tree.oid };
   const merge = status(row);
   const rollup = row.statusCheckRollup;
+  const ran = scriptsRun(rollup, head);
   return {
     number,
     ...(direct && (direct.base === base ? { tree: direct.tree } : { earlier: direct })),
@@ -239,6 +301,7 @@ function parse(row: unknown, repo: Record<string, unknown>): Remote {
     body: clean(row.body, 4000),
     author: isRecord(row.author) ? clean(row.author.login, 100) || 'unknown' : 'unknown',
     ci: checks(rollup),
+    ...(ran.length && { ran }),
     ...(merge === 'clean' && rollup === null && { ciUnavailable: 'absent' as const }),
     ...(row.mergeable === 'MERGEABLE' &&
       row.mergeStateStatus === 'UNSTABLE' &&
@@ -500,10 +563,12 @@ export function github(repo: string, bin = find(), localChecks = false) {
     if (did.out.length >= LONG) throw invalid();
     return json(did.out);
   }
-  async function query(which: number | number[] | null, after: string | null = null) {
+  async function query(which: Detail | Detail[] | null, after: string | null = null) {
     if (
       which !== null &&
-      !(Array.isArray(which) ? which.length && which.every(numbered) : numbered(which))
+      !(Array.isArray(which)
+        ? which.length && which.every((pr) => numbered(pr.number))
+        : numbered(which.number))
     )
       throw invalid();
     const many = which === null;
@@ -517,12 +582,18 @@ export function github(repo: string, bin = find(), localChecks = false) {
           pageInfo { hasNextPage endCursor } nodes { ${fields()} }
         }`
             : batch
-              ? which.map((n) => `pr${n}:pullRequest(number:${n}){ ${fields(n)} }`).join('\n')
-              : `pullRequest(number:$number){ ${fields(localChecks ? which : undefined)} }`
+              ? which
+                  .map((pr) => `pr${pr.number}:pullRequest(number:${pr.number}){ ${fields(pr)} }`)
+                  .join('\n')
+              : `pullRequest(number:$number){ ${fields(which)} }`
         }
       }
     }`;
-    const variables = { owner, name, ...(many ? { after } : batch ? {} : { number: which }) };
+    const variables = {
+      owner,
+      name,
+      ...(many ? { after } : batch ? {} : { number: which.number }),
+    };
     const result = await api(
       ['api', 'graphql', '--input', '-'],
       JSON.stringify({ query, variables }),
@@ -543,7 +614,8 @@ export function github(repo: string, bin = find(), localChecks = false) {
     return project;
   }
   return {
-    async list(): Promise<Remote[]> {
+    /** Says which scripts GitHub ran only for the wanted numbers, since each costs a longer answer. */
+    async list(wanted?: ReadonlySet<number>): Promise<Remote[]> {
       const rows = new Map<number, Remote>();
       const seen = new Set<string>();
       let cursor: string | null = null;
@@ -552,12 +624,12 @@ export function github(repo: string, bin = find(), localChecks = false) {
         const page = project.pullRequests;
         if (!isRecord(page) || !Array.isArray(page.nodes) || !isRecord(page.pageInfo))
           throw invalid();
-        const candidates: number[] = [];
+        const candidates: Detail[] = [];
         for (const node of page.nodes as unknown[]) {
           const pr = parse(node, project);
           if (pr.state !== 'OPEN') throw invalid();
           rows.set(pr.number, pr);
-          if (
+          const billing =
             localChecks &&
             pr.ci === 'failed' &&
             pr.main &&
@@ -565,16 +637,17 @@ export function github(repo: string, bin = find(), localChecks = false) {
             !pr.draft &&
             isRecord(node) &&
             node.mergeable === 'MERGEABLE' &&
-            node.mergeStateStatus === 'UNSTABLE'
-          )
-            candidates.push(pr.number);
+            node.mergeStateStatus === 'UNSTABLE';
+          const steps = !!wanted?.has(pr.number);
+          if (billing || steps) candidates.push({ number: pr.number, billing, steps });
         }
-        // isRequired needs the individual PR number. Fetch only the candidates
-        // in small groups, then read all of the evidence again before merging.
+        // isRequired needs the individual PR number, and the steps of a full page would be
+        // too long an answer. Fetch only the candidates in small groups, then read all of
+        // the evidence again before merging.
         while (candidates.length) {
           const batch = candidates.splice(0, 10);
           const details = await query(batch);
-          for (const n of batch) {
+          for (const { number: n } of batch) {
             const pr = parse(details['pr' + n], details);
             if (pr.number !== n || pr.state !== 'OPEN') throw invalid();
             rows.set(n, pr);
@@ -594,7 +667,7 @@ export function github(repo: string, bin = find(), localChecks = false) {
       }
     },
     async view(number: number) {
-      const project = await query(number);
+      const project = await query({ number, billing: localChecks, steps: true });
       const pr = parse(project.pullRequest, project);
       if (pr.number !== number) throw invalid();
       return pr;

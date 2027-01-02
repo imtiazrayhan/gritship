@@ -117,6 +117,13 @@ function verdict(v: unknown) {
   );
 }
 
+/** Names of the checks in their own order, each once, as sentinelGit.ts writes them. */
+function checkNames(names: unknown) {
+  if (!Array.isArray(names) || !names.length) return false;
+  const known = KNOWN.filter((name) => names.includes(name));
+  return names.every((name: unknown, i) => name === known[i]);
+}
+
 function record(v: unknown) {
   if (!isRecord(v)) return false;
   const { failure } = v;
@@ -196,6 +203,7 @@ function record(v: unknown) {
     (p.ciUnavailable === undefined ||
       (p.ciUnavailable === 'billing' && p.ci === 'failed' && p.merge === 'blocked') ||
       (p.ciUnavailable === 'absent' && p.ci === 'missing' && p.merge === 'clean')) &&
+    (p.ran === undefined || (p.ci === 'passed' && checkNames(p.ran))) &&
     ['approved', 'required', 'changes', 'none', 'unknown'].some((x) => x === p.approval) &&
     ['clean', 'conflicts', 'behind', 'blocked', 'unknown'].some((x) => x === p.merge) &&
     ['merge', 'squash', 'rebase', null].some((x) => x === p.method)
