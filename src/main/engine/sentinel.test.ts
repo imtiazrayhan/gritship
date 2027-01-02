@@ -3162,6 +3162,8 @@ describe('Sentinel', () => {
         blockers: ['Waiting for CI.'],
       });
       expect(io.repair).toHaveBeenCalledOnce();
+      // No worker reads anything for an update.
+      expect(remote.failed).not.toHaveBeenCalled();
       expect(remote.merge).not.toHaveBeenCalled();
       expect(remote.diff).toHaveBeenLastCalledWith(updated);
       const green: Remote = { ...updated, ci: 'passed' };
@@ -5063,6 +5065,48 @@ describe('Sentinel', () => {
       expect(request.base).toBe(why === 'ci' ? undefined : base);
       expect(request.found.join(' ')).toContain(why === 'ci' ? 'CI failed' : 'conflict');
       expect(remote.merge).not.toHaveBeenCalled();
+    },
+  );
+  it('hands the worker what failed on GitHub for the revision that it corrects, and saves none of it', async () => {
+    const { io, folder, root, remote, auto } = project('autonomous');
+    const row: Remote = { ...pr, ci: 'failed', merge: 'blocked' };
+    remote.list.mockResolvedValue([row]);
+    remote.view.mockResolvedValue(row);
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    const ci = [{ name: 'Test', step: 'Run npm test', out: 'private log of GitHub' }];
+    remote.failed.mockResolvedValueOnce(ci).mockResolvedValueOnce([]);
+    await auto();
+    await auto();
+    await auto();
+    const [first, second] = io.repair.mock.calls.map((call) => call[2]);
+    expect(remote.failed.mock.calls).toEqual([[row], [row]]);
+    expect(first!.ci).toEqual(ci);
+    // Without an answer the worker gets the request of before.
+    expect(second).not.toHaveProperty('ci');
+    for (const { found } of [first!, second!])
+      expect(found).toEqual([expect.stringContaining('GitHub CI failed for this revision.')]);
+    const saved = fs.readdirSync(folder).map((file) => fs.readFileSync(path.join(folder, file)));
+    expect(saved.join('\n')).toContain('requested a correction');
+    expect(saved.join('\n')).not.toContain('private log');
+  });
+  it.each([
+    ['passed', { ci: 'passed' }],
+    ['never ran for lack of payment', { ci: 'failed', ciUnavailable: 'billing', merge: 'blocked' }],
+    ['still run', { ci: 'pending', merge: 'conflicts' }],
+  ] as [string, Partial<Remote>][])(
+    'asks GitHub for no failed check of a correction when the checks %s',
+    async (_, edit) => {
+      const { io, folder, root, remote, auto } = project('autonomous');
+      configure('demo', { ...policy(folder), repairForReview: true, localChecks: true }, root);
+      const row: Remote = { ...pr, ...edit };
+      remote.list.mockResolvedValue([row]);
+      remote.view.mockResolvedValue(row);
+      io.review.mockResolvedValue({ ...good, findings: ['Broken URL.'] });
+      io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+      await auto();
+      await auto();
+      expect(io.repair.mock.calls[0]![2].found).toContain('Broken URL.');
+      expect(remote.failed).not.toHaveBeenCalled();
     },
   );
   it('withdraws an automatic correction when the owner disables auto-deploy during the job', async () => {
