@@ -140,7 +140,7 @@ import {
 import { load as profileOf, productContext, find, line, live, readers, short } from './profile';
 import { fault, gitRefusal, list, newest, projectsRoot, shown, type Newest } from './project';
 import { inert, open, type Form } from './pull';
-import { altered, listed, pack, uses, type Shown } from './reading';
+import { altered, listed, pack, READ, uses, type Shown } from './reading';
 import { redact } from './redact';
 import { pinnedPackages } from './resourcePackages';
 import { approvedPackages, approvedVersions, catalog, provide, resourceSchema } from './resources';
@@ -199,12 +199,6 @@ export const ROUNDS = 5;
  * would wait for the owner.
  */
 export const LASTS = 90;
-
-/**
- * The letters of a change that the second reader gets with its job. The files are in its
- * folder, so it can read the rest there.
- */
-export const READ = 60_000;
 
 /** The shape of the answer. */
 const SHAPE = object({ summary: text, verify: text, blocked: text });

@@ -44,6 +44,7 @@ import { jobs } from './jobs';
 import { followMove, shown } from './moved';
 import { find, short } from './profile';
 import { projectsRoot } from './project';
+import { READ } from './reading';
 import { missingRegression, passing, regressionHold } from './regression';
 import { fine, effective as release } from './release';
 import { excerpts } from './sentinelContext';
@@ -605,7 +606,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       return;
     }
     const diff = await remote.diff(pr, pins);
-    if (!allowed() || diff.patch.length + change.patch.length > 60_000) {
+    if (!allowed() || diff.patch.length + change.patch.length > READ) {
       log(state, pr, 'Could not review the complete test fix. The branch is unchanged.');
       return;
     }

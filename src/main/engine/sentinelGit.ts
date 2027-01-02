@@ -11,6 +11,7 @@ import { visible } from './fence';
 import { line } from './profile';
 import { repoAddress, target } from './project';
 import { find, START } from './pull';
+import { READ } from './reading';
 import { redact } from './redact';
 import { keepsAssertions } from './sentinelSettings';
 
@@ -720,8 +721,10 @@ function comparison(
   if (remaining.size || commanded.size || plus !== pr.additions || minus !== pr.deletions)
     throw partial();
   const patch = parts.join('\n\n');
-  if (patch.length > 60_000)
-    throw new Error('This diff exceeds the 60,000 character review limit. Review it on GitHub.');
+  if (patch.length > READ)
+    throw new Error(
+      `This diff exceeds the ${READ.toLocaleString('en-US')} character review limit. Review it on GitHub.`,
+    );
   const safe = redact(patch);
   // An ordinary review tests only the paths of the changed files. Words such as
   // token or session stand in unrelated code, and testing the diff held most PRs.

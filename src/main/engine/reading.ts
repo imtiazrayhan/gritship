@@ -2,6 +2,14 @@
 // and the places that use what the change altered. It starts no program.
 import { generated, guarded, locked, prose, testing, unreadable, type Touch } from './diffGate';
 
+/**
+ * The letters of a change that a reviewer gets with its job. Nothing longer may pass as read. The
+ * second reader can find the rest in its folder, and the change still waits for the owner. The
+ * reviewer of Sentinel has no folder, so it gets no longer change at all. A rewrite of a long
+ * article took 70,000 letters, and 200,000 are some 50,000 tokens.
+ */
+export const READ = 200_000;
+
 /** Why a file of a change is only named to the reader. Null for one that is shown. */
 function unshown(one: Touch): string | null {
   if (guarded(one.file)) return 'not shown, since it is there to hold secrets. Do not open it';
