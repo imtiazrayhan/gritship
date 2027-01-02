@@ -4,7 +4,7 @@
 // None of it is run. The owner closes tasks, writes under them and adds tasks of their own,
 // and Helm puts on the board what it decided about those.
 import { initiativeOf, maxSteps, prerequisite } from '../../shared/initiative';
-import { apart, passedScripts } from '../../shared/repairs';
+import { apart, passedScripts, publication } from '../../shared/repairs';
 import { projectType } from '../../shared/product';
 import { workAreas, automatic, labels, type Autonomy } from '../../shared/autonomy';
 import { autonomyOf } from './autonomy';
@@ -2438,6 +2438,38 @@ export function followed(
           }
         : not('gone'),
     ),
+  );
+}
+
+/**
+ * Writes on a task that Sentinel closed its pull request, because nobody needs the change any more.
+ * The task is done by that. An open one would wait for the owner, and it would keep GritShip from
+ * filing a new repair when the same check fails again.
+ */
+export function retired(
+  name: string,
+  id: number,
+  pull: { number: number; head: string },
+  at: string,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) => {
+      const made = publication(task);
+      if (
+        !made?.pushed?.ok ||
+        made.pushed.commit !== pull.head ||
+        !made.opened?.ok ||
+        made.opened.number !== pull.number
+      )
+        return not('gone');
+      const end = { as: 'closed' as const, at };
+      return {
+        ...task,
+        forged: { ...made, opened: { ok: true, at: made.opened.at, number: pull.number, end } },
+        ...(!task.closed && { closed: { as: 'done' as const, at } }),
+      };
+    }),
   );
 }
 

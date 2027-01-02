@@ -12,7 +12,7 @@ import {
 } from '../../shared/repairs';
 import type { Entry, Policy, PullRequest } from '../../shared/sentinel';
 import { isRecord } from './ask';
-import { focusedSteps } from './check';
+import { focusedSteps, KNOWN } from './check';
 import { supported } from './criteria';
 import { stillHeld } from './diffGate';
 import { atWork, branchOf, incompleteCorrection, lastReading, repairableHolds } from './forge';
@@ -378,6 +378,59 @@ function manages(folder: string, task: Task, { pr, recovered }: RecordOfPull): E
     return 'existing';
 }
 
+/**
+ * Why nobody needs a PR of GritShip any more, or undefined. In a project with full autonomy Sentinel
+ * closes such a PR. There are two reasons: the check that it repairs passes on the present commit of
+ * the default branch, or a newer repair replaces it, and that one has landed or has a PR of its own.
+ */
+export function unneeded(
+  folder: string,
+  saved: RecordOfPull,
+  policy: Policy,
+  tasks: readonly Task[],
+  task = linked(saved.pr, tasks),
+) {
+  const { pr, held } = saved;
+  if (
+    policy.mode !== 'autonomous' ||
+    autonomyOf(folder)?.mode !== 'full' ||
+    held ||
+    pr.draft ||
+    !pr.main ||
+    !task?.repairs ||
+    atWork(folder, task.id)
+  )
+    return;
+  const { replacedBy, ...repairs } = task.repairs;
+  // A task that another one replaces has no automatic work left. Its PR is still GritShip's own.
+  if (!manages(folder, { ...task, repairs }, saved)) return;
+  const { script, base } = repairs;
+  if (base?.passed && base.commit === pr.base)
+    return {
+      why:
+        (KNOWN.some((name) => name === script)
+          ? 'The ' + script + ' check'
+          : 'The check that this PR repairs') +
+        ' passes on the default branch now, so nobody needs this repair any more.',
+    };
+  const next = replacedBy && tasks.find((t) => t.id === replacedBy);
+  const made = next && next.closed?.as !== 'unwanted' && publication(next);
+  if (!made || !made.pushed?.ok) return;
+  if (
+    (made.released?.ok && !made.released.undo) ||
+    (made.opened?.ok && made.opened.end?.as === 'merged')
+  )
+    return {
+      why: 'A newer change replaces this one. It is on the default branch already.',
+    };
+  if (made.opened?.ok && !made.opened.end)
+    return {
+      why: 'A newer change replaces this one: #' + made.opened.number + '.',
+      // The list of GitHub knows whether that PR is still open.
+      by: made.opened.number,
+    };
+}
+
 /** Count only PRs whose branch the team can still work on. A name alone is never proof. */
 export function inBacklog(folder: string, item: RecordOfPull, tasks: readonly Task[]) {
   const { pr } = item;
@@ -526,7 +579,9 @@ export function entry(
   let owner = false;
   let sharedWait = false;
   let notYet = false;
+  const closes = unneeded(folder, saved, policy, tasks, task);
   if (held) blockers.push('On hold until you resume this PR.');
+  if (closes) manual.push(closes.why + ' Sentinel closes this PR.');
   if (resolved && !alone)
     manual.push(
       resolved === pr.base
@@ -822,6 +877,7 @@ export function entry(
   // can still be available when the automatic attempt has already been spent.
   function next(): Entry['next'] {
     if (held || pr.draft || policy.mode === 'off') return 'wait';
+    if (closes) return waiting(saved, true) ? 'wait' : 'close';
     if (resolved && !alone) return 'owner';
     if (review?.decision) return 'owner';
     if (cause)
@@ -962,7 +1018,9 @@ export function entry(
     ...(separate && saved.proposal && { proposal: saved.proposal }),
     ...(!held &&
       !pr.draft &&
-      (delayed || (temporary && action === 'review')) && { retrying: true as const }),
+      (delayed || (closes && action === 'wait') || (temporary && action === 'review')) && {
+        retrying: true as const,
+      }),
     ...(action === 'wait' &&
       !held &&
       !pr.draft &&

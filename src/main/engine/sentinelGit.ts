@@ -987,5 +987,35 @@ export function github(repo: string, bin = find(), localChecks = false) {
         throw new Error('Merge unconfirmed. Check GitHub before trying again.');
       return result.sha;
     },
+    async comment(pr: Revision, body: string) {
+      if (!numbered(pr.number)) throw invalid();
+      const result = await api(
+        [
+          'api',
+          '--method',
+          'POST',
+          `repos/${owner}/${name}/issues/${pr.number}/comments`,
+          '--input',
+          '-',
+        ],
+        JSON.stringify({ body }),
+      );
+      if (!isRecord(result) || !count(result.id))
+        throw new Error('Comment unconfirmed. Check GitHub before trying again.');
+    },
+    /** The branch stays on GitHub, so somebody can open the PR again. */
+    async close(pr: Revision) {
+      if (!numbered(pr.number)) throw invalid();
+      const result = await api([
+        'api',
+        '--method',
+        'PATCH',
+        `repos/${owner}/${name}/pulls/${pr.number}`,
+        '-f',
+        'state=closed',
+      ]);
+      if (!isRecord(result) || result.state !== 'closed')
+        throw new Error('Close unconfirmed. Check GitHub before trying again.');
+    },
   };
 }

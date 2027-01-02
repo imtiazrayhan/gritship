@@ -20,6 +20,7 @@ import {
   mending,
   rechecked,
   relinked,
+  retired,
 } from './board';
 import { apart, stillHeld } from './diffGate';
 import { focusedSteps } from './check';
@@ -57,6 +58,7 @@ import {
   repairKey,
   sharedChecks,
   unattended,
+  unneeded,
 } from './sentinelGate';
 import { github, incompleteDiff, Moved, numbered, oid, type Remote } from './sentinelGit';
 import {
@@ -194,6 +196,7 @@ function current(remote: Remote, tasks: Task[], old?: RecordOfPull): RecordOfPul
     attempts: old?.attempts ?? 0,
     ...(old?.ownerMerge && { ownerMerge: true as const }),
     ...(old?.resumedBase && { resumedBase: old.resumedBase }),
+    ...(old?.told && { told: true as const }),
     ...(sameHead && old.stopped && { stopped: old.stopped }),
     // A new base leaves the worker's branch as it was. A change in intent is new
     // input for the worker, so it still goes on without the delay.
@@ -1261,6 +1264,56 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     return commit;
   }
 
+  /** Only for a PR of GritShip that nobody needs any more. `open` holds the PRs that GitHub lists. */
+  async function close(old: RecordOfPull, open: ReadonlySet<number>) {
+    const { item, pr } = await fresh(old);
+    const reason = unneeded(folder, item, policy(folder), tasks());
+    if (!reason || (reason.by && !open.has(reason.by)) || describe(item).next !== 'close') return;
+    busy.set(folder, 'Closing #' + pr.number);
+    // Saved before each write, so a crash never repeats the comment and a failure waits its turn.
+    item.attempts++;
+    defer(item);
+    const { told } = item;
+    item.told = true;
+    checkpoint();
+    try {
+      if (!told)
+        await remote
+          .comment(
+            pr,
+            reason.why +
+              ' GritShip closes this pull request and keeps its branch. You can open it again.',
+          )
+          .catch((error: unknown) => {
+            delete item.told;
+            throw error;
+          });
+      check();
+      await remote.close(pr);
+    } catch {
+      // The answer can be lost after GitHub closed the PR.
+      const latest = await remote.view(pr.number).catch(() => null);
+      if (latest?.state !== 'CLOSED') {
+        log(state, pr, 'Could not close this PR. Sentinel will try again.');
+        checkpoint();
+        return;
+      }
+    }
+    state.pulls = state.pulls.filter((x) => x.pr.number !== pr.number);
+    log(state, pr, 'Sentinel closed this PR. ' + reason.why);
+    checkpoint();
+    await retire(pr);
+    return true;
+  }
+
+  async function retire(pr: Remote) {
+    const task = linked(pr, tasks());
+    if (!task || atWork(folder, task.id)) return;
+    if (!retired(name, task.id, pr, new Date().toISOString(), root).ok)
+      throw new Error('Closed. The task changed and needs reconciliation.');
+    await clear(name, root);
+  }
+
   async function complete(pr: Remote, linkedTask: Task | undefined, at: string) {
     const made = linkedTask?.forged;
     if (
@@ -1496,11 +1549,12 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
             attempts: was.attempts,
             ownerMerge: was.ownerMerge,
             resumedBase: was.resumedBase,
+            told: was.told,
           }
         : item;
     });
-    for (const { pr, held, attempts, ownerMerge, resumedBase } of prior.values())
-      absent.set(pr.number, { number: pr.number, held, attempts, ownerMerge, resumedBase });
+    for (const { pr, held, attempts, ownerMerge, resumedBase, told } of prior.values())
+      absent.set(pr.number, { number: pr.number, held, attempts, ownerMerge, resumedBase, told });
     state.absent = [...absent.values()];
     state.at = new Date().toISOString();
     checkpoint();
@@ -1646,6 +1700,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         absent.delete(item.number);
       } else {
         log(state, latest, 'Closed on GitHub.');
+        if (item.told) await retire(latest);
         if (item.held || item.attempts || item.ownerMerge) item.closed = true;
         else absent.delete(item.number);
       }
@@ -1706,6 +1761,15 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       next: entry(folder, item, settings, all),
     }));
     if (io.automatic) {
+      const open = new Set(rows.map((pr) => pr.number));
+      let closed = false;
+      for (const { item, next } of queue)
+        if (next.next === 'close' && (await close(item, open))) closed = true;
+      if (closed) {
+        // The tasks behind the rest of this queue changed.
+        io.again?.();
+        return;
+      }
       const affected = blockedByCheck(folder, all, state.pulls);
       const greenOnNewBase = -0.25;
       const rank = ({ item, next: now, remote }: (typeof queue)[number]) => {

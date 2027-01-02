@@ -53,6 +53,8 @@ export interface RecordOfPull {
   /** The head with failed CI for which the worker found nothing to correct. */
   nothingToFix?: string;
   sensitive?: true;
+  /** The PR has the comment that says why Sentinel closes it. A later try does not repeat it. */
+  told?: true;
   reviewedChecks?: string;
   focused?: 'attempted' | 'passed' | 'reviewed';
   review?: Verdict;
@@ -73,6 +75,7 @@ export interface Snapshot {
     attempts: number;
     ownerMerge?: true;
     resumedBase?: string;
+    told?: true;
     closed?: true;
   }[];
   history: Decision[];
@@ -182,6 +185,7 @@ function record(v: unknown) {
     (v.behind !== undefined && v.behind !== true) ||
     (v.nothingToFix !== undefined && !oid(v.nothingToFix)) ||
     (v.sensitive !== undefined && v.sensitive !== true) ||
+    (v.told !== undefined && v.told !== true) ||
     (v.reviewedChecks !== undefined && !isDate(v.reviewedChecks)) ||
     (v.focused !== undefined &&
       !['attempted', 'passed', 'reviewed'].some((s) => v.focused === s)) ||
@@ -236,6 +240,7 @@ export function load(folder: string, repo: string): Snapshot {
               typeof item.attempts === 'number' &&
               Number.isSafeInteger(item.attempts) &&
               item.attempts >= 0 &&
+              (item.told === undefined || item.told === true) &&
               (item.closed === undefined || item.closed === true),
           ))) &&
       Array.isArray(state.history) &&

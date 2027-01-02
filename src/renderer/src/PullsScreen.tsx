@@ -297,7 +297,11 @@ export function PullsView({
       ((pr.next === 'prepare' || pr.next === 'publish' || (pr.next === 'verify' && !pr.task)) &&
         workers &&
         !workers.forge) ||
-      (pr.next !== 'review' && pr.task && workers && !workers[pr.task.worker])
+      (pr.next !== 'review' &&
+        pr.next !== 'close' &&
+        pr.task &&
+        workers &&
+        !workers[pr.task.worker])
     )
       return 'Waiting';
     return 'Sentinel can continue';

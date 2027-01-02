@@ -2435,19 +2435,20 @@ function scheduledPulls(
         shared,
         retrying,
       } = pullEntry(folder, item, settings, tasks);
-      if (!item.review && !retrying && next !== 'review') continue;
+      if (!item.review && !retrying && next !== 'review' && next !== 'close') continue;
       if (next === 'review' && heldRun(TOOLS, now)) continue;
       const action = shared && code ? 'shared' : retrying ? 'retry' : next;
       if (
-        !managed ||
         !linked ||
-        !(linked.worker === 'forge' ? code : content) ||
+        // No worker takes part when Sentinel closes a PR.
+        (action !== 'close' && (!managed || !(linked.worker === 'forge' ? code : content))) ||
         (action !== 'review' &&
           action !== 'fix' &&
           action !== 'update' &&
           action !== 'recheck' &&
           action !== 'retry' &&
           action !== 'merge' &&
+          action !== 'close' &&
           action !== 'shared')
       )
         continue;

@@ -10,7 +10,7 @@ export interface ScheduledPull {
   at: string;
   number: number;
   head: string;
-  action: 'review' | 'fix' | 'update' | 'recheck' | 'merge' | 'shared' | 'retry';
+  action: 'review' | 'fix' | 'update' | 'recheck' | 'merge' | 'close' | 'shared' | 'retry';
   /** Checks that failed on the proposed merge and on the default branch. */
   checks?: string[];
 }
@@ -173,6 +173,7 @@ export interface Entry extends PullRequest {
     | 'fix'
     | 'update'
     | 'merge'
+    | 'close'
     | 'recheck'
     | 'owner'
     | 'wait';

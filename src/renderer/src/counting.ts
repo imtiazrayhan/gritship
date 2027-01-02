@@ -88,6 +88,7 @@ export function standing(
       recheck: 'PR recheck queued',
       retry: 'Sentinel will retry',
       merge: 'Merge queued',
+      close: 'PR closing queued',
     }[next];
     return { kind: 'works', text, tone: 'violet' };
   }
