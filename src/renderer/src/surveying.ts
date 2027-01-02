@@ -196,7 +196,7 @@ export function outlook(
     if (discovery?.pullsPaused !== undefined)
       lines.push({
         place: { on: 'pulls' },
-        text: `Helm paused routine work with ${discovery.pullsPaused} open pull requests. It resumes when fewer than five remain. Repairs, urgent work and your tasks can continue.`,
+        text: `Helm paused routine work with ${discovery.pullsPaused} open pull requests. It resumes when fewer than ten remain. Repairs, urgent work and your tasks can continue.`,
       });
     else if (discovery?.repairUntil)
       agent(
@@ -204,13 +204,6 @@ export function outlook(
         'Helm paused routine code and content until ' +
           scheduled(discovery.repairUntil) +
           ' or until the shared repair lands or closes. Urgent work and your tasks can continue.',
-      );
-    else if (discovery?.pullsUntil)
-      agent(
-        'helm',
-        'Sentinel is working through open pull requests. Routine work can resume at ' +
-          scheduled(discovery.pullsUntil) +
-          ' or sooner if the queue shrinks. Repairs, urgent work and your tasks can continue.',
       );
     if (project.repo) {
       for (const [who, worker, name, kind, count] of [
@@ -231,11 +224,7 @@ export function outlook(
         else if (held(worker)) agent(who, `${name} is waiting for the weekly limit to reset.`);
         else if (worker.again) agent(who, `${name} can retry at ${clock(worker.again)}.`);
         else if (worker.next === null) {
-          if (
-            !discovery?.repairUntil &&
-            !discovery?.pullsUntil &&
-            discovery?.pullsPaused === undefined
-          )
+          if (!discovery?.repairUntil && discovery?.pullsPaused === undefined)
             agent(who, `${name} has no ready ${kind} tasks.`);
         } else
           lines.push({

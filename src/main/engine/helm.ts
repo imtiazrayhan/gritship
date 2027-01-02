@@ -147,6 +147,12 @@ export const PACE: Pace = {
 };
 /** The rounds that are kept. */
 const KEPT = 20;
+/**
+ * Above `pause` open pull requests that GritShip made, Helm holds routine work until fewer than
+ * `resume` remain. The two are apart so that one merge does not end a pause that the next push
+ * would begin again.
+ */
+const PULLS = { pause: 25, resume: 10 };
 
 /** A choice of the answer that can also leave things as they are. */
 const same = (...values: string[]): Schema => ({ type: 'string', enum: ['same', ...values] });
@@ -584,14 +590,14 @@ function backlogOf(
   now: Date,
   saved: Saved,
   remember = false,
-): { pullsPaused?: number; pullsUntil?: string } {
+): { pullsPaused?: number } {
   if (
     policy(folder).mode !== 'autonomous' ||
     !services(folder).github ||
     !reviewsPulls(folder, tasks)
   )
     return {};
-  const open = new Map<number, number>();
+  const open = new Set<number>();
   for (const task of tasks) {
     const made = publication(task);
     if (
@@ -606,8 +612,7 @@ function backlogOf(
       made.cleared
     )
       continue;
-    const at = Date.parse(made.opened.at);
-    if (at <= now.getTime()) open.set(made.opened.number, at);
+    if (Date.parse(made.opened.at) <= now.getTime()) open.add(made.opened.number);
   }
   // Keep newly opened task branches between polls. Outside PRs and explicit
   // holds cannot drain through this scheduler, even if the worker queue empties.
@@ -625,14 +630,10 @@ function backlogOf(
       if (saved.draining) return { pullsPaused: open.size };
     }
   }
-  const paused = open.size > 10 || (!!saved.draining && open.size >= 5);
+  const paused = open.size > PULLS.pause || (!!saved.draining && open.size >= PULLS.resume);
   if (remember && paused !== !!saved.draining)
     save(folder, { ...saved, draining: paused || undefined });
-  const pause = paused ? { pullsPaused: open.size } : {};
-  if (open.size < 5) return pause;
-  const hours = Math.min(6, Math.floor(open.size / 5));
-  const until = Math.max(...open.values()) + hours * 3_600_000;
-  return until > now.getTime() ? { ...pause, pullsUntil: new Date(until).toISOString() } : pause;
+  return paused ? { pullsPaused: open.size } : {};
 }
 
 function rolledBack(task: Task) {
@@ -685,7 +686,7 @@ function eligible(
   tasks: readonly Task[],
   starts: readonly Start[],
   kind: TaskKind,
-  delay?: string | true,
+  delay?: string | boolean,
   retryAt?: Date,
   full = false,
 ) {
@@ -737,7 +738,7 @@ function discovery(
   if (!project.repo || !saved.on || (!workers.code && !workers.content)) return;
   const delay = full ? undefined : repairUntil(tasks, repairQueue(folder, tasks).affected, now);
   const pressure = backlogOf(folder, tasks, now, saved);
-  const backlog = pressure.pullsPaused !== undefined || pressure.pullsUntil;
+  const backlog = pressure.pullsPaused !== undefined;
   const code = eligible(tasks, saved.starts, 'code', delay ?? backlog);
   const content = eligible(tasks, saved.contentStarts ?? [], 'content', delay ?? backlog);
   const count = (workers.code ? code.length : 0) + (workers.content ? content.length : 0);
@@ -778,14 +779,14 @@ export function pick(
   preferred: readonly number[] = [],
   now = new Date(),
   full = false,
-  backlog?: string | true,
+  backlog = false,
   affected = affectedByCheck(tasks),
 ): Task | null {
   const candidates = eligible(
     tasks,
     starts,
     kind,
-    backlog ?? (full ? undefined : repairUntil(tasks, affected, now)),
+    backlog || (full ? undefined : repairUntil(tasks, affected, now)),
     now,
     full,
   );
@@ -900,7 +901,7 @@ function selected(
     preferred,
     now,
     autonomyOf(folder)?.mode === 'full',
-    pressure?.pullsPaused !== undefined || pressure?.pullsUntil,
+    pressure?.pullsPaused !== undefined,
     repairQueue(folder, tasks).affected,
   );
 }
@@ -925,7 +926,7 @@ const fileOf = (folder: string) => path.join(folder, 'helm.json');
 
 /** What helm.json holds. */
 interface Saved {
-  /** Hold routine assignments until fewer than five PRs remain, including across restarts. */
+  /** True while the pause of `PULLS` goes on. Kept in the file so that it outlasts a restart. */
   draining?: true;
   scan?: { at: string; area: Area; misses: number };
   allocation?: Allocation;
@@ -2261,8 +2262,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
                   after.tasks,
                   kind === 'code' ? saved.starts : (saved.contentStarts ?? []),
                   kind,
-                  plan.summary.repairUntil ??
-                    (plan.summary.pullsPaused !== undefined || plan.summary.pullsUntil),
+                  plan.summary.repairUntil ?? plan.summary.pullsPaused !== undefined,
                 ).some((t) => t.added === ran.at),
             );
             const misses = useful ? 0 : Math.min(4, plan.summary.misses + 1);

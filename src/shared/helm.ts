@@ -231,7 +231,6 @@ export interface Helm {
     hours: number;
     misses: number;
     repairUntil?: string;
-    pullsUntil?: string;
     pullsPaused?: number;
   };
   strategy?: import('./strategy').Strategy;
