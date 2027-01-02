@@ -4,6 +4,7 @@ import type { Forged, Task } from '../../shared/board';
 import { waitingForStep } from '../../shared/initiative';
 import { passedScripts, publication } from '../../shared/repairs';
 import type { Decision } from '../../shared/sentinel';
+import { foreign, strangersIn } from '../../shared/strangers';
 import { isRecord } from './ask';
 import { isDate } from './board';
 import { supported } from './criteria';
@@ -71,7 +72,7 @@ function eligible(task: Task) {
   const made = task.forged;
   return (
     task.auto &&
-    !task.outside &&
+    !foreign(task) &&
     !task.approval &&
     !task.closed &&
     !task.repairs?.replacedBy &&
@@ -106,7 +107,7 @@ export async function ownPull(
     !oid(pr.head) ||
     !oid(pr.base) ||
     !task.auto ||
-    task.outside ||
+    foreign(task) ||
     task.approval ||
     task.closed ||
     atWork(folder, task.id)
@@ -602,7 +603,7 @@ export function verifiableHolds(task: Task, base: string | undefined, alone: boo
   if (!made?.ok || !made.held?.length || !eligible(task)) return false;
   if (base && settingsRepair(task, base)) return true;
   const binary = made.files.some((f) => f.added === null);
-  return stillHeld(made.held, alone).every(
+  return stillHeld(made.held, alone && !strangersIn(task)).every(
     (h) =>
       h.stops === 'release' &&
       (h.said === 'It is too long for the second reader, who was given a part of it.' ||

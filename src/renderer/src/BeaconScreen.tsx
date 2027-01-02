@@ -35,6 +35,7 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
       topics: beacon.topics,
       research: publishing && !!profile?.research,
       automaticSEO: !!project.repo && !!helm?.autonomy && automatic(helm.autonomy, 'seo'),
+      full: !!project.repo && helm?.autonomy?.mode === 'full',
       limits: beacon.limits,
       atWork: works.beacon,
       radar: works.radar,

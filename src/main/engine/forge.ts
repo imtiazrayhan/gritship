@@ -52,6 +52,7 @@ import type { Forge, Forging, Patch } from '../../shared/forge';
 import type { End } from '../../shared/helm';
 import type { Project } from '../../shared/project';
 import type { FailedCheck } from '../../shared/sentinel';
+import { searched, strangersIn } from '../../shared/strangers';
 import { engineFor, isRecord, Later, not as no, type Answer, type Job } from './ask';
 import { write } from './atomic';
 import { exchange } from './agentNotes';
@@ -563,6 +564,13 @@ export function brief(
     ...(named ? [named] : []),
     ...(makers ? [makers] : []),
     ...(sources ? sourceBlock(sources) : []),
+    // Only in full autonomy a page has sources. There nobody decided on a page of a search before
+    // this job begins. A correction goes on with a page that this job found worth writing.
+    ...(content && sources && !again && searched(task)
+      ? [
+          'Nobody decided on this page. A job that searched the web proposed it, and that job could not read this repository. So judge the page first. Look whether a page of the site answers this need already, whether the content rules of the site rule such a page out, and whether the repository and the sources hold the facts that it needs. When one of these speaks against the page, change nothing and say in blocked what speaks against it. Do not write a page only because a task asks for it.',
+        ]
+      : []),
     // The sources of a page have stricter rules of their own.
     ...(content && task.outside && task.agent === 'growth' && !sources
       ? [
@@ -2374,11 +2382,11 @@ interface Correction {
   allowed: () => boolean;
 }
 
-/** True when no owner looks at what a change does to the checks. A task that strangers had a part
- * in is not GritShip's own, so each hold on its change counts also with full autonomy. The sources
- * of a page are words of strangers too: there the worker gets the holds to settle. */
+/** True when no owner looks at what a change does to the checks. With words of strangers in the
+ * request each hold on the change counts also with full autonomy: there the worker gets the holds to
+ * settle. */
 const selfJudged = (folder: string, task: Task) =>
-  autonomyOf(folder)?.mode === 'full' && !task.outside && !task.sources?.length;
+  autonomyOf(folder)?.mode === 'full' && !strangersIn(task);
 
 /** The worker can regenerate this evidence. It cannot waive unrelated release or push holds.
  * `unattended` is as `stillHeld` has it. */
@@ -2387,7 +2395,7 @@ export function repairableHolds(task: Task, unattended: boolean): boolean {
   if (!change?.ok) return false;
   const checks = change.checks;
   const shared = checks?.ran && checks.steps.every((s) => s.ok || s.alone) && apart(checks.steps);
-  return !stillHeld(change.held, unattended).some(
+  return !stillHeld(change.held, unattended && !strangersIn(task)).some(
     (h) =>
       !(task.defect && regressionHold(h)) &&
       (h.stops !== 'release' || !shared || h.said !== shared),

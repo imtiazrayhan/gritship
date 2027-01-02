@@ -12,6 +12,7 @@ import { line, live, load, productContext } from './profile';
 import { redact } from './redact';
 import { passing, regressionId } from './regression';
 import type { Remote } from './sentinelGit';
+import { sourceBlock, whatReader } from './sources';
 
 function schema(task?: Task, coverage = false) {
   const fields = object({
@@ -168,6 +169,12 @@ export function request(
             'Set decision and owner to true together when work itself requires a product choice or permission from the owner. State the specific choice in the summary. Set decision to false for missing tests, CI failures, merge conflicts and other technical work the agent can investigate. Keep owner true for sensitive changes even when repairs can proceed.',
           ]),
       ...reviewRules(task),
+      // The second reader on this Mac checks the same page against the same sources.
+      task?.sources &&
+        [
+          'Put into findings what the next line asks you to list.',
+          ...whatReader(task.sources),
+        ].join('\n'),
       coverage &&
         'Set coveragePreserved to true only if you can explain how every original case and assertion remains effective. Check setup changes, conditional execution, mocks, early returns and the real runtime when available. A fallback must still catch the original defect. Report lost coverage as a finding. If unsure set coveragePreserved to false and ' +
           (unattended ? 'say in findings what leaves the doubt.' : 'owner to true.'),
@@ -212,6 +219,7 @@ export function request(
           )
         : '',
       ...(task ? checklist(task) : []),
+      ...(task?.sources ? sourceBlock(task.sources) : []),
       verified?.settings &&
         task?.repairs?.out &&
         data('original check failure', redact(task.repairs.out).slice(-3000)),

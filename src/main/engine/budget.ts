@@ -57,11 +57,11 @@ export const PAGES = 3;
  * The new pages that Helm began in the week of `now`. A later attempt at one of them is no other
  * page, and neither is one at a page that was begun in an earlier week.
  */
-export function pagesOf(starts: readonly Start[], now: Date): number {
+export function pagesOf(starts: readonly Start[], now: Date): number[] {
   const week = Date.parse(monday(now));
   const pages = starts.filter((one) => one.page);
   const before = pages.filter((one) => Date.parse(one.at) < week).map((one) => one.task);
-  return new Set(pages.map((one) => one.task).filter((task) => !before.includes(task))).size;
+  return [...new Set(pages.map((one) => one.task).filter((task) => !before.includes(task)))];
 }
 
 // Compare the shortfall after the next turn, so an empty week starts with the focus.

@@ -11,6 +11,7 @@ import {
   repairsCheck,
 } from '../../shared/repairs';
 import type { Entry, Policy, PullRequest } from '../../shared/sentinel';
+import { foreign, strangersIn } from '../../shared/strangers';
 import { isRecord } from './ask';
 import { focusedSteps, KNOWN } from './check';
 import { judged, supported } from './criteria';
@@ -226,7 +227,7 @@ export function preview(
     release.workflow ||
     !task?.auto ||
     task.approval ||
-    task.outside ||
+    foreign(task) ||
     task.closed ||
     !made?.ok ||
     made.repair ||
@@ -268,7 +269,7 @@ export function preview(
   const stale = against && (against.head !== pr.head || against.base !== pr.base);
   // A new base invalidates the old pass, but cannot lift an independent release hold.
   const said = apart(judged);
-  const holds = stillHeld(made.held, alone).filter(
+  const holds = stillHeld(made.held, alone && !strangersIn(task)).filter(
     (h) => !said || h.stops !== 'release' || h.said !== said,
   );
   const recoverable = missingRegression(task) && holds.every(regressionHold);
@@ -330,7 +331,7 @@ function manages(folder: string, task: Task, { pr, recovered }: RecordOfPull): E
   if (
     !task.auto ||
     task.approval ||
-    task.outside ||
+    foreign(task) ||
     task.closed ||
     task.repairs?.replacedBy ||
     !made?.ok ||
@@ -521,7 +522,7 @@ export function entry(
   const alone = unattended(folder, policy, managed);
   // Nobody looks at such a PR, so the checks of this Mac and the review do the work of CI.
   const insteadOfCi = alone && localChecks;
-  const holds = stillHeld(made?.ok ? made.held : undefined, alone);
+  const holds = stillHeld(made?.ok ? made.held : undefined, alone && !strangersIn(task));
   const needsChecks = task && missingEvidence(saved, task, managed, alone, insteadOfCi, taken);
   const repairForReview = mayRepair(folder, policy, managed);
   const retry =
@@ -752,7 +753,7 @@ export function entry(
       (managed || !blockers.length) &&
       task.auto &&
       !task.approval &&
-      !task.outside &&
+      !foreign(task) &&
       !made.cleared &&
       !browser &&
       repairableHolds(task, alone) &&

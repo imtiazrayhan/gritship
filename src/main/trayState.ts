@@ -9,6 +9,7 @@ import type { Task } from '../shared/board';
 import type { Helm } from '../shared/helm';
 import { releaseProblem } from '../shared/deployment';
 import { repairGroups, scheduledPull } from '../shared/sentinel';
+import { foreign } from '../shared/strangers';
 import { setAside } from '../shared/stuck';
 import type { ProjectSummary } from './menu';
 
@@ -26,12 +27,12 @@ export function waits(task: Task, helm?: Pick<Helm, 'retries' | 'sentinel'>): bo
   if ((next && next !== 'shared') || helm?.retries?.includes(task.id)) return false;
   if (!did) {
     return (
-      task.outside?.able === true ||
+      (task.outside?.able === true && foreign(task)) ||
       (task.priority === 'p1' && task.auto === false && task.by !== 'you')
     );
   }
-  // Helm gives a task again for which no AI was there, but none that a stranger had a part in.
-  if (!did.ok) return did.why !== 'later' || task.outside?.able === true;
+  // Helm gives a task again for which no AI was there, but none that waits for a yes of the owner.
+  if (!did.ok) return did.why !== 'later' || (task.outside?.able === true && foreign(task));
   if (failing(did.checks) || !did.released?.ok) return true;
   // The main branch has the change. Only a release that failed is left for the owner.
   return releaseProblem(did.released) !== null;

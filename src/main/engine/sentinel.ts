@@ -11,6 +11,7 @@ import {
 } from '../../shared/repairs';
 import type { Step, Task, Worker } from '../../shared/board';
 import type { Request, Sentinel, Verdict } from '../../shared/sentinel';
+import { strangersIn } from '../../shared/strangers';
 import { isRecord } from './ask';
 import {
   checkedBase,
@@ -1801,7 +1802,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         const lone = unattended(folder, settings, now.managed);
         if (
           !(settings.finishVerified && verifiableHolds(task, pr.base, lone)) &&
-          stillHeld(task.forged.held, lone).some(
+          stillHeld(task.forged.held, lone && !strangersIn(task)).some(
             (h) => !(recovery && regressionHold(h)) && (h.stops !== 'release' || h.said !== shared),
           )
         )

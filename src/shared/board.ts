@@ -618,7 +618,9 @@ export interface Task {
   priority: Priority;
   /**
    * True when Forge (for code) or Beacon (for content) could finish it alone in the repo. Helm
-   * may then assign it automatically. False: it is a note for the owner. Always false beside `outside`.
+   * may then assign it automatically. False: it is a note for the owner. The file has it false
+   * beside `outside`. In full autonomy the board gives it as true for a page that Beacon proposed
+   * from a search, as `searched` in strangers.ts has it.
    */
   auto: boolean;
   /**

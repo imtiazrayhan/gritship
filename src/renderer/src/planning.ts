@@ -20,6 +20,7 @@ import type {
   Worker,
 } from '../../shared/board';
 import type { Project } from '../../shared/project';
+import { foreign } from '../../shared/strangers';
 import { dated } from './adding';
 import { currentLocale, useSystemClock } from './locale';
 import { toolName, blocked, trouble } from './reading';
@@ -170,12 +171,14 @@ export const makerOf = (task: Pick<Task, 'kind' | 'agent' | 'outside' | 'forged'
   task.forged?.worker ?? (task.forged?.ok ? 'forge' : workerOf(task));
 
 /** A missed start leaves the proposal waiting for the same one-time decision. */
-export function needsApproval({
-  outside,
-  forged,
-  approval,
-}: Pick<Task, 'outside' | 'forged' | 'approval'>) {
-  return !!(approval || outside?.able) && (!forged || (!forged.ok && forged.why === 'later'));
+export function needsApproval(
+  task: Pick<Task, 'forged' | 'approval'> & Parameters<typeof foreign>[0],
+) {
+  const { outside, forged, approval } = task;
+  return (
+    !!(approval || (outside?.able && foreign(task))) &&
+    (!forged || (!forged.ok && forged.why === 'later'))
+  );
 }
 
 /** Who a task waits for. */
@@ -187,6 +190,8 @@ export function doer(
       ? labels[task.area] + ' · You chose to approve this work first.'
       : 'Unclassified work needs your approval.';
   const agent = workerOf(task) === 'beacon' ? 'Beacon' : 'Forge';
+  if (task.outside && !foreign(task))
+    return 'Beacon proposed this page after a search of the web. Helm starts Beacon on it without asking you, and begins at most three new pages in one week.';
   if (task.outside) {
     const read =
       'The agent that filed it had read texts that anybody can write, such as issues or mail.';

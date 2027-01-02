@@ -22,7 +22,7 @@ export function able(
 
 /** What the button of Forge or Beacon says. `at` is the number of the task that agent works on, or null. */
 export function offer(
-  task: Pick<Task, 'id' | 'forged' | 'outside' | 'approval'>,
+  task: Pick<Task, 'id'> & Parameters<typeof needsApproval>[0],
   at: number | null,
   worker: Worker = 'forge',
 ): string {

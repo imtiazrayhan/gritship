@@ -155,7 +155,7 @@
         </div>
         <div>
           <dt>Fully autonomous</dt>
-          <dd>All work areas and automatic retries are enabled. Beacon takes new pages from <a href="/docs/tasks#page-plan">the plan of your site</a> first, begins at most three a week and writes each one with <a href="/docs/tasks#page-sources">checked sources</a>. Choose who releases changes separately. When Sentinel merges PRs, it <a href="/docs/tasks#sentinel">does not wait for your review</a> of GritShip’s own changes. Tasks from incoming email or issues still need your approval.</dd>
+          <dd>All work areas and automatic retries are enabled. Beacon takes new pages from <a href="/docs/tasks#page-plan">the plan of your site</a> first, looks on the web <a href="/docs/tasks#new-pages-full">for more when the plan leaves room</a>, begins at most three a week and writes each one with <a href="/docs/tasks#page-sources">checked sources</a>. Choose who releases changes separately. When Sentinel merges PRs, it <a href="/docs/tasks#sentinel">does not wait for your review</a> of GritShip’s own changes. Tasks from incoming email or issues still need your approval.</dd>
         </div>
       </dl>
       <p><strong>Who releases changes to main?</strong> Keep the human merge decision, allow Sentinel to merge eligible PRs, or allow direct pushes. Requiring PRs sets the route. A separate permission controls automatic merges. Direct pushes without a live URL have no live check or automatic rollback. If an older Standard setting has no record of explicit permission, confirm your choice before releases resume.</p>

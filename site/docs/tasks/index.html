@@ -211,7 +211,7 @@
         </div>
         <div>
           <dt>“Needs approval”</dt>
-          <dd>The proposal uses <a href="/docs/services#waits">outside input</a> such as a web page, an issue or email. Choose “Review” in Tasks or open the proposal in Studio. Check the details and press “Approve and run Forge” for code or “Approve and run Beacon” for content. This starts work on that one task. Helm cannot start it automatically. The project’s usual release settings apply. Choose “Not wanted” to decline. “Done” only closes the task.</dd>
+          <dd>The proposal uses <a href="/docs/services#waits">outside input</a> such as a web page, an issue or email. Choose “Review” in Tasks or open the proposal in Studio. Check the details and press “Approve and run Forge” for code or “Approve and run Beacon” for content. This starts work on that one task. Helm cannot start it automatically. Only <a href="#new-pages-full">a page that Beacon proposed from a search</a> in a Fully autonomous project begins by itself. The project’s usual release settings apply. Choose “Not wanted” to decline. “Done” only closes the task.</dd>
         </div>
         <div>
           <dt>“You added this task.”</dt>
@@ -1105,9 +1105,9 @@ if (!page.ok || !text.includes('Add to cart')) {
       <p>The calendar suggests up to one review per week for four weeks, starting with the current week. It considers urgent content tasks, <a href="/docs/services#opportunities">search changes</a>, open work, pages without incoming static links and dates at least a year old. A date alone cannot establish an error. The local scan gives the agent a short selection of leads. A calendar entry never publishes a page or schedules a job.</p>
 
       <h3 id="new-pages">The look for new pages</h3>
-      <p>With automatic SEO, Beacon can propose new pages from repository evidence during its page check and skips the usual keyword search. Otherwise, after a successful check, it can search for topics using the three steps below.</p>
+      <p>With automatic SEO in “Choose by area”, Beacon can propose new pages from repository evidence during its page check and skips the usual keyword search. <a href="#new-pages-full">A Fully autonomous project</a> gets both. Otherwise, after a successful check, it can search for topics using the three steps below.</p>
       <p>For a publishing repository, “Research article sources” in Settings → Project replaces the usual topic search and can also run with automatic SEO. Enter a public subject and save. Claude Code gets the topic and can search and open pages. It receives no project description, private directions, repository, board or search terms from Pulse. The ordinary page check and writing job keep their usual access.</p>
-      <p>GritShip requests up to three cited public HTTPS pages directly and checks short passages in static HTML. Redirects, missing passages and unreadable pages do not qualify. A match establishes the wording only. Check the source, date, scope and claim yourself. Press “Approve and run Beacon” to start writing from the evidence. The writer has no web tools. Existing publishing permissions still apply. Clear the research switch and save to return to the usual behavior.</p>
+      <p>GritShip requests up to three cited public HTTPS pages directly and checks short passages in static HTML. Redirects, missing passages and unreadable pages do not qualify. A match establishes the wording only. Check the source, date, scope and claim yourself. Press “Approve and run Beacon” to start writing from the evidence. In a Fully autonomous project <a href="#new-pages-full">Helm starts it</a>. The writer has no web tools. Existing publishing permissions still apply. Clear the research switch and save to return to the usual behavior.</p>
       <p>The usual keyword search has three steps. It gives no search volume.</p>
       <ol>
         <li><p><strong>Seeds.</strong> An AI without tools names at most five short phrases for what the product is and does. It works from what GritShip understood of the product, and any of the models for “Finding work” can do it.</p></li>
@@ -1116,13 +1116,24 @@ if (!page.ok || !text.includes('Add to cart')) {
       </ol>
       <ul>
         <li><strong>At most three pages in a run.</strong> Each one is a task for one new page. It holds the phrases as people type them, what a search showed for them, the kind of page, the question that its opening answers, and what else such a searcher wants to know.</li>
-        <li><strong>Each page waits for you.</strong> What strangers wrote can have a part in every word of such a task. So Helm never gives it to Beacon automatically, and Beacon writes the page only when you press its button, as with <a href="/docs/services#waits">a task from a run that got issues</a>. Beacon then writes from the task and from the repo on its own branch, without waiting for Forge. It cannot search during writing, and it is told to take every fact from the repo.</li>
-        <li><strong>It waits while three are open.</strong> While three pages that Beacon proposed are open on the list, a run is the check alone, and no seed is named. Close one, and the next run looks again.</li>
+        <li><strong>Each page waits for you, except in a Fully autonomous project.</strong> What strangers wrote can have a part in every word of such a task. So Helm does not give it to Beacon automatically, and Beacon writes the page only when you press its button, as with <a href="/docs/services#waits">a task from a run that got issues</a>. <a href="#new-pages-full">Full autonomy</a> is different. Beacon then writes from the task and from the repo on its own branch, without waiting for Forge. It cannot search during writing, and it is told to take every fact from the repo.</li>
+        <li><strong>It waits while three wait for you.</strong> While three pages that Beacon proposed wait for you on the list, a run is the check alone, and no seed is named. Close one, and the next run looks again.</li>
         <li><strong>Only Claude Code searches.</strong> agy cannot search the web when it runs by itself. Without Claude Code, a run is the check alone, and the screen says so.</li>
         <li><strong>No numbers.</strong> Beacon is told that it does not know how many people search for a phrase, how hard it is to be found for it, or where your product stands, and never to name such a number. It is told to state nothing about another product or site as a fact.</li>
         <li><strong>What this job is told.</strong> It gets what GritShip understood of the product, and the titles of the pages that Beacon proposed before. It gets no other title of the list, and nothing of the repo: it reads the open web, and a page there could talk it into passing on what it was told. No task is added twice all the same. The eight searches are an instruction to the AI, and no tool counts them.</li>
         <li><strong>When there are no phrases.</strong> When no seed was named, or no search engine answered, Claude Code searches from what it knows of the product, and the screen says why it got no phrases.</li>
       </ul>
+
+      <h3 id="new-pages-full">New pages in a Fully autonomous project</h3>
+      <p>In a <a href="/docs/add-a-project#automation">Fully autonomous</a> project, nobody has to press a button for a new page.</p>
+      <ul>
+        <li><strong>The plan of the site comes first.</strong> The check of the pages proposes pages from <a href="#page-plan">your plan</a> and from the repo. The look on the web begins after it, and only while <a href="#page-pace">the three places of the week</a> are not all taken. It proposes at most as many pages as places are left. It needs no research topic.</li>
+        <li><strong>Helm starts Beacon on the page.</strong> That holds also for pages that Beacon proposed before and that still wait. When you do not want one, close it as “Not wanted” or write a comment under it.</li>
+        <li><strong>Beacon judges the page first.</strong> No person decided on it. So Beacon looks whether a page of the site answers the need already, whether your content rules rule such a page out, and whether the repo and the sources hold the facts. When one of these speaks against the page, Beacon writes nothing and says why.</li>
+        <li><strong>Sentinel can merge it.</strong> In Autonomous mode it treats the pull request as one of GritShip’s own. Its review gets <a href="#page-sources">the sources of the page</a> and is told to list each fact from outside that no source carries. Such a finding goes back to Beacon.</li>
+        <li><strong>Some pages still wait for you.</strong> A page that needs something that only you have, such as a decision or a number of your business, says “This one needs you.” Three of them keep Beacon from looking for more. Tasks from issues and email wait as before.</li>
+      </ul>
+      <p>When you leave full autonomy, pages that Beacon has not begun wait for your approval again.</p>
 
       <h3 id="standard">Your own rules for content</h3>
       <p>Many sites keep their rules for content in the repository: a content standard, a style guide, a playbook. GritShip finds these files by their names, with no AI, each time Beacon works. It takes them from the main branch, so a change cannot write its own rules. A repository without such a file gets nothing of this.</p>
@@ -1158,12 +1169,12 @@ if (!page.ok || !text.includes('Add to cart')) {
         <li><strong>Without a source, the page is written all the same.</strong> That is so without Claude Code, without the internet and when no passage stood on its page. Beacon then works from the repo alone and is told to leave out a fact that has no source. When the page is worth nothing without such a fact, Beacon says what is missing and writes nothing.</li>
         <li><strong>You see them.</strong> The screen of the task lists each source under “Sources from the web”: the statement, the address and the day on which GritShip checked it. A correction of the page uses the same ones. For a new attempt after more than 30 days, GritShip looks again.</li>
       </ul>
-      <p>Strangers wrote these passages. So <a href="#first-full">what a Fully autonomous project lets pass</a> for its own tasks does not hold for such a page: a change to the settings of a check holds it back. It still goes out and can be merged without you when nothing holds it.</p>
+      <p>Strangers wrote these passages. So <a href="#first-full">what a Fully autonomous project lets pass</a> for its own tasks does not hold for such a page: a change to the settings of a check holds it back. Sentinel does not merge it then, and you decide. When nothing holds it, it goes out and can be merged without you.</p>
 
       <h3 id="beacon-limits">What Beacon does not do</h3>
       <ul>
         <li><strong>The check looks nothing up outside the product.</strong> It does no search on the web and reads no page of another site. Only <a href="#new-pages">the look for new pages</a> and <a href="#page-sources">the look for the sources of a page</a> search, and these jobs read nothing of the repo. What <a href="#live-site">GritShip saw on the live site</a> is about your own site alone. Neither knows how many people search for a phrase, or where your product stands in a search engine. Both are told never to name a number of searches or a rank, and the check is told never to name a competitor.</li>
-        <li><strong>The page check follows your SEO permissions.</strong> Without automatic SEO it proposes improvements to existing pages, the sitemap or the robots file. Proposals from the separate web job always wait for your approval.</li>
+        <li><strong>The page check follows your SEO permissions.</strong> Without automatic SEO it proposes improvements to existing pages, the sitemap or the robots file. Proposals from the separate web job wait for your approval, except in <a href="#new-pages-full">a Fully autonomous project</a>.</li>
         <li><strong>Scans change nothing; content tasks run in their own branch.</strong> A scan run of Beacon only adds tasks. When you run Beacon on a content task (or Helm gives it one while the switch <a href="#give-content">“Take content tasks from Helm”</a> is on), Beacon edits files in its own task worktree and runs the same project checks, review, and pull-request flow as <a href="#forge">Forge</a>, without blocking Forge’s code tasks. Code tasks remain with Forge.</li>
         <li><strong>It judges only what it saw.</strong> In a repo, a page can be made from data that is not in the repo, and Beacon is told to file nothing about what such a page holds. On a website, the tool that fetches can give the text of a page without its source. Beacon is told to call a title, a description or structured data missing only when it saw the source of that page.</li>
       </ul>
@@ -1201,7 +1212,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“After that check Beacon looks for pages that the product lacks, but not now.”</dt>
-          <dd>The next run is the check alone. The screen says why: Claude Code is not ready, and only Claude Code can search the web, or three pages that Beacon proposed are open on the list.</dd>
+          <dd>The next run is the check alone. The screen says why: Claude Code is not ready, and only Claude Code can search the web, or three pages that Beacon proposed wait for you on the list.</dd>
         </div>
         <div>
           <dt>“Beacon waits while Radar is at work: one run at a time spares your AI plan.”</dt>

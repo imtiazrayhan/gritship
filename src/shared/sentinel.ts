@@ -1,6 +1,7 @@
 import type { EngineName } from './ai';
 import type { CriterionReview, Task, Worker } from './board';
 import { affectedByCheck, apart, publication, repairCauses } from './repairs';
+import { foreign } from './strangers';
 
 export type Mode = 'off' | 'review' | 'assisted' | 'autonomous';
 
@@ -17,7 +18,7 @@ export interface ScheduledPull {
 
 /** The board and Helm arrive separately. Never hide a later revision under an old plan. */
 function scheduled(task: Task, work?: readonly ScheduledPull[]) {
-  if (!work?.length || !task.auto || task.outside || task.approval || task.closed) return;
+  if (!work?.length || !task.auto || foreign(task) || task.approval || task.closed) return;
   const change = publication(task);
   if (!change?.pushed?.ok || !change.opened?.ok || change.opened.end || change.released) return;
   const { number } = change.opened;
@@ -71,7 +72,7 @@ export function repairGroups(
       if (
         other.repairs ||
         other.approval ||
-        other.outside ||
+        foreign(other) ||
         !made?.ok ||
         !made.opened?.ok ||
         !made.checks?.ran ||

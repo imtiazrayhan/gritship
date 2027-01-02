@@ -7,6 +7,7 @@ import { initiativeOf, maxSteps, prerequisite } from '../../shared/initiative';
 import { apart, passedScripts, publication } from '../../shared/repairs';
 import { projectType } from '../../shared/product';
 import { workAreas, automatic, labels, type Autonomy } from '../../shared/autonomy';
+import { searched } from '../../shared/strangers';
 import { autonomyOf } from './autonomy';
 import { workflowOf } from './workflow';
 import fs from 'node:fs';
@@ -1996,18 +1997,20 @@ const running = new Map<string, { since: string; done: Promise<Ran> }>();
 export const going = (run: { since: string } | undefined): { running: boolean; since?: string } =>
   run ? { running: true, since: run.since } : { running: false };
 
+/** A task as everybody but this file sees it: with what the mode of the project makes of it. */
+function inMode(task: Task, choice: Autonomy | undefined): Task {
+  if (choice?.mode === 'custom' && needsApproval(task, choice)) return { ...task, approval: true };
+  // The file keeps `auto: false`. So the page waits for the owner again when the mode changes.
+  if (choice?.mode === 'full' && searched(task)) return { ...task, auto: true };
+  return task;
+}
+
 const boardOf = (folder: string, last?: Ran): Board => {
   const saved = load(folder) ?? { tasks: [], last: null };
   const choice = autonomyOf(folder);
-  const tasks =
-    choice?.mode === 'custom'
-      ? saved.tasks.map((task) => {
-          return needsApproval(task, choice) ? { ...task, approval: true as const } : task;
-        })
-      : saved.tasks;
   return {
     ...saved,
-    tasks,
+    tasks: saved.tasks.map((task) => inMode(task, choice)),
     last: last ?? saved.last,
     ...going(running.get(folder)),
     room: roomOf(folder, saved.tasks),
@@ -2291,13 +2294,14 @@ export function forged(
  * it was `seen` stays as it is, and so does one whose new record could not be read again. */
 export function relinked(name: string, seen: Task, did: Forged, root = projectsRoot): Changed {
   const kept = forgedOf(did);
-  return change(name, root, (tasks) =>
-    one(tasks, seen.id, (task) =>
-      kept && JSON.stringify(task) === JSON.stringify(seen)
+  return change(name, root, (tasks, project) => {
+    const choice = autonomyOf(path.join(root, project.name));
+    return one(tasks, seen.id, (task) =>
+      kept && JSON.stringify(inMode(task, choice)) === JSON.stringify(seen)
         ? { ...task, forged: kept }
         : not('gone'),
-    ),
-  );
+    );
+  });
 }
 
 /** Writes on a task how the push of the change ended that Forge made at `at`. */
@@ -2909,13 +2913,18 @@ export function settle(
       // The owner asked for the split, so its parts are added also to a full board, and also
       // when their words are close to each other. Only a part that an open task names is not.
       const taken = new Set(next.filter((one) => !one.closed).map((one) => keyOf(one.title)));
+      // The task keeps the words of its first part. When that is code, a later part writes the page.
+      let writes = newPage(task) && !newPage(settledTask);
       for (const part of decision.split.slice(0, PARTS)) {
         const called = keyOf(part.title);
         if (called && taken.has(called)) continue;
         taken.add(called);
+        const page = writes && part.kind === 'content';
+        if (page) writes = false;
         next.push({
           id: nextId(next),
           ...part,
+          ...(page && { agent: 'growth' as const, page: true as const }),
           ...(settledTask.area && { area: settledTask.area }),
           // The words of a part come from those of the task.
           ...could(part.auto && project.repo !== null, strangers),

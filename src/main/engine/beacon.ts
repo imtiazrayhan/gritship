@@ -1,18 +1,21 @@
 // Beacon, the agent that helps the product to be found through search engines. A run has two
 // parts. In the first an AI looks at the pages that the product has now, and says what would
 // help a search engine to find them and to understand them. It reads and does nothing else, it
-// looks nothing up outside the product. With SEO automation it can propose new pages. GritShip gives it the faults
-// that seo.ts found on the live site. In the second, which
-// topics.ts holds, another job looks up what people search for and proposes pages that the
-// product lacks. That job sees the web and nothing of the product but what GritShip understood
-// of it. Each part is a run of Radar with another assignment: what it finds lands as tasks on the
-// same board, under the same limits, and each task says that Beacon filed it.
+// looks nothing up outside the product. With SEO automation it can propose new pages. GritShip
+// gives it the faults that seo.ts found on the live site. In the second, which topics.ts holds,
+// another job looks up what people search for and proposes pages that the product lacks. That job
+// sees the web and nothing of the product but what GritShip understood of it. In full autonomy it
+// fills what the first part left of the new pages of one week. Each part is a run of Radar with
+// another assignment: what it finds lands as tasks on the same board, under the same limits, and
+// each task says that Beacon filed it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { automatic } from '../../shared/autonomy';
 import { autonomyOf } from './autonomy';
 import type { Beacon, Editorial, TopicLimits } from '../../shared/beacon';
 import { projectType } from '../../shared/product';
+import { foreign } from '../../shared/strangers';
+import { setAside } from '../../shared/stuck';
 import { inventory, calendar } from './archive';
 import type { Ran, Task } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
@@ -284,29 +287,41 @@ const nothing = (last: Ran | null): Beacon => ({
 });
 
 /**
- * The pages that Beacon proposed and that are open on the board. Only its job on the web files a
- * task that waits for the owner in this way.
+ * The pages that Beacon proposed from a search and that wait for the owner. Only its job on the web
+ * files such a task. In full autonomy Helm begins most of them, and those wait for nobody.
  */
-const proposed = (name: string, root: string) =>
-  boardOf(name, root).tasks.filter(
-    ({ agent, outside, closed }) => agent === 'growth' && outside && !closed,
-  ).length;
+const proposed = (tasks: readonly Task[]) =>
+  tasks.filter((task) => task.agent === 'growth' && foreign(task) && !task.closed).length;
 
 /**
- * True while Beacon may propose no new page in full autonomy: as many wait as one week takes, or
- * Helm began that many in this week. Nobody would write another one soon, and it would only get old.
+ * What stands before another new page in full autonomy: the pages that wait for their turn, and
+ * those that Helm began in this week. A page that waits for the owner is none of them, and neither
+ * is one that Helm gave up. Nobody writes these, and they would keep every other page away.
  */
-function enoughPages(folder: string, tasks: readonly Task[], now = new Date()): boolean {
-  const unwritten = tasks.filter((task) => newPage(task) && !task.closed && !task.forged?.ok);
-  if (unwritten.length >= PAGES) return true;
+function pagesAhead(folder: string, tasks: readonly Task[], now = new Date()) {
+  const waits = tasks.filter(
+    (task) =>
+      newPage(task) &&
+      task.auto &&
+      !task.closed &&
+      !task.forged?.ok &&
+      !setAside(task) &&
+      !task.notes?.findLast((note) => note.by === 'helm')?.asks,
+  );
   let helm: unknown;
   try {
     helm = JSON.parse(fs.readFileSync(path.join(folder, 'helm.json'), 'utf8'));
   } catch {
     // Helm did nothing yet. It starts nothing either while its file cannot be read.
-    return false;
   }
-  return isRecord(helm) && pagesOf(startsOf(helm['contentStarts']), now) >= PAGES;
+  const begun = isRecord(helm) ? pagesOf(startsOf(helm['contentStarts']), now) : [];
+  const ids = new Set([...waits.map((task) => task.id), ...begun]);
+  return {
+    // As many wait as one week takes, or Helm began that many. Another one would only get old.
+    enough: waits.length >= PAGES || begun.length >= PAGES,
+    /** The pages that a look on the web may still add. */
+    room: Math.max(0, PAGES - ids.size),
+  };
 }
 
 /** An on-demand local report. The normal status poll never traverses the clone. */
@@ -332,7 +347,7 @@ async function both(
   const choice = autonomyOf(folder);
   const pages = !!project.repo && !!choice && automatic(choice, 'seo');
   const full = pages && choice.mode === 'full';
-  const noPage = full && enoughPages(folder, boardOf(project.name, at.root).tasks);
+  const noPage = full && pagesAhead(folder, boardOf(project.name, at.root).tasks).enough;
   const initial = profileOf(folder);
   const topic = project.repo && initial?.research;
   let plan: Editorial | null = null;
@@ -369,20 +384,33 @@ async function both(
   // What stopped the check would stop the look as well, or the owner is busy with what it found.
   if (!last.ok || !suggest) return { last, topics: null };
   if (project.repo && topic !== profileOf(folder)?.research) return { last, topics: null };
-  if (pages && !topic) return { last, topics: null };
-  if (proposed(project.name, at.root) >= WAITING) return { last, topics: null };
+  // The check took minutes. It can have added a page, and the owner can have changed the mode.
+  const alone = full && autonomyOf(folder)?.mode === 'full';
+  const { tasks } = boardOf(project.name, at.root);
+  // Where the owner chose the areas, a search of the web needs a topic from the owner.
+  if (pages && !alone && !topic) return { last, topics: null };
+  if (proposed(tasks) >= WAITING) return { last, topics: null };
+  const most = alone ? Math.min(PER_RUN, pagesAhead(folder, tasks).room) : PER_RUN;
+  if (!most) return { last, topics: null };
   if (topic)
     return {
       last,
       topics: await once(project, folder, at, {
         ...TOPICS,
+        most,
         brief: (_project, _profile, _board, room, _hosts, today) =>
-          researchBrief(topic, room, today),
+          researchBrief(topic, room, today, alone),
         research: { topic, verify: (row) => citation(row, publisher) },
       }),
     };
   const topics = [phrases({ models: at.models, ask: at.ask, suggest })];
-  return { last, topics: await once(project, folder, { ...at, looks: topics }, TOPICS) };
+  const search: Filer = {
+    ...TOPICS,
+    most,
+    brief: (project, profile, board, room, hosts, today, found) =>
+      seeking(project, profile, board, room, hosts, today, found, alone),
+  };
+  return { last, topics: await once(project, folder, { ...at, looks: topics }, search) };
 }
 
 /**

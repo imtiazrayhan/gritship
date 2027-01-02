@@ -7,6 +7,7 @@
 import { finishOne, resultsOf, statusOf } from './one';
 import { initiativeOf, prerequisite } from '../../shared/initiative';
 import { affectedByCheck, publication, repairCauses, repairedAt } from '../../shared/repairs';
+import { foreign } from '../../shared/strangers';
 import { setAside } from '../../shared/stuck';
 import { areas, nextArea, type Area, type Investigation } from './investigation';
 import {
@@ -611,7 +612,7 @@ function backlogOf(
       task.closed ||
       !task.auto ||
       task.approval ||
-      task.outside ||
+      foreign(task) ||
       !made?.pushed?.ok ||
       !made.opened?.ok ||
       made.opened.end ||
@@ -652,7 +653,7 @@ function rolledBack(task: Task) {
  * branches and unsafe work folders must never become local retries. */
 function retryable(task: Task, starts: readonly Start[], full: boolean, now?: Date) {
   const change = task.forged;
-  if (!task.auto || task.approval || task.outside || task.closed || setAside(task)) return false;
+  if (!task.auto || task.approval || foreign(task) || task.closed || setAside(task)) return false;
   if (task.repairs?.base?.passed || task.repairs?.replacedBy) return false;
   // Outside full mode only a confirmed, still-failing repair with no local
   // change gets a fresh attempt. Never take over a manually created change.
@@ -706,7 +707,7 @@ function eligible(
       (!delay || task.repairs || task.priority === 'p1' || task.by === 'you') &&
       task.auto &&
       !task.approval &&
-      !task.outside &&
+      !foreign(task) &&
       kindOf(task) === kind &&
       prerequisite(tasks, task.id) === null &&
       !unheard.includes(task) &&
@@ -726,7 +727,7 @@ function eligible(
 /** True for a new page that waits for the next week. Helm goes on with one that it began already. */
 const pageWaits = (task: Task, starts: readonly Start[], now: Date) =>
   newPage(task) &&
-  pagesOf(starts, now) >= PAGES &&
+  pagesOf(starts, now).length >= PAGES &&
   !starts.some((one) => one.task === task.id && Date.parse(one.at) >= Date.parse(task.added));
 
 function enabled(saved: Saved, tasks: readonly Task[], field: Field) {
@@ -1492,6 +1493,8 @@ async function hear(
   const own = (task: Task) => alone || !task.outside;
   const asked = waits.filter(own).slice(0, alone ? 1 : AT_ONCE);
   if (!asked.length) return null;
+  // Of the tasks of strangers only a page from a search begins by itself, in full autonomy.
+  const page = alone && !foreign(asked[0]!);
   const saved = load(folder);
   // A job that failed may fail again at the next look, and each try uses the owner's plan.
   // So by itself Helm waits. The owner can have it look at once. A round after that job can have
@@ -1518,8 +1521,9 @@ async function hear(
           board.tasks.filter(own),
           // Work on a task needs a repo.
           !alone && saved.on && saved.forge && project.repo !== null,
-          !alone && saved.on && saved.beacon && saved.content && project.repo !== null,
+          (!alone || page) && saved.on && saved.beacon && saved.content && project.repo !== null,
         ),
+        page && 'When the owner wants Beacon to leave this page alone for now, set auto to no.',
         choice
           ? 'Set area to the primary purpose of the task. Use one of ' +
             workAreas.join(', ') +
