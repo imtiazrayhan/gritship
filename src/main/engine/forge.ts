@@ -83,10 +83,12 @@ import {
   missingRegression,
   NEEDS_FAILURE,
   NEEDS_PASS,
+  notKept,
   passing,
   protectedTests,
   regressionHold,
   regressionId,
+  releasedHold,
   reproduced,
 } from './regression';
 import { assignment } from './strategy';
@@ -3090,18 +3092,27 @@ async function once(
     autonomyOf(folder)?.mode === 'full' &&
     !halted()
   ) {
-    const task = boardOf(project.name, io.root).tasks.find((t) => t.id === id);
+    const board = boardOf(project.name, io.root);
+    const task = board.tasks.find((t) => t.id === id);
     if (!task) return no('gone');
-    const found = [
-      'Keep the task small. Resolve these findings without weakening, skipping or changing any checks.',
-      ...from.change.held.map((h) => h.said),
-    ];
-    now.step = 'fix';
-    const fixed = await correct(project, folder, task, { found }, models, mark, io, worker);
-    if (!('stop' in fixed)) {
-      const kept = await keep(fixed.did, fixed.words);
-      if (!kept.ok || !fixed.did.ok) return kept;
-      at = fixed.did.at;
+    const holds = from.change.held.filter((h) => !releasedHold(h));
+    // The recorded one can name a test that the change never had, and no correction brings that back.
+    if (holds.length < from.change.held.length) {
+      const lost = await unkept(adminOf(clone, id), work, id, from.change.checks, board.tasks);
+      if (lost) holds.push(notKept(lost.file));
+    }
+    if (holds.length) {
+      const found = [
+        'Keep the task small. Resolve these findings without weakening, skipping or changing any checks.',
+        ...holds.map((h) => h.said),
+      ];
+      now.step = 'fix';
+      const fixed = await correct(project, folder, task, { found }, models, mark, io, worker);
+      if (!('stop' in fixed)) {
+        const kept = await keep(fixed.did, fixed.words);
+        if (!kept.ok || !fixed.did.ok) return kept;
+        at = fixed.did.at;
+      }
     }
   }
   // The change is on the board before its checks begin: they take minutes, and the owner can
@@ -3505,30 +3516,11 @@ async function looks(
   if (secret || held.some((h) => h.stops === 'push')) return { held, secret };
   const hold = (said: string) => held.push({ stops: 'release', said });
   const passed = new Set(passing(change.checks)?.regressions);
-  const protectedFiles = protectedTests(tasks);
   const altered = touched.find((t) => t.how !== 'A' && regressionId(t.file));
   if (altered)
     hold('An existing regression test changed. Review ' + altered.file + ' before release.');
-  if (protectedFiles.length) {
-    const listed = await inWork(admin, work, [
-      'ls-files',
-      '--stage',
-      '-z',
-      '--',
-      ...protectedFiles.map((t) => t.file),
-    ]);
-    const entries = new Set(listed.out.split('\0'));
-    const missing = protectedFiles.find(
-      ({ file, blob }) =>
-        listed.code !== 0 || !entries.has('100644 ' + blob + ' 0\t' + file) || !passed.has(file),
-    );
-    if (missing)
-      hold(
-        'A previously released test is missing, changed or did not report a pass. Review ' +
-          missing.file +
-          '.',
-      );
-  }
+  const lost = await unkept(admin, work, task.id, change.checks, tasks);
+  if (lost) held.push(notKept(lost.file));
   if (!task.defect || change.worker === 'beacon') return { held, secret };
   const added = touched.filter(
     (t) => t.how === 'A' && t.mode === '100644' && regressionId(t.file) === task.id,
@@ -3551,6 +3543,36 @@ async function looks(
   }
   hold(NEEDS_FAILURE);
   return { held, secret };
+}
+
+/**
+ * The first released regression test that the change of a task does not keep: its folder must hold
+ * the test as it was released, and the checks must report a pass for it. A test that neither the
+ * commit the work began from nor the folder holds is not asked for. It was released later, so the
+ * change did not remove it, and the checks of the proposed merge run it.
+ */
+async function unkept(
+  admin: string,
+  work: string,
+  id: number,
+  checks: Checks | undefined,
+  tasks: readonly Task[],
+): Promise<Made['regression']> {
+  const tests = protectedTests(tasks);
+  if (!tests.length) return;
+  const files = tests.map((t) => t.file);
+  const index = await inWork(admin, work, ['ls-files', '--stage', '-z', '--', ...files]);
+  if (index.code !== 0) return tests[0];
+  const staged = index.out.split('\0');
+  const names = ['ls-tree', '-r', '-z', '--name-only', baseOf(id), '--', ...files];
+  const base = await inWork(admin, work, names);
+  // Without the list of the base nobody can tell which tests came later.
+  const begun = base.code === 0 ? base.out.split('\0') : files;
+  const passed = new Set(passing(checks)?.regressions);
+  return tests.find(({ file, blob }) => {
+    const due = begun.includes(file) || staged.some((row) => row.endsWith('\t' + file));
+    return due && !(staged.includes('100644 ' + blob + ' 0\t' + file) && passed.has(file));
+  });
 }
 
 // A green baseline rules out an existing failure. Only the new test is added for the second run.

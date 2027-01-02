@@ -11445,6 +11445,20 @@ describe('regression protection', () => {
       expect(pushedTo(at)).not.toBe('');
     });
 
+    it('asks for no correction when the change keeps the released test and it passed', async () => {
+      const at = autonomous();
+      ship(at);
+      const run = checks(green);
+      await work('thing', 2, { root: at.root, models, ask: tools().ask, check: run.check });
+      put(at, 2, { held: [lost('gritship-regression-9.test.ts')] });
+      const ai = acts({ value: fine });
+
+      await goOn('thing', 2, { root: at.root, models: readers, ask: ai.ask, check: run.check });
+
+      expect(ai.jobs.map((job) => job.skill)).toEqual(['review']);
+      expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true } });
+    });
+
     it('asks for a correction with the hold as it stands now, and hands on every other one', async () => {
       const at = autonomous();
       ship(at);
@@ -11467,6 +11481,27 @@ describe('regression protection', () => {
       expect(ai.jobs[0]?.prompt).toContain(other.said);
       expect(ai.jobs[0]?.prompt).not.toContain(gone);
       expect(at.task(2)?.forged).not.toHaveProperty('held');
+      expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true } });
+    });
+
+    it('adds no such hold to a change that waits for another reason', async () => {
+      const at = autonomous();
+      ship(at);
+      // These checks ran before the test was protected, so they name no pass for it.
+      await work('thing', 2, { root: at.root, models, ask: tools().ask, check: checks().check });
+      const other = { stops: 'release', said: 'It changes package.json.' };
+      put(at, 2, { held: [other] });
+      const ai = acts({ edit: add('note.txt') }, { value: fine });
+
+      await goOn('thing', 2, {
+        root: at.root,
+        models: readers,
+        ask: ai.ask,
+        check: checks(green).check,
+      });
+
+      expect(ai.jobs[0]?.prompt).toContain(other.said);
+      expect(ai.jobs[0]?.prompt).not.toContain(lost(file).said);
       expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true } });
     });
 
