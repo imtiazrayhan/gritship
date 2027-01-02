@@ -4282,7 +4282,7 @@ describe('root cause prevention', () => {
       });
       return { job: ai.jobs[0], tasks: known('thing', root).tasks };
     };
-    return { root, source, made, scan, save };
+    return { root, cwd, runGit, source, made, scan, save };
   }
   it('checks the committed test and production line, saves one linked defect and retires the scan', async () => {
     const { scan } = example();
@@ -4319,18 +4319,51 @@ describe('root cause prevention', () => {
     expect(done.tasks[0]?.forged).toMatchObject({ prevention: { state: 'clear', matches: 1 } });
     expect(pending(done.tasks)).toBeUndefined();
   });
-  it('respects declined work, replaced tests and a rollback while Radar was reading', async () => {
+  it('respects declined work and a rollback while Radar was reading', async () => {
     const { source, made, save, scan } = example();
     save(source, old(2, { title: issue.title, closed: { as: 'unwanted', at } }));
     expect((await scan()).tasks[0]?.forged).toMatchObject({ prevention: { state: 'covered' } });
-    save({ ...source, forged: { ...made, regression: { file: test, blob: 'f'.repeat(40) } } });
-    expect((await scan()).tasks).toHaveLength(1);
     save(source);
     const changed = await scan(review, () =>
       save({ ...source, forged: { ...made, released: { ...made.released, test: 'broke' } } }),
     );
     expect(changed.tasks).toHaveLength(1);
     expect(changed.tasks[0]?.forged).not.toHaveProperty('prevention');
+  });
+  it('accepts the version of the released test that the default branch has by now', async () => {
+    const { cwd, runGit, scan } = example();
+    fs.appendFileSync(path.join(cwd, test), 'expect(seatCount(1)).toBe(1);\n');
+    runGit('commit', '-qam', 'test: cover one seat');
+    const { tasks } = await scan();
+    expect(tasks[0]?.forged).toMatchObject({ prevention: { state: 'filed', matches: 1, task: 2 } });
+    expect(tasks).toHaveLength(2);
+  });
+  it.each<[string, (file: string) => void]>([
+    ['missing', (file) => fs.rmSync(file)],
+    ['executable', (file) => fs.chmodSync(file, 0o755)],
+    [
+      'a link',
+      (file) => {
+        fs.rmSync(file);
+        fs.symlinkSync('billing.test.ts', file);
+      },
+    ],
+    [
+      'a folder',
+      (file) => {
+        fs.rmSync(file);
+        fs.mkdirSync(file);
+        fs.writeFileSync(path.join(file, 'one.ts'), 'seatCount;\n');
+      },
+    ],
+  ])('does not accept a released test that is %s by now', async (_, replace) => {
+    const { cwd, runGit, scan } = example();
+    replace(path.join(cwd, test));
+    runGit('add', '-A');
+    runGit('-c', 'core.fileMode=true', 'commit', '-qam', 'test: replace the test');
+    const { tasks } = await scan();
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]?.forged).toMatchObject({ prevention: { state: 'incomplete' } });
   });
   it('leaves the investigation pending on a run with outside input or a board that filled up', async () => {
     const { root, source, scan, save } = example();
