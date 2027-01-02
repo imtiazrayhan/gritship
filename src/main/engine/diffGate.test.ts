@@ -557,6 +557,77 @@ describe('weigh', () => {
     expect(stops({ 'supabase/a.sql': [null, 'drop table users;'] })).toEqual(['release']);
   });
 
+  describe('a package that the owner approved', () => {
+    const approve = (name: string, version: string, dev = false) => ({
+      name,
+      version,
+      license: 'MIT',
+      integrity: 'sha512-' + 'A'.repeat(86) + '==',
+      dev,
+    });
+    const approved = [approve('b', '1.0.0'), approve('@c/d', '2.0.0', true)];
+    /** What is held of a change that leaves package.json like this, without an owner who looks. */
+    const held = (is: object, more: object = { unattended: true, approved }) =>
+      weigh(
+        change(
+          { 'package.json': [json({ dependencies: { a: '1.0.0' } }), json({ name: 'x', ...is })] },
+          more,
+        ),
+      );
+    const brings = (names: string): Held[] => [
+      {
+        stops: 'release',
+        said: `It brings in ${names}, which the project did not use before.`,
+      },
+    ];
+
+    it('makes no hold in exactly the version and the place that GritShip writes', () => {
+      expect(
+        held({ dependencies: { a: '1.0.0', b: '1.0.0' }, devDependencies: { '@c/d': '2.0.0' } }),
+      ).toEqual([]);
+      // What replaces another package says nothing about this one.
+      expect(
+        held({ dependencies: { a: '1.0.0', b: '1.0.0' }, overrides: { left: '2.0.0' } }),
+      ).toEqual([]);
+    });
+
+    it('leaves the hold on every package that the owner did not approve, and names only those', () => {
+      expect(held({ dependencies: { b: '1.0.0', left: '1.0.0' } })).toEqual(brings('left'));
+      expect(held({ dependencies: { b: '1.0.0' } }, { unattended: true })).toEqual(brings('b'));
+      expect(held({ dependencies: { b: '1.0.0' } }, { approved })).toEqual(brings('b'));
+    });
+
+    it.each([
+      ['another version', { dependencies: { b: '1.0.1' } }],
+      ['a range', { dependencies: { b: '^1.0.0' } }],
+      ['a range that holds one version', { dependencies: { b: '=1.0.0' } }],
+      ['a tag', { dependencies: { b: 'latest' } }],
+      ['a repo', { dependencies: { b: 'github:someone/b#1.0.0' } }],
+      ['a folder', { dependencies: { b: 'file:../b' } }],
+      ['another package under its name', { dependencies: { b: 'npm:c@1.0.0' } }],
+      ['another group', { devDependencies: { b: '1.0.0' } }],
+      [
+        'a second entry from elsewhere',
+        { dependencies: { b: '1.0.0' }, optionalDependencies: { b: 'github:someone/b' } },
+      ],
+      ['an override', { dependencies: { b: '1.0.0' }, overrides: { b: '2.0.0' } }],
+      [
+        'an override below another package',
+        { dependencies: { b: '1.0.0' }, overrides: { a: { 'b@1': '2.0.0' } } },
+      ],
+      [
+        'an override of pnpm',
+        { dependencies: { b: '1.0.0' }, pnpm: { overrides: { 'a>b@>=1': '2.0.0' } } },
+      ],
+      [
+        'a resolution of yarn',
+        { dependencies: { b: '1.0.0' }, resolutions: { '**/b': 'npm:2.0.0' } },
+      ],
+    ])('keeps its hold with %s', (_, is) => {
+      expect(held(is)).toEqual(brings('b'));
+    });
+  });
+
   it('releases no change by itself that takes pages out of the search engines', () => {
     const robots = (is: string): Files => ({
       'public/robots.txt': ['User-agent: *\nAllow: /', is],

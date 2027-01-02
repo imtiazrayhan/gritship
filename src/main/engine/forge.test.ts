@@ -6648,6 +6648,115 @@ describe('the push', () => {
       expect(at.task(1)?.forged).toMatchObject({ released: { ok: true } });
     });
 
+    describe('in a project with full autonomy that merges by pull request', () => {
+      const brings = (names: string) => ({
+        stops: 'release',
+        said: `It brings in ${names}, which the project did not use before.`,
+      });
+      const put = (at: At, file: string, data: unknown) =>
+        fs.writeFileSync(path.join(at.root, 'thing', `${file}.json`), JSON.stringify(data));
+      /** The project, with a package.json in its repo. */
+      const autonomous = (more: Partial<Task> = {}) => {
+        const at = projects([old(1, more)]);
+        signed();
+        fs.writeFileSync(path.join(at.from, 'package.json'), '{}');
+        gitIn(at.from, 'add', '-A');
+        gitIn(at.from, 'commit', '--quiet', '-m', 'a package');
+        on(at, 'merge');
+        route(at);
+        put(at, 'autonomy', { mode: 'full' });
+        return at;
+      };
+      /** Has the owner approve version 1.0.0 of a package. */
+      const approve = (at: At, name: string) =>
+        put(at, 'resources', {
+          packages: [
+            {
+              name,
+              version: '1.0.0',
+              license: 'MIT',
+              integrity: 'sha512-' + 'A'.repeat(86) + '==',
+            },
+          ],
+        });
+      const depend = (dependencies: object) => (dir: string) => {
+        fixLink(dir);
+        fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies }));
+      };
+      /** Has Forge go on with the change, and gives the jobs that an AI got for it. */
+      const again = async (at: At, ...list: Act[]) => {
+        const ai = acts(...list);
+        await goOn('thing', 1, {
+          root: at.root,
+          models: readers,
+          ask: ai.ask,
+          check: checks().check,
+        });
+        return ai.jobs;
+      };
+
+      it('sends off a package that the owner approved, and keeps any other on this Mac', async () => {
+        for (const [why, more, approved, held] of [
+          ['approved', {}, '@some/one', false],
+          ['not approved', {}, 'other', true],
+          // Strangers had a part in this task, so the owner looks at its change.
+          [
+            'approved for a task from outside',
+            { auto: false, outside: { able: true } } as Partial<Task>,
+            '@some/one',
+            true,
+          ],
+        ] as const) {
+          const at = autonomous(more);
+          approve(at, approved);
+
+          await releasing(at, live(true), waits(), depend({ '@some/one': '1.0.0' }));
+
+          const change = at.task(1)?.forged;
+          if (held) {
+            expect(change, why).toMatchObject({ held: [brings('@some/one')] });
+            expect(there(at), why).toBeNull();
+          } else {
+            expect(change, why).not.toHaveProperty('held');
+            expect(change, why).toMatchObject({ opened: { ...there12, routed: there(at) } });
+          }
+        }
+      });
+
+      it('asks for no correction of a waiting change after the owner approved its package', async () => {
+        const at = autonomous();
+        await releasing(at, live(true), waits(), depend({ '@some/one': '1.0.0' }));
+        expect(at.task(1)?.forged).toMatchObject({ held: [brings('@some/one')] });
+        approve(at, '@some/one');
+
+        // A second model read these files already, so not even that one is asked.
+        expect((await again(at)).map((job) => job.skill)).toEqual([]);
+
+        expect(at.task(1)?.forged).not.toHaveProperty('held');
+        expect(at.task(1)?.forged).toMatchObject({ opened: { ...there12, routed: there(at) } });
+      });
+
+      it('asks for a correction of only the package that nobody approved', async () => {
+        const at = autonomous();
+        const both = { '@some/one': '1.0.0', left: '1.0.0' };
+        await releasing(at, live(true), waits(), depend(both));
+        expect(at.task(1)?.forged).toMatchObject({ held: [brings('@some/one and left')] });
+        approve(at, '@some/one');
+
+        const [job] = await again(
+          at,
+          { edit: depend({ '@some/one': '1.0.0' }), value: said({ summary: 'I removed left.' }) },
+          { value: fine },
+        );
+
+        expect(job?.skill).toBe('forge');
+        expect(job?.prompt).toContain(brings('left').said);
+        expect(job?.prompt).not.toContain('It brings in @some/one');
+        expect(at.task(1)?.forged).not.toHaveProperty('held');
+        expect(at.task(1)?.forged).toMatchObject({ opened: { ...there12, routed: there(at) } });
+      });
+    });
+
     it('ships to main without claiming a deployment when no live page is configured', async () => {
       const at = projects();
       signed();

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { catalog, provide, type ResourceIo } from './resources';
+import { approvedPackages, catalog, provide, type ResourceIo } from './resources';
 import type { Shut } from './check';
 import { lookup } from './outer';
 
@@ -330,6 +330,15 @@ describe('approved npm requests', () => {
     const io = run();
     await expect(provide(folder, work, request, io)).rejects.toThrow('Invalid npm JSON');
     expect(io.shut).not.toHaveBeenCalled();
+  });
+  it('lists the packages that the owner approved, and none from a file that it cannot read', () => {
+    const tool = { ...pkg, name: 'tool', dev: true };
+    config({ packages: [pkg, tool, { ...pkg, name: 'loose', version: '^1.2.3' }] });
+    expect(approvedPackages(folder)).toEqual([{ ...pkg, dev: false }, tool]);
+    fs.writeFileSync(path.join(folder, 'resources.json'), '{ "packages": [');
+    expect(approvedPackages(folder)).toEqual([]);
+    fs.rmSync(path.join(folder, 'resources.json'));
+    expect(approvedPackages(folder)).toEqual([]);
   });
   it('requires explicit local approval for a specific package and version', async () => {
     const io = run();
