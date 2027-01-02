@@ -260,6 +260,56 @@ describe('exec', () => {
     expect(result).toMatchObject({ code: 0, out: 'one\ntwo\n' });
   });
 
+  it('hands on a long line whole when it comes in many pieces', async () => {
+    const long = Array.from({ length: 50_000 }, (_, n) => n).join(' ');
+    const lines: string[] = [];
+
+    await exec('/bin/cat', [], {
+      input: `${long}\nend`,
+      heard: (line: string) => lines.push(line),
+    });
+
+    // Not with `toEqual` on the lines: a failed test would print all of them.
+    expect(lines.map((line) => (line === long ? 'the long one' : line.slice(0, 20)))).toEqual([
+      'the long one',
+      'end',
+    ]);
+  });
+
+  describe('a line of more than 64 MB, when only the end of the output is kept', () => {
+    const MOST = 64 * 1024 * 1024;
+    /** Prints so many letters, without a line break. */
+    const letters = (count: number) => `head -c ${count} /dev/zero`;
+    /** What was heard, with the length in place of a long line: a failed test prints all of it. */
+    async function told(script: string) {
+      const lines: (string | number)[] = [];
+      const heard = (line: string) => lines.push(line.length > 20 ? line.length : line);
+      const { code, out } = await sh(script, { last: 10, heard, timeout: 60_000 });
+      return { code, out, lines };
+    }
+
+    it('is not handed on, and each line after it is', async () => {
+      expect(await told(`${letters(MOST + 1_000_000)}; echo; echo two; echo three`)).toEqual({
+        code: 0,
+        out: 'two\nthree\n',
+        lines: ['two', 'three'],
+      });
+    }, 60_000);
+
+    it('is not handed on when the program ends before the line does', async () => {
+      const { code, lines } = await told(`echo one; ${letters(MOST + 1_000_000)}; printf end`);
+
+      expect(code).toBe(0);
+      expect(lines).toEqual(['one']);
+    }, 60_000);
+
+    it('is counted to the letter, also when its last piece holds the line break too', async () => {
+      const { lines } = await told(`${letters(MOST)}; echo; ${letters(MOST)}; echo x; echo two`);
+
+      expect(lines).toEqual([MOST, 'two']);
+    }, 60_000);
+  });
+
   it('stops what a program left behind when it is told to', async () => {
     const began = Date.now();
     // The program ends at once. What it started holds its output open for 30 seconds.
