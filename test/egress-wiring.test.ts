@@ -88,6 +88,8 @@ describe('the ways out of the app to other computers', () => {
       'node:buffer': ['main/engine/places.ts', 'main/engine/written.ts'],
       // The gate of a step, the requests for a page that a user or a site names, and what Beacon
       // gets of the live page that the owner named. Signal uses this public-only reader for publisher articles and cited contact and quotation pages.
+      // Beacon uses it too, for the pages that a job on the web names as sources: one GET each, which
+      // follows no redirect and sends nothing of the project.
       'node:http': ['main/engine/check.ts', 'main/engine/outer.ts', 'main/engine/seo.ts'],
       // Forge resources use exact owner-approved or built-in URLs, public DNS
       // addresses only, no redirect and matching file and notice digests.

@@ -579,6 +579,25 @@ export interface Initiative {
   };
 }
 
+/**
+ * What a page of another site says that a new page can state. A job that has the web and no file of
+ * the project named it, and the app found the passage on that page itself.
+ */
+export interface Source {
+  /** The address of the page. */
+  source: string;
+  /** Words that stood there, letter for letter. */
+  passage: string;
+  /** What they say, in one statement of the job. Nobody checked that it is true. */
+  claim: string;
+  /** The day that the page gives itself, as YYYY-MM-DD. Empty when it gives none. */
+  sourceDate: string;
+  /** For what the claim holds, such as a version. It can be empty. */
+  limits: string;
+  /** The day on which the app found the passage there, as YYYY-MM-DD. */
+  checked: string;
+}
+
 /** One thing that is worth doing, in the words of the AI that found it or of the owner. */
 export interface Task {
   /** The original checked draft. Rechecks and corrections cannot replace this result. */
@@ -612,6 +631,11 @@ export interface Task {
    * autonomy Helm begins few of them in one week.
    */
   page?: true;
+  /**
+   * There on a new page that Beacon writes in full autonomy: what other sites say about its subject.
+   * The writer, a correction and the second reader get the same ones. Empty when none was found.
+   */
+  sources?: Source[];
   /** Why it matters. */
   why: string;
   /** What the agent saw, and where. */

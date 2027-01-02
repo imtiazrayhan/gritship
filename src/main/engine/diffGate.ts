@@ -390,6 +390,44 @@ const PAGE = /\.(html?|astro|vue|svelte|php|liquid|njk|hbs|ejs|erb|twig)$/i;
 export const whole = ({ file }: Touch): boolean =>
   ['package.json', 'robots.txt'].includes(nameOf(file)) || PAGE.test(file);
 
+/** The start of a web address: with its protocol, as `//a.com` in a mark, or as `www.a.com`. */
+const ADDRESS =
+  /(?:https?:[\\/]+|(?<=["'`(=])[\\/]{2}|(?<![\w.@/-])(?=www\.))([^\s"'`<>()[\]{}\\/|^,;?#]+)/gi;
+
+/** An address that stands for one, or that leads to a computer nearby. */
+const EXAMPLE =
+  /(?:^|\.)(?:example\.(?:com|net|org)|example|test|invalid|localhost|local|internal)$|^(?:0|10|127|192\.168)\./;
+
+/** Names that a file writes for the programs that read it. Nobody is sent there. */
+const VOCABULARY = ['schema.org', 'w3.org', 'sitemaps.org', 'ogp.me', 'purl.org'];
+
+/** The name of a host as it is compared: one of `www.a.com` and `a.com` most often leads to the other. */
+export function hostIn(address: string): string {
+  const name = /^[\p{L}\p{N}.-]+/u.exec(address.slice(address.lastIndexOf('@') + 1))?.[0] ?? '';
+  const url = `https://${name.replace(/[.-]+$/, '')}`;
+  return URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, '') : '';
+}
+
+/** The hosts of the web addresses in a text, without those of examples and of code. */
+export const hostsIn = (text: string): string[] =>
+  [...text.matchAll(ADDRESS)]
+    .map(([, address = '']) => hostIn(address))
+    .filter((host) => host.includes('.') && !EXAMPLE.test(host) && !VOCABULARY.includes(host));
+
+/** A host whose web address a change adds, and the file where it does. */
+export interface Address {
+  host: string;
+  file: string;
+}
+
+/** The hosts of the web addresses that a change adds, each one once in a file. */
+export const addressesOf = (touched: readonly Touch[]): Address[] =>
+  touched
+    .filter((touch) => !unreadable(touch))
+    .flatMap(({ file, added }) =>
+      [...new Set(added.flatMap(({ text }) => hostsIn(text)))].map((host) => ({ host, file })),
+    );
+
 /** What a decision needs to know of a change. */
 export interface Change {
   experiment?: string | undefined;
@@ -421,6 +459,11 @@ export interface Change {
    * repo has in exactly that form. They count only with `unattended`.
    */
   approved?: readonly ApprovedPackage[];
+  /**
+   * For a new page that had a look for sources: what it links to that is no source of it, and that
+   * neither the repo, the site nor the owner named before.
+   */
+  addresses?: readonly Address[];
 }
 
 // Boards hold this text, and a change that waits is recognized by it.
@@ -675,6 +718,15 @@ export function weigh(change: Change): Held[] {
     release,
     hiding.map(({ file }) => file),
     (names) => `It takes a page out of search engines, in ${names}. The task does not name that.`,
+  );
+  const addresses = change.addresses ?? [];
+  // Nobody can say where such an address came from: a model can make one up, and a page that it
+  // read can have asked for it.
+  hold(
+    release,
+    addresses.map(({ host }) => host),
+    (names) =>
+      `It links to ${names}, in ${few(addresses.map(({ file }) => file))}. That is no source of this page, and the repository did not name it before.`,
   );
   const made = new Set(change.made);
   hold(

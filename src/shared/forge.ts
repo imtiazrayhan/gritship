@@ -40,13 +40,24 @@ export interface Forge {
   /** The number of the task that it works on, or null. */
   task: number | null;
   /**
-   * What goes on for that task: an AI changes the code, the checks of the project run, an AI
-   * corrects the change, a second model reads it, its branch is pushed to GitHub, it is released
-   * and the live page is watched, the script of the owner tests the live site, gh makes its
-   * pull request, or GritShip takes the pictures of the website before and after it.
+   * What goes on for that task: an AI looks for sources of a new page on the web, an AI changes
+   * the code, the checks of the project run, an AI corrects the change, a second model reads it,
+   * its branch is pushed to GitHub, it is released and the live page is watched, the script of the
+   * owner tests the live site, gh makes its pull request, or GritShip takes the pictures of the
+   * website before and after it.
    */
   step:
-    'code' | 'checks' | 'fix' | 'read' | 'push' | 'release' | 'trial' | 'open' | 'pictures' | null;
+    | 'sources'
+    | 'code'
+    | 'checks'
+    | 'fix'
+    | 'read'
+    | 'push'
+    | 'release'
+    | 'trial'
+    | 'open'
+    | 'pictures'
+    | null;
 }
 
 /** The two pictures of a page, each as an address that holds the picture itself. */

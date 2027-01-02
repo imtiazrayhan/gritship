@@ -38,6 +38,7 @@ import type {
   Review,
   Seen,
   SiteCommands,
+  Source,
   Step,
   Stuck,
   Subject,
@@ -105,6 +106,7 @@ import { invented, locations } from './places';
 import { find, hostsOf, line, live, load as profileOf, readers, short, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
 import { redact, redacted } from './redact';
+import { savedSources } from './sources';
 import { measuredOf } from './speed';
 
 // The agents that file tasks take the fence of outside text from here, with the rest of a request.
@@ -225,6 +227,8 @@ const SAVED: Schema = {
     by: { type: 'string', enum: [...ENGINES, 'you'] },
     // Read by `said`. Whatever else it holds than true, the task makes no new page.
     page: {},
+    // Read by `savedSources`, which leaves out one that does not show.
+    sources: {},
     // Read by `markOf`.
     agent: {},
     // Read by `load`. Whatever it holds, the task counts as one that strangers had a part in.
@@ -395,9 +399,14 @@ export const newPage = (task: Pick<Task, 'kind' | 'agent' | 'outside' | 'page'>)
   kindOf(task) === 'content' &&
   (task.page === true || task.outside !== undefined);
 
-/** Any agent can say that its task makes a page. The mark stays on a content task of Beacon alone. */
+/**
+ * Any agent can say that its task makes a page. The mark, and the sources that only such a page
+ * gets, stay on a content task of Beacon alone.
+ */
 function marked(task: Task): Task {
-  if (task.page && !newPage(task)) delete task.page;
+  if (newPage(task)) return task;
+  delete task.page;
+  delete task.sources;
   return task;
 }
 
@@ -1164,6 +1173,7 @@ function savedOf(raw: string): Saved | null {
       const yes = isRecord(one['outside']) && one['outside']['able'] === true;
       Object.assign(task, could(yes, true));
     }
+    if (one['sources'] !== undefined) task.sources = savedSources(one['sources']);
     // GritShip files such a task itself, so on a task of the owner the mark means nothing.
     const mends = isRecord(one['repairs']) ? one['repairs'] : null;
     const script = mends ? line(mends['script'], 64) : '';
@@ -2467,6 +2477,22 @@ export function pictured(
         ? { ...task, forged: { ...task.forged, pictures } }
         : not('gone'),
     ),
+  );
+}
+
+/** Puts on a task what other sites say about the subject of its page, or takes that away. */
+export function sourced(
+  name: unknown,
+  id: unknown,
+  sources: Source[] | undefined,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) => {
+      const next = { ...task };
+      delete next.sources;
+      return sources ? { ...next, sources } : next;
+    }),
   );
 }
 

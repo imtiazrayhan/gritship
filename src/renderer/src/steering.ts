@@ -283,6 +283,7 @@ export function caution(live: string | null, script?: string): Line {
 
 /** What goes on while Forge works. */
 const STEPS: Record<NonNullable<Forge['step']>, string> = {
+  sources: 'an AI looks for sources on the web',
   code: 'an AI changes the code',
   checks: 'the checks of the project run on the change',
   fix: 'an AI corrects the change',

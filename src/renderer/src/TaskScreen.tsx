@@ -265,6 +265,21 @@ export function TaskScreen({
             </dd>
           </div>
         ))}
+        {!!task.sources?.length && (
+          <div>
+            <dt>Sources from the web</dt>
+            <dd>
+              {/* The page of the app gives no address to open, so each one is text to copy. */}
+              {task.sources.map(({ claim, source, checked }, n) => (
+                <p key={n}>
+                  {claim}
+                  <br />
+                  <bdi className="hint">{`${source} · Checked ${day(checked + 'T12:00')}`}</bdi>
+                </p>
+              ))}
+            </dd>
+          </div>
+        )}
         {affected && (
           <div>
             <dt>{base?.passed ? 'Tasks to recheck' : 'Affected tasks'}</dt>

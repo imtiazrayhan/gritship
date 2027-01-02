@@ -303,6 +303,7 @@ export interface Stage {
 
 /** Where on the way Forge is at each step of its work. */
 const PLACES: Record<NonNullable<Forge['step']>, number> = {
+  sources: 0,
   code: 0,
   fix: 0,
   checks: 1,
@@ -403,7 +404,7 @@ export function steps(
   const step =
     forge.task === task.id ? forge.step : beaconWork?.task === task.id ? beaconWork.step : null;
   // New work begins from the newest state of the repo, so the change that is there counts no more.
-  const last = step === 'code' ? undefined : task.forged;
+  const last = step === 'sources' || step === 'code' ? undefined : task.forged;
   const did = last?.ok ? last : null;
   const files = did ? did.files.length + did.more : 0;
   const all: Stage[] = [

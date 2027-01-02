@@ -84,6 +84,7 @@ export function found(run: Run): string {
 
 /** What goes on while Forge works. */
 const STEPS: Record<NonNullable<Forge['step']>, string> = {
+  sources: 'An AI is looking for sources on the web.',
   code: 'An AI is changing the code.',
   checks: 'The checks are running.',
   fix: 'An AI is correcting the change.',
