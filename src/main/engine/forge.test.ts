@@ -487,6 +487,7 @@ describe('work', () => {
       by: 'claude',
       branch: 'gritship/task-1',
       folder: expect.stringMatching(/thing\/work\/task-1$/) as unknown as string,
+      tree: gitIn(at.folder(1), 'write-tree'),
       files: [
         { path: 'README.md', added: 1, removed: 1 },
         { path: 'logo.bin', added: null, removed: null },
@@ -1004,8 +1005,6 @@ describe('work', () => {
     const at = projects();
     const io = { root: at.root, models };
     await work('thing', 1, { ...io, ask: tools().ask });
-    // The owner changed a file in the folder by hand since.
-    fs.writeFileSync(path.join(at.folder(1), 'by-hand.txt'), 'mine\n');
 
     await work('thing', 1, {
       ...io,
@@ -1018,9 +1017,156 @@ describe('work', () => {
       by: 'agy',
       files: [{ path: 'other.txt', added: 1, removed: 0 }],
     });
-    expect(fs.existsSync(path.join(at.folder(1), 'by-hand.txt'))).toBe(false);
     expect(fs.readFileSync(path.join(at.folder(1), 'README.md'), 'utf8')).toContain('/doc.');
     expect(at.task(1)?.notes).toHaveLength(2);
+  });
+
+  it('keeps local files and the recorded change when asked to start over', async () => {
+    const at = projects();
+    const ai = tools();
+    const io = { root: at.root, models, ask: ai.ask };
+    await work('thing', 1, io);
+    const before = at.task(1);
+    const added = path.join(at.folder(1), 'by-hand.txt');
+    const edited = path.join(at.folder(1), 'README.md');
+    fs.writeFileSync(added, 'mine\n');
+    fs.appendFileSync(edited, 'More by hand.\n');
+
+    expect(await work('thing', 1, io)).toMatchObject({
+      ok: false,
+      why: 'failed',
+      detail: expect.stringContaining('discard the change'),
+    });
+    expect(ai.jobs).toHaveLength(1);
+    expect(fs.readFileSync(added, 'utf8')).toBe('mine\n');
+    expect(fs.readFileSync(edited, 'utf8')).toBe('# A product\n\nSee /docs.\nMore by hand.\n');
+    expect(at.task(1)).toEqual(before);
+
+    expect((await discard('thing', 1, at.root)).ok).toBe(true);
+    expect(fs.existsSync(at.folder(1))).toBe(false);
+  });
+
+  it('protects an edit to the same line before and after staging it', async () => {
+    const at = projects();
+    const io = { root: at.root, models, ask: tools().ask };
+    await work('thing', 1, io);
+    mend(at.folder(1));
+
+    expect((await work('thing', 1, io)).ok).toBe(false);
+    gitIn(at.folder(1), 'add', 'README.md');
+    expect((await work('thing', 1, io)).ok).toBe(false);
+    expect(gitIn(at.folder(1), 'show', ':README.md')).toContain('/help.');
+  });
+
+  it('allows a clean rerun after a pushed change stops without a revision', async () => {
+    const at = projects();
+    signed();
+    const io = { root: at.root, models, check: checks().check };
+    await work('thing', 1, { ...io, ask: tools().ask });
+    expect((await publish('thing', 1, at.root)).ok).toBe(true);
+    comment('thing', 1, 'Actually keep it.', at.root);
+    await redo('thing', 1, {
+      ...io,
+      ask: acts({ edit: () => {} }).ask,
+      newest: () => Promise.reject(new Error('Nothing is to be fetched for this.')),
+    });
+    const forged = at.task(1)?.forged;
+    expect(forged).toMatchObject({ pushed: { ok: true }, unrevised: { stop: 'same' } });
+
+    const note = path.join(at.folder(1), 'notes.txt');
+    fs.writeFileSync(note, 'mine\n');
+    expect((await work('thing', 1, { ...io, ask: tools(mend).ask })).ok).toBe(false);
+    expect(fs.readFileSync(note, 'utf8')).toBe('mine\n');
+
+    fs.rmSync(note);
+    const did = await work('thing', 1, { ...io, ask: tools(mend).ask });
+    expect(did.ok).toBe(true);
+    expect(fs.readFileSync(path.join(at.folder(1), 'README.md'), 'utf8')).toContain('/help.');
+  });
+
+  it('allows a clean rerun after a pre-commit hook re-stages files during push', async () => {
+    const at = projects();
+    const hooks = temp('gritship-hooks-');
+    fs.writeFileSync(
+      path.join(hooks, 'pre-commit'),
+      '#!/bin/sh\necho formatted >> README.md\ngit add README.md\n',
+      { mode: 0o755 },
+    );
+    signed(
+      `[user]\n\tname = Ada Owner\n\temail = ada@example.com\n[core]\n\thooksPath = ${hooks}\n`,
+    );
+    const io = { root: at.root, models, check: checks().check };
+    await work('thing', 1, { ...io, ask: tools().ask });
+    const first = at.task(1)?.forged;
+    const stagedTree = first?.ok ? first.tree : undefined;
+    expect(stagedTree).toBeTruthy();
+    expect((await publish('thing', 1, at.root)).ok).toBe(true);
+    expect(gitIn(at.folder(1), 'rev-parse', 'HEAD^{tree}')).not.toBe(stagedTree);
+
+    fs.appendFileSync(path.join(at.folder(1), 'README.md'), 'By hand.\n');
+    expect((await work('thing', 1, { ...io, ask: tools(mend).ask })).ok).toBe(false);
+
+    gitIn(at.folder(1), 'checkout', '--', 'README.md');
+    const did = await work('thing', 1, { ...io, ask: tools(mend).ask });
+    expect(did.ok).toBe(true);
+    expect(fs.readFileSync(path.join(at.folder(1), 'README.md'), 'utf8')).toContain('/help.');
+  });
+
+  it('starts over after an interrupted first job and saves the unfinished files', async () => {
+    const at = projects();
+    const dir = at.folder(1);
+    // The app closed during the job, after make recorded the base but before git add.
+    gitIn(at.clone, 'worktree', 'add', '-b', branchOf(1), dir, 'HEAD');
+    gitIn(at.clone, 'update-ref', 'refs/gritship/base/task-1', 'HEAD');
+    fs.writeFileSync(path.join(dir, 'README.md'), 'unfinished\n');
+    fs.writeFileSync(path.join(dir, 'notes.txt'), 'mine\n');
+    const ai = tools();
+
+    const did = await work('thing', 1, { root: at.root, models, ask: ai.ask });
+
+    expect(did.ok).toBe(true);
+    expect(at.task(1)?.forged).toMatchObject({ ok: true, files: [{ path: 'README.md' }] });
+    expect(fs.existsSync(path.join(dir, 'notes.txt'))).toBe(false);
+    const parent = path.dirname(dir);
+    const saved = fs.readdirSync(parent).find((name) => name.startsWith('task-1-interrupted-'));
+    expect(saved).toBeDefined();
+    expect(fs.readFileSync(path.join(parent, saved!, 'README.md'), 'utf8')).toBe('unfinished\n');
+    expect(fs.readFileSync(path.join(parent, saved!, 'notes.txt'), 'utf8')).toBe('mine\n');
+    expect(fs.existsSync(path.join(parent, saved!, '.git'))).toBe(false);
+  });
+
+  it('requires the recorded base and an untouched index to retry an unfinished job', async () => {
+    const at = projects();
+    const dir = at.folder(1);
+    gitIn(at.clone, 'worktree', 'add', '-b', branchOf(1), dir, 'HEAD');
+    const io = { root: at.root, models, ask: tools().ask };
+
+    expect(await work('thing', 1, io)).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining('work/task-1'),
+    });
+    gitIn(at.clone, 'update-ref', 'refs/gritship/base/task-1', 'HEAD');
+    mend(dir);
+    gitIn(dir, 'add', 'README.md');
+    expect((await work('thing', 1, io)).ok).toBe(false);
+    expect(gitIn(dir, 'show', ':README.md')).toContain('/help.');
+
+    gitIn(dir, 'reset', '--hard', 'HEAD');
+    expect((await work('thing', 1, io)).ok).toBe(true);
+    expect(at.task(1)?.forged).toMatchObject({ ok: true });
+  });
+
+  it('leaves an unrecognized folder alone even on the first run', async () => {
+    const at = projects();
+    fs.mkdirSync(at.folder(1), { recursive: true });
+    const file = path.join(at.folder(1), 'notes.txt');
+    fs.writeFileSync(file, 'mine\n');
+
+    const did = await work('thing', 1, { root: at.root, models, ask: tools().ask });
+
+    expect(did).toMatchObject({ ok: false, why: 'failed' });
+    expect(fs.readFileSync(file, 'utf8')).toBe('mine\n');
+    expect(at.task(1)?.forged).toBeUndefined();
   });
 
   it('makes the folder new for the next model after one that failed', async () => {
@@ -1177,6 +1323,7 @@ describe('a change whose check failed', () => {
       by: 'claude',
       branch: 'gritship/task-1',
       folder: expect.stringMatching(/thing\/work\/task-1$/) as unknown as string,
+      tree: gitIn(at.folder(1), 'write-tree'),
       files: [
         { path: 'README.md', added: 1, removed: 1 },
         { path: 'more.txt', added: 1, removed: 0 },
@@ -7539,6 +7686,23 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
     expect(ai.jobs).toHaveLength(0);
     expect(fs.existsSync(at.folder(1))).toBe(false);
     expect(fs.existsSync(at.folder(2))).toBe(false);
+  });
+
+  it('reruns Beacon only when the folder has no local work to lose', async () => {
+    const at = projects([contentTask(2)]);
+    const ai = tools(writeGuide);
+    const io = { root: at.root, models, ask: ai.ask, check: checks().check, ...roomy };
+    await workBeacon('thing', 2, io);
+    const ignored = path.join(at.folder(2), 'dist');
+    fs.mkdirSync(ignored);
+    fs.writeFileSync(path.join(ignored, 'notes.txt'), 'mine\n');
+
+    expect((await workBeacon('thing', 2, io)).ok).toBe(false);
+    expect(fs.readFileSync(path.join(ignored, 'notes.txt'), 'utf8')).toBe('mine\n');
+    fs.rmSync(ignored, { recursive: true });
+    expect((await workBeacon('thing', 2, io)).ok).toBe(true);
+    expect(ai.jobs).toHaveLength(2);
+    expect(at.task(2)?.forged).toMatchObject({ ok: true, worker: 'beacon' });
   });
 
   it.each(['p1', 'p2', 'p3'] as const)(

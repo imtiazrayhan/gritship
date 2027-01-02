@@ -80,7 +80,7 @@ import { conserving, modelsNow, spare } from './connect';
 import { apart, RAW, testing, touches, weigh, whole, type Touch } from './diffGate';
 import { told } from './direct';
 import { full } from './disk';
-import { halted, Stopped, stopwatch, withScope, type Stopwatch } from './exec';
+import { halted, LEFT_OUT, Stopped, stopwatch, withScope, type Stopwatch } from './exec';
 import { git, inClone, withCloneLock, type How } from './git';
 import { preview as previewOf, pull, type Pull } from './github';
 import { note } from './log';
@@ -214,12 +214,89 @@ async function dropUnlocked(clone: string, work: string, id: number): Promise<vo
 const drop = (clone: string, work: string, id: number) =>
   withCloneLock(clone, () => dropUnlocked(clone, work, id));
 
+class KeepFolder extends Error {}
+
+/** Check a recorded change or set aside unfinished files before starting the task over. */
+async function prepareReplacement(clone: string, work: string, task: Task): Promise<boolean> {
+  const folder = fs.lstatSync(work, { throwIfNoEntry: false });
+  if (!folder) return true;
+  const change = task.forged?.ok ? task.forged : undefined;
+  const admin = adminOf(clone, task.id);
+  if (!folder.isDirectory() || !ours(admin, work)) return false;
+  const mark = markOf(admin, work);
+  if (!mark || unsound(work, mark)) return false;
+
+  // Once GritShip committed the change, that commit holds the tree as the owner's hooks left it.
+  // Before a commit, compare with the staged tree (or review tree on older boards).
+  // Before the first job finishes, only the base that make saved before coding is known.
+  const last = lastReading(change?.review);
+  const committed = change?.pushed?.commit ?? null;
+  const stagedTree = change?.tree ?? (last?.read ? last.tree : null);
+  const recorded = change ? (committed ?? stagedTree) : baseOf(task.id);
+  if (!recorded) return false;
+  const [branch, head, base, staged, status] = await Promise.all([
+    inWork(admin, work, ['symbolic-ref', 'HEAD']),
+    inWork(admin, work, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']),
+    inClone(clone, ['rev-parse', '--verify', '--quiet', `${baseOf(task.id)}^{commit}`]),
+    inWork(admin, work, ['diff', '--cached', '--quiet', ...PLAIN, recorded]),
+    inWork(admin, work, [
+      'status',
+      '--porcelain',
+      '-z',
+      '--no-renames',
+      '--untracked-files=all',
+      '--ignored=matching',
+    ]),
+  ]);
+  const tip = head.code === 0 ? commitName(head.out.trim()) : null;
+  const baseTip = base.code === 0 ? commitName(base.out.trim()) : null;
+  if (
+    branch.code !== 0 ||
+    branch.out.trim() !== headOf(task.id) ||
+    !tip ||
+    (tip !== baseTip && tip !== committed) ||
+    staged.code !== 0 ||
+    status.code !== 0 ||
+    status.err ||
+    status.out.includes(LEFT_OUT)
+  )
+    return false;
+
+  // The first column can describe the staged change just verified. The second must be blank.
+  const clean = status.out
+    .split('\0')
+    .every((one) => !one || /^[AMDT] {2}/.test(one) || ANEW.test(one));
+  if (clean || change) return clean;
+
+  // The app quit during the job. There is no way to tell its edits from the owner's.
+  // Keep the files together, without a .git pointer into the next job's worktree.
+  const saved = `${work}-interrupted-${crypto.randomUUID()}`;
+  fs.renameSync(work, saved);
+  fs.unlinkSync(path.join(saved, '.git'));
+  return true;
+}
+
 /**
  * Makes the work folder of a task new, on a new branch that starts at a commit. Returns what
  * the `.git` file of the folder holds, which no job may change.
  */
-async function make(clone: string, work: string, id: number, commit: string): Promise<string> {
+async function make(
+  clone: string,
+  work: string,
+  task: Task,
+  commit: string,
+  retry = false,
+): Promise<string> {
+  const { id } = task;
   return withCloneLock(clone, async () => {
+    // Only a retry within this job may throw away a model's unfinished work.
+    if (!retry && !(await prepareReplacement(clone, work, task).catch(() => false))) {
+      throw new KeepFolder(
+        task.forged?.ok
+          ? 'The task folder may contain local work. Save a copy outside it, then move the folder or discard the change before trying again.'
+          : `The task folder may contain local work. Save your changes and move ${shown(work)} before trying again.`,
+      );
+    }
     await dropUnlocked(clone, work, id);
     fs.mkdirSync(path.dirname(work), { recursive: true });
     const made = await inClone(
@@ -273,7 +350,7 @@ async function changed(
   admin: string,
   work: string,
   staged = false,
-): Promise<{ files: Filed[]; more: number }> {
+): Promise<{ files: Filed[]; more: number; tree: string }> {
   const run = async (args: string[]) => {
     const did = await inWork(admin, work, args);
     if (did.code !== 0) throw new Error(fault(did.err) ?? `git ${args[0]} failed in the folder.`);
@@ -293,7 +370,7 @@ async function changed(
   const files = all.filter((one) => one.path && one.path.length <= 1000).slice(0, FILES);
   if (all.length && !files.length)
     throw new Error('The changed files have names that are too long.');
-  return { files, more: all.length - files.length };
+  return { files, more: all.length - files.length, tree: await tree(admin, work) };
 }
 
 /**
@@ -883,7 +960,7 @@ async function attempt(
   const { id } = task;
   const clone = cloneOf(folder);
   const work = workOf(folder, id);
-  let mark = await make(clone, work, id, commit);
+  let mark = await make(clone, work, task, commit);
   const candidates =
     !io.recovery && worker === 'beacon' && task.priority !== 'p1'
       ? (models.draft ?? models.coder)
@@ -915,7 +992,7 @@ async function attempt(
       ...(worker === 'beacon' && { names: true }),
     },
     async () => {
-      mark = await make(clone, work, id, commit);
+      mark = await make(clone, work, task, commit, true);
     },
   );
   const said = isRecord(answer.value) ? answer.value : {};
@@ -941,9 +1018,9 @@ async function attempt(
   if (planted) {
     return { did: { ok: false, at, ...stamp, why: 'unsafe', detail: planted }, words: '', mark };
   }
-  const { files, more } = await changed(adminOf(clone, id), work);
+  const change = await changed(adminOf(clone, id), work);
   // What the AI says that it did is not put under the task then: the folder says otherwise.
-  if (!files.length) {
+  if (!change.files.length) {
     return {
       did: {
         ok: false,
@@ -965,8 +1042,7 @@ async function attempt(
       ...stamp,
       branch: branchOf(id),
       folder: shown(work),
-      files,
-      more,
+      ...change,
     },
     firstModel: initial ? order.find((model) => engineFor(model) === answer.by) : undefined,
     answer: said,
@@ -1062,11 +1138,11 @@ async function correct(
       const did: Forged = { ok: false, at, ...stamp, why: 'unsafe', detail: planted };
       return { did, words: '', left: [] };
     }
-    const { files, more } = await changed(admin, work);
+    const change = await changed(admin, work);
     // The same files would fail the same check. What the AI says that it did is not kept then.
     // Asked before the next question, which removes the folder: these files are the change.
-    if ((await tree(admin, work)) === before) return { stop: 'same', detail: null, words: '' };
-    if (!files.length) {
+    if (change.tree === before) return { stop: 'same', detail: null, words: '' };
+    if (!change.files.length) {
       const did: Forged = {
         ok: false,
         at,
@@ -1087,8 +1163,7 @@ async function correct(
         ...stamp,
         branch: branchOf(task.id),
         folder: shown(work),
-        files,
-        more,
+        ...change,
       },
       words: wordsOf(said),
       left: found.map((_, n) => n + 1).filter((n) => left.includes(n)),
@@ -1724,6 +1799,8 @@ async function once(
       ));
     }
   } catch (error) {
+    // An ordinary failed attempt clears the folder and replaces the record on the task.
+    if (error instanceof KeepFolder) return no('failed', error.message);
     did = {
       ok: false,
       at: new Date().toISOString(),

@@ -426,6 +426,8 @@ export type Forged =
       /** The branch and the folder that hold the change. They are shown, and never used as a path. */
       branch: string;
       folder: string;
+      /** The git tree staged by the agent, before any later edits in the folder. */
+      tree?: string;
       /** The files that were changed, in the order of git. A long list is cut. */
       files: Filed[];
       /** How many changed files the list leaves out. */

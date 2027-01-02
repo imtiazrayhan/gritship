@@ -864,6 +864,7 @@ export function forgedOf(value: unknown): Forged | null {
     }
     if (!files.length) return null;
     // Checks that do not show are only left out. The change is worth more than their record.
+    const tree = commitName(value['tree']);
     const checks = checksOf(value['checks']);
     const fixes = fixesOf(value['fixes']);
     const unrevised = unrevisedOf(value['unrevised']);
@@ -890,6 +891,7 @@ export function forgedOf(value: unknown): Forged | null {
       ...worker,
       branch: line(value['branch'], 200),
       folder: line(value['folder'], 300),
+      ...(tree ? { tree } : {}),
       files: files.slice(0, FILES),
       more: count(value['more']) ?? 0,
       ...(checks ? { checks } : {}),
