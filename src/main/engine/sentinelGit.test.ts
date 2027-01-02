@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isRecord } from './ask';
+import { PRINTED } from './board';
 import * as command from './exec';
-import { github } from './sentinelGit';
+import { failedStep, github } from './sentinelGit';
 import { request } from './sentinelReview';
 
 const head = 'a'.repeat(40),
@@ -147,6 +148,394 @@ describe('the GitHub requests of Sentinel', () => {
     for (let i = 0; i < variants.length; i++)
       expect((await client.view(5)).ciUnavailable).toBeUndefined();
     expect(await client.view(5)).toMatchObject({ ci: 'missing', ciUnavailable: 'absent' });
+  });
+  describe('the checks that failed on GitHub', () => {
+    const logged = (time: string, ...rows: string[]) =>
+      rows.map((row) => `2027-01-02T${time}.7926839Z ${row}`);
+    const exit = '##[error]Process completed with exit code 1.';
+    const setup = [
+      `\ufeff${logged('05:03:21', "Current runner version: '2.338.2'")[0]}`,
+      ...logged('05:03:21', '##[group]Operating System', 'Ubuntu', '##[endgroup]'),
+      ...logged('05:03:25', '##[group]Run npm ci', 'shell: /usr/bin/bash -e {0}', '##[endgroup]'),
+      ...logged('05:03:26', '', 'added 300 packages in 5s'),
+    ];
+    // The reporter of the tests prints a failure once more, in one line of the log with breaks in it.
+    const tests = [
+      ...logged(
+        '05:03:37',
+        '##[group]Run npm test -- --exclude slow.test.ts',
+        '\u001b[36;1mnpm test -- --exclude slow.test.ts\u001b[0m',
+        'shell: /usr/bin/bash -e {0}',
+        '##[endgroup]',
+        '',
+        '> site@1.0.0 test',
+      ),
+      ...logged(
+        '05:04:21',
+        ' \u001b[32m\u2713\u001b[39m src/home.test.ts \u001b[2m(3 tests)\u001b[22m',
+        '\u001b[41m\u001b[1m FAIL \u001b[22m\u001b[49m src/link.test.ts\u001b[2m > \u001b[22mopens the page',
+        '##[error]AssertionError: expected 404 to be 200',
+      ),
+      '',
+      ' \u276f src/link.test.ts:12:5',
+      '',
+      ...logged('05:04:21', exit),
+    ];
+    // A step whose failure the workflow ignores. It ends in the second in which the next one begins.
+    const audit = [
+      ...logged('05:03:33', '##[group]Run npm audit', '##[endgroup]'),
+      ...logged('05:03:37', '3 vulnerabilities', exit),
+    ];
+    const cleanup = logged('05:04:22', 'Post job cleanup.', '[command]/usr/bin/git version');
+    const printed = [
+      '##[group]Run npm test -- --exclude slow.test.ts',
+      'npm test -- --exclude slow.test.ts',
+      'shell: /usr/bin/bash -e {0}',
+      '##[endgroup]',
+      '',
+      '> site@1.0.0 test',
+      ' \u2713 src/home.test.ts (3 tests)',
+      ' FAIL  src/link.test.ts > opens the page',
+      '##[error]AssertionError: expected 404 to be 200',
+      '',
+      ' \u276f src/link.test.ts:12:5',
+      '',
+      exit,
+    ].join('\n');
+    const began = '2027-01-02T05:03:37Z';
+    const log = (...parts: string[][]) => parts.flat().join('\n') + '\n';
+
+    describe('in the log of a job', () => {
+      it('finds what the failed step printed, without the times, the colors and the other steps', () => {
+        expect(failedStep(log(setup, tests, cleanup), began)).toBe(printed);
+        // A step can run after the failure too.
+        const always = logged('05:04:22', '##[group]Run ./report.sh', '##[endgroup]', 'sent', exit);
+        expect(failedStep(log(setup, tests, always, cleanup), began)).toBe(printed);
+      });
+      it('passes over an earlier step whose failure the workflow ignored', () => {
+        expect(failedStep(log(setup, audit, tests, cleanup), began)).toBe(printed);
+        // Without a time there is nothing to tell the two apart by.
+        for (const none of [undefined, null, 7])
+          expect(failedStep(log(setup, audit, tests, cleanup), none)).toContain('vulnerabilities');
+      });
+      it('takes the end of the log for a step that names no exit code, as an action', () => {
+        const action = logged(
+          '05:03:37',
+          '##[group]Run actions/setup-node@v4',
+          '##[endgroup]',
+          '##[error]Unable to find Node version 99',
+        );
+        expect(failedStep(log(setup, action, cleanup), began)).toBe(
+          [
+            '##[group]Run actions/setup-node@v4',
+            '##[endgroup]',
+            '##[error]Unable to find Node version 99',
+            'Post job cleanup.',
+            '[command]/usr/bin/git version',
+          ].join('\n'),
+        );
+      });
+      it('leaves out the half of a line with which the kept end of a long log begins', () => {
+        // Half of a secret has no form by which it is masked.
+        const half = ['Z'.repeat(20) + ' is the token', ...tests.slice(-4), ...cleanup];
+        expect(failedStep(log(half), began)).toBe(
+          [' \u276f src/link.test.ts:12:5', '', exit].join('\n'),
+        );
+      });
+      it('masks a secret, also one that the program colored', () => {
+        const token = 'ghp_' + 'Z'.repeat(36);
+        const leak = logged(
+          '05:04:20',
+          `token=${token}`,
+          `${token.slice(0, 9)}\u001b[1m${token.slice(9)}`,
+        );
+        const out = failedStep(log(setup, tests.slice(0, -1), leak, tests.slice(-1)), began);
+        expect(out).toContain('token=ghp_[secret]\nghp_[secret]\n' + exit);
+        expect(out).not.toContain('ZZZ');
+      });
+      it('keeps the beginning and the end of a long text', () => {
+        const long = logged('05:04:20', ...Array.from({ length: 2000 }, (_, n) => `row ${n}`));
+        const out = failedStep(log(setup, tests.slice(0, 6), long, tests.slice(6)), began);
+        expect(out.length).toBeLessThanOrEqual(PRINTED);
+        expect(out.startsWith(printed.slice(0, 100))).toBe(true);
+        expect(out).toContain('row 0\n');
+        expect(out).toContain(command.LEFT_OUT);
+        expect(out.endsWith(printed.slice(-100))).toBe(true);
+      });
+      it('gives nothing for an empty log', () => {
+        expect(failedStep('', began)).toBe('');
+      });
+    });
+
+    const pr = { number: 5, head, base, target: 'main' };
+    const job = (edit: object = {}) => ({
+      __typename: 'CheckRun',
+      name: 'Test the rest',
+      databaseId: 164910172081,
+      conclusion: 'FAILURE',
+      title: null,
+      checkSuite: billing.checkSuite,
+      steps: {
+        nodes: [
+          { name: 'Run npm ci', conclusion: 'SUCCESS', startedAt: '2027-01-02T05:03:25Z' },
+          { name: 'Run npm test', conclusion: 'FAILURE', startedAt: began },
+          { name: 'Run ./report.sh', conclusion: 'FAILURE', startedAt: '2027-01-02T05:04:22Z' },
+        ],
+      },
+      annotations: {
+        nodes: [
+          { annotationLevel: 'FAILURE', message: 'Process completed with exit code 1.' },
+          { annotationLevel: 'WARNING', message: 'Node 20 is old.' },
+        ],
+      },
+      ...edit,
+    });
+    const status = (edit: object = {}) => ({
+      __typename: 'StatusContext',
+      context: 'Vercel',
+      state: 'FAILURE',
+      description: 'The build failed.',
+      ...edit,
+    });
+    const on = (commit: string, ...nodes: unknown[]) =>
+      graph({
+        pullRequest: { statusCheckRollup: { commit: { oid: commit }, contexts: { nodes } } },
+      });
+    const rolled = (...nodes: unknown[]) => on(head, ...nodes);
+    const ok = (out: unknown) => ({
+      code: 0,
+      err: '',
+      out: typeof out === 'string' ? out : JSON.stringify(out),
+    });
+    const whole = log(setup, tests, cleanup);
+    type Ran = command.ExecResult;
+    /** Answers the query as GitHub does, with the fields that it names and no others, and each
+     * request for a log with `logs`. */
+    const answers = (found: unknown, logs: () => Ran = () => ok(whole)) => {
+      const calls = vi.spyOn(command, 'exec').mockImplementation(async (_bin, _args, options) => {
+        if (!options?.input) return logs();
+        const { query } = JSON.parse(options.input) as { query: string };
+        return ok(JSON.stringify(found, ['data', ...(query.match(/\w+/g) ?? [])]));
+      });
+      return () => calls.mock.calls.filter(([, , options]) => !options?.input);
+    };
+
+    it('names the check and the step, and reads the log of that one job through gh', async () => {
+      const logs = answers(rolled(null, job({ conclusion: 'SUCCESS' }), job()), () =>
+        ok(log(setup, audit, tests, cleanup)),
+      );
+      expect(await api.failed(pr)).toEqual([
+        { name: 'Test the rest', step: 'Run npm test', out: printed },
+      ]);
+      const [[bin, args, options] = [], ...more] = logs();
+      expect(more).toEqual([]);
+      expect(bin).toBe('/test/gh');
+      expect(args).toEqual([
+        'api',
+        '--method',
+        'GET',
+        'repos/owner/site/actions/jobs/164910172081/logs',
+      ]);
+      expect(options).toMatchObject({ soft: true, timeout: 60_000, last: 300_000 });
+      expect(options?.env).toMatchObject({ GH_HOST: 'github.com' });
+      const asked = JSON.parse(vi.mocked(command.exec).mock.calls[0]![2]!.input!) as {
+        query: string;
+        variables: unknown;
+      };
+      expect(asked.variables).toEqual({ owner: 'owner', name: 'site', number: 5 });
+      expect(asked.query).toMatch(/on CheckRun \{[^{}]*\bdatabaseId\b/);
+      expect(asked.query).not.toContain('mutation');
+      expect(vi.mocked(command.exec)).toHaveBeenCalledTimes(2);
+    });
+    it('says why GitHub never started a job, and asks for no log of it', async () => {
+      const { annotations } = billing;
+      const logs = answers(rolled(job({ steps: { nodes: [] }, annotations })));
+      expect(await api.failed(pr)).toEqual([
+        { name: 'Test the rest', note: annotations.nodes[0]!.message },
+      ]);
+      expect(logs()).toEqual([]);
+    });
+    it('says why GitHub ended a job in which no step failed', async () => {
+      const message = 'The job has exceeded the maximum execution time of 10m0s';
+      answers(
+        rolled(
+          job({
+            conclusion: 'CANCELLED',
+            steps: { nodes: [{ name: 'Run npm test', conclusion: 'CANCELLED', startedAt: began }] },
+            annotations: {
+              nodes: [
+                { annotationLevel: 'WARNING', message: 'Node 20 is old.' },
+                { annotationLevel: 'FAILURE', message },
+              ],
+            },
+          }),
+        ),
+      );
+      expect(await api.failed(pr)).toEqual([{ name: 'Test the rest', note: message }]);
+    });
+    it('takes the words of another app and of a commit status, and no step or log of theirs', async () => {
+      const logs = answers(
+        rolled(
+          job({
+            title: 'Two links are broken',
+            checkSuite: { ...billing.checkSuite, app: { slug: 'links', databaseId: 7 } },
+          }),
+          job({ checkSuite: { ...billing.checkSuite, commit: { oid: base } } }),
+          status(),
+        ),
+      );
+      expect(await api.failed(pr)).toEqual([
+        { name: 'Test the rest', note: 'Two links are broken' },
+        { name: 'Test the rest' },
+        { name: 'Vercel', note: 'The build failed.' },
+      ]);
+      expect(logs()).toEqual([]);
+    });
+    it.each([
+      ...['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'].map(
+        (conclusion) => [conclusion, job({ conclusion }), 1] as const,
+      ),
+      // GitHub ends a check as stale when nobody reported on it for 14 days. None failed then.
+      ...['SUCCESS', 'NEUTRAL', 'SKIPPED', 'STALE', null].map(
+        (conclusion) => [`the check ${conclusion}`, job({ conclusion }), 0] as const,
+      ),
+      ...['FAILURE', 'ERROR'].map((state) => [`a ${state}`, status({ state }), 1] as const),
+      ...['SUCCESS', 'PENDING', 'EXPECTED'].map(
+        (state) => [`the status ${state}`, status({ state }), 0] as const,
+      ),
+    ])('counts as a failure or not: %s', async (_, check, count) => {
+      answers(rolled(check));
+      expect(await api.failed(pr)).toHaveLength(count);
+    });
+    it('takes the step that ran out of time as the one that failed', async () => {
+      const steps = { nodes: [{ name: 'Run it', conclusion: 'TIMED_OUT', startedAt: began }] };
+      answers(rolled(job({ steps })));
+      expect(await api.failed(pr)).toMatchObject([{ step: 'Run it', out: printed }]);
+    });
+    it('reports the first three checks and reads two logs at most', async () => {
+      const all = [1, 2, 3, 4].map((n) => job({ name: `Job ${n}`, databaseId: n }));
+      const logs = answers(rolled(...all));
+      const found = await api.failed(pr);
+      expect(found.map(({ name, out }) => [name, !!out])).toEqual([
+        ['Job 1', true],
+        ['Job 2', true],
+        ['Job 3', false],
+      ]);
+      expect(found[2]).toMatchObject({ step: 'Run npm test' });
+      expect(logs().map(([, args]) => args.at(-1))).toEqual([
+        'repos/owner/site/actions/jobs/1/logs',
+        'repos/owner/site/actions/jobs/2/logs',
+      ]);
+    });
+    it('makes a request only from a job number, whatever else GitHub answers', async () => {
+      const ids = [0, -1, 1.5, 2 ** 53, '7', '7/../../../user', null, undefined, { id: 7 }];
+      for (const databaseId of ids) {
+        const logs = answers(rolled(job({ databaseId })));
+        expect(await api.failed(pr)).toEqual([{ name: 'Test the rest', step: 'Run npm test' }]);
+        expect(logs()).toEqual([]);
+        vi.restoreAllMocks();
+      }
+      const bad = '"){x}} --hostname evil.example $(id) ../';
+      const logs = answers(
+        rolled(
+          job({
+            name: bad,
+            title: bad,
+            detailsUrl: bad,
+            steps: { nodes: [{ name: bad, conclusion: 'FAILURE', startedAt: bad }] },
+          }),
+        ),
+      );
+      await api.failed(pr);
+      expect(logs().map(([, args]) => args)).toEqual([
+        ['api', '--method', 'GET', 'repos/owner/site/actions/jobs/164910172081/logs'],
+      ]);
+      for (const call of vi.mocked(command.exec).mock.calls)
+        expect(JSON.stringify(call)).not.toContain('evil.example');
+    });
+    it('cuts the words of GitHub to one short line, without a secret or a hidden sign', async () => {
+      const token = 'ghp_' + 'Z'.repeat(36);
+      const long = `a\u202eb\nc ${token} ` + 'x'.repeat(5000);
+      const steps = { nodes: [{ name: long, conclusion: 'FAILURE', startedAt: began }] };
+      answers(
+        rolled(job({ name: long, steps }), status({ context: long, description: long })),
+        () => ok('##[group]Run x\n' + 'y'.repeat(50_000)),
+      );
+      const [ran, said] = await api.failed(pr);
+      for (const text of [ran?.name, ran?.step, said?.name, said?.note]) {
+        expect(text).toMatch(/^ab c ghp_\[secret\] x+$/);
+        expect(text!.length).toBeLessThanOrEqual(300);
+      }
+      expect(ran?.out?.length).toBeLessThanOrEqual(PRINTED);
+    });
+    it('stays small, however much GitHub prints for however many checks', async () => {
+      const long = 'x '.repeat(5000);
+      const steps = { nodes: [{ name: long, conclusion: 'FAILURE', startedAt: began }] };
+      const all = [1, 2, 3, 4, 5].map((n) => job({ name: long, databaseId: n, steps }));
+      const found = (some: unknown[]) => {
+        answers(rolled(...some), () => ok('##[group]Run x\n' + long.repeat(20)));
+        return api.failed(pr).then((checks) => checks.flatMap(Object.values).join('').length);
+      };
+      expect(await found(all)).toBeLessThanOrEqual(2 * PRINTED + 3 * 400);
+      const words = status({ context: long, description: long });
+      expect(await found(Array(5).fill(words))).toBeLessThanOrEqual(3 * 500);
+    });
+    it.each([
+      ['is of another head', () => ok(on(base, job()))],
+      ['has no checks', () => ok(graph({ pullRequest: { statusCheckRollup: null } }))],
+      ['has no list of checks', () => ok(rolled())],
+      ['has checks that are no records', () => ok(rolled(null, 'failed', 7))],
+      ['names no pull request', () => ok(graph({ pullRequest: null }))],
+      [
+        'is of another repository',
+        () => ok(graph({ ...rolled(job()).data.repository, nameWithOwner: 'owner/other' })),
+      ],
+      ['has errors', () => ok({ ...rolled(job()), errors: [{}] })],
+      ['is no JSON', () => ok('<html>')],
+      ['is refused', () => ({ code: 1, err: 'HTTP 502', out: '' })],
+      ['takes too long', () => ({ code: 124, err: '', out: '' })],
+      ['cannot start', () => Promise.reject(new Error('spawn gh ENOENT'))],
+    ] as [string, () => Ran | Promise<Ran>][])(
+      'knows no failed check when the answer of GitHub %s',
+      async (_, answer) => {
+        const calls = vi.spyOn(command, 'exec').mockImplementation(async () => answer());
+        expect(await api.failed(pr)).toEqual([]);
+        expect(calls).toHaveBeenCalledOnce();
+      },
+    );
+    it.each([
+      ['403', { code: 1, err: 'gh: Must have admin rights to Repository. (HTTP 403)', out: '{}' }],
+      ['404', { code: 1, err: 'gh: Not Found (HTTP 404)', out: '{"message":"Not Found"}' }],
+      ['410', { code: 1, err: 'gh: Server Error (HTTP 410)', out: '{"message":"Gone"}' }],
+      ['a timeout', { code: 124, err: '', out: 'half' }],
+      ['nothing', { code: 0, err: '', out: '' }],
+    ])('keeps the name and the step when GitHub answers %s for the log', async (_, refused) => {
+      answers(rolled(job(), status()), () => refused);
+      expect(await api.failed(pr)).toEqual([
+        { name: 'Test the rest', step: 'Run npm test' },
+        { name: 'Vercel', note: 'The build failed.' },
+      ]);
+    });
+    it.each(['before the checks', 'during the checks', 'during the log'])(
+      'ends with an error when Sentinel is stopped %s',
+      async (when) => {
+        const calls = vi.spyOn(command, 'exec').mockImplementation(async (_bin, _args, options) => {
+          if (when === 'during the checks' || !options?.input) {
+            command.stopScope('sentinel');
+            return { code: 130, err: 'Stopped by user.', out: '' };
+          }
+          return ok(rolled(job()));
+        });
+        const asked = command.withScope('sentinel', () => {
+          if (when === 'before the checks') command.stopScope('sentinel');
+          return api.failed(pr);
+        });
+        await expect(asked).rejects.toThrow();
+        expect(calls).toHaveBeenCalledTimes(
+          ['before the checks', 'during the checks', 'during the log'].indexOf(when),
+        );
+      },
+    );
   });
   describe('the checks of a project that GitHub ran', () => {
     const step = (name: unknown, edit: object = {}) => ({
