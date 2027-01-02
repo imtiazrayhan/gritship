@@ -23,6 +23,13 @@ import { short } from './profile';
 /** The scripts of package.json that are checks, in the order in which they run. */
 export const KNOWN = ['lint', 'typecheck', 'test', 'build'] as const;
 
+/** Names of the checks in their own order, each once, as GritShip saves which ones GitHub ran. */
+export function checkNames(names: unknown): names is string[] {
+  if (!Array.isArray(names) || !names.length) return false;
+  const known = KNOWN.filter((name) => names.includes(name));
+  return names.every((name: unknown, i) => name === known[i]);
+}
+
 const SANDBOX = '/usr/bin/sandbox-exec';
 
 /** Where node and npm are on this Mac. */

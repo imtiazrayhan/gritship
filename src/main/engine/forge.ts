@@ -40,7 +40,13 @@ import type {
 } from '../../shared/board';
 import { managedKey } from '../../shared/outcomes';
 import { oneOf, outsideInvestigation, updateOne } from './one';
-import { passedAgain, passedScripts, publication, repairsCheck } from '../../shared/repairs';
+import {
+  judgedByGitHub,
+  passedAgain,
+  passedScripts,
+  publication,
+  repairsCheck,
+} from '../../shared/repairs';
 import type { Forge, Forging, Patch } from '../../shared/forge';
 import type { End } from '../../shared/helm';
 import type { Project } from '../../shared/project';
@@ -2233,8 +2239,12 @@ async function mergeTree(clone: string, base: string, head: string) {
 interface Correction {
   head: string;
   existing?: true;
-  /** Sentinel checks the PR again after the potentially lengthy local work. */
-  verify?: () => Promise<boolean>;
+  /** The checks that GitHub ran on `head`. One that fails here without the change too does not
+   * keep the correction on this Mac: GitHub judges the new head as well. */
+  taken?: readonly string[];
+  /** Sentinel checks the PR again after the potentially lengthy local work. It gets the checks
+   * that failed here and for which the push relies on GitHub. */
+  verify?: (taken: readonly string[]) => Promise<boolean>;
   /** Use the exact default branch commit Sentinel reviewed. */
   base?: string;
   /** Apply a clean merge of the repaired base without asking a model to rewrite the patch. */
@@ -2258,10 +2268,14 @@ export function repairableHolds(task: Task): boolean {
   );
 }
 
-/** An interrupted push needs the same checks and independent reading as a new one. */
-export function verifiedCorrection(task: Task) {
+/** An interrupted push needs the same checks and independent reading as a new one. `taken` names
+ * the checks that GitHub ran on the published head. Only their own hold may stand. */
+export function verifiedCorrection(task: Task, taken: readonly string[] = []) {
   const candidate = task.forged;
-  if (!candidate?.ok || !candidate.repair || candidate.held?.length) return false;
+  if (!candidate?.ok || !candidate.repair) return false;
+  const { checks } = candidate;
+  const said = checks?.ran && apart(checks.steps.filter((s) => judgedByGitHub(s, taken)));
+  if (candidate.held?.some((h) => !said || h.stops !== 'release' || h.said !== said)) return false;
   const before = candidate.repair.published.checks;
   const required = before?.ran ? [...before.steps.map((s) => s.name), ...before.left] : [];
   if (task.repairs) required.push(task.repairs.script);
@@ -2270,7 +2284,7 @@ export function verifiedCorrection(task: Task) {
     last?.read &&
     supported(task, last.criteria) &&
     settled(candidate.review, candidate.repair.tree) &&
-    passedScripts(candidate.checks, [...required, ...focusedSteps(task.done)])
+    passedScripts(checks, [...required, ...focusedSteps(task.done)], taken)
   );
 }
 
@@ -3148,7 +3162,8 @@ async function once(
   const updateBase = from?.correction?.update ? from.correction.base : undefined;
   if (reviewTree && !passed(standing()?.checks)) return after;
   const originalChecks = (from?.change.repair?.published ?? from?.change)?.checks;
-  if (updateBase && !passedAgain(originalChecks, standing()?.checks)) return after;
+  if (updateBase && !passedAgain(originalChecks, standing()?.checks, from?.correction?.taken))
+    return after;
   // What earlier work on this change corrected stays counted.
   let made = standing()?.fixes?.made ?? 0;
   let flaky = standing()?.fixes?.flaky;
@@ -3331,7 +3346,11 @@ async function once(
       return told(weighed(project.name, id, change.at, held, io.root));
     }
     const checks = change.checks;
-    if (from?.correction && (!from.correction.allowed() || !verifiedCorrection(task))) return after;
+    if (
+      from?.correction &&
+      (!from.correction.allowed() || !verifiedCorrection(task, from.correction.taken))
+    )
+      return after;
     const baseHold =
       checks?.ran && checks.steps.every((step) => step.ok || step.alone) && apart(checks.steps);
     // Leave a held change local for the next correction. A failure on the
@@ -3810,7 +3829,12 @@ async function send(
         const hold = blocked(folder, task.id);
         if (hold) return fail('failed', hold);
         if (correction) {
-          if (correction.verify && !(await correction.verify())) return fail('moved');
+          const checks = task.forged?.ok ? task.forged.checks : undefined;
+          const judged = checks?.ran
+            ? checks.steps.filter((s) => judgedByGitHub(s, correction.taken ?? []))
+            : [];
+          const taken = KNOWN.filter((name) => judged.some((s) => s.name === name));
+          if (correction.verify && !(await correction.verify(taken))) return fail('moved');
           const committedTree = await said(['rev-parse', sha + '^{tree}']);
           const candidate = tasksIn(folder).find((t) => t.id === task.id)?.forged;
           if (
@@ -3828,7 +3852,10 @@ async function send(
           const saved = forged(
             path.basename(folder),
             task.id,
-            { ...candidate, repair: { ...candidate.repair, sending: sha } },
+            {
+              ...candidate,
+              repair: { ...candidate.repair, sending: sha, ...(taken.length && { taken }) },
+            },
             '',
             path.dirname(folder),
           );

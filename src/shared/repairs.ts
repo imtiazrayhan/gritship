@@ -27,6 +27,7 @@ export function judgedByGitHub(step: Step, taken: readonly string[]) {
 export function passedAgain(
   before: Checks | undefined,
   after: Checks | null | undefined,
+  taken: readonly string[] = [],
 ): after is Extract<Checks, { ran: true }> {
   return !!(
     before?.ran &&
@@ -34,6 +35,7 @@ export function passedAgain(
     passedScripts(
       after,
       before.steps.map((step) => step.name),
+      taken,
     )
   );
 }

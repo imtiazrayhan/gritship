@@ -74,6 +74,7 @@ import {
 } from './ask';
 import { exchange, withNotes } from './agentNotes';
 import { write } from './atomic';
+import { checkNames } from './check';
 import { savedCriteria } from './criteria';
 import { told as directed } from './direct';
 import { LEFT_OUT, withScope } from './exec';
@@ -935,6 +936,7 @@ export function forgedOf(value: unknown): Forged | null {
     !base ||
     (r.existing !== undefined && r.existing !== true) ||
     (r.sending !== undefined && !sending) ||
+    (r.taken !== undefined && !(sending && checkNames(r.taken))) ||
     (r.tested !== undefined && !tested)
   )
     return null;
@@ -946,6 +948,7 @@ export function forgedOf(value: unknown): Forged | null {
     tree,
     ...(r.existing && { existing: true }),
     ...(sending && { sending }),
+    ...(checkNames(r.taken) && { taken: r.taken }),
     ...(tested && { tested }),
   };
   return candidate;

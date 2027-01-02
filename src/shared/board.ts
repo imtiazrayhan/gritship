@@ -514,6 +514,10 @@ export type Forged =
         tree: string;
         /** Set before git writes, so an interrupted push can be reconciled by exact commit. */
         sending?: string;
+        /** The checks that fail here without the change too, and that GitHub ran on the published
+         * head. They did not stop this push. Saved with `sending`, since that word of GitHub is
+         * gone once the branch has the new head. */
+        taken?: string[];
         tested?: string;
       };
       /** Not there unless a release of the change was tried. */

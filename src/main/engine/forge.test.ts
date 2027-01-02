@@ -5289,15 +5289,16 @@ describe('the push', () => {
         ['the same check fails only with the change', { check: broken('build'), list: cannot }],
         ['another check fails only with the change', { check: broken('test'), list: cannot }],
         [
-          'the check ran nothing',
+          'another check ended well and ran no test',
           {
             check: checks({
               ...passed,
               ran: true,
               left: [],
               steps: [
-                ...['lint', 'test'].map((name) => ({ name, ok: true, secs: 1, out: null })),
-                { name: 'build', ok: false, secs: 1, out: null, alone: true, empty: true },
+                { name: 'lint', ok: true, secs: 1, out: null },
+                { name: 'test', ok: true, secs: 1, out: null, empty: true },
+                { name: 'build', ok: false, secs: 1, out: null, alone: true },
               ],
             }).check,
           },

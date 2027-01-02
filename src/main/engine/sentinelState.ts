@@ -4,7 +4,7 @@ import type { Decision, PullRequest, Revision, Verdict } from '../../shared/sent
 import { isEngine, isRecord } from './ask';
 import { write } from './atomic';
 import { isDate } from './board';
-import { KNOWN } from './check';
+import { checkNames, KNOWN } from './check';
 import { savedCriteria } from './criteria';
 import { line } from './profile';
 import { redact } from './redact';
@@ -115,13 +115,6 @@ function verdict(v: unknown) {
     v.findings.length <= 8 &&
     v.findings.every((item: unknown) => typeof item === 'string' && !!item.trim())
   );
-}
-
-/** Names of the checks in their own order, each once, as sentinelGit.ts writes them. */
-function checkNames(names: unknown) {
-  if (!Array.isArray(names) || !names.length) return false;
-  const known = KNOWN.filter((name) => names.includes(name));
-  return names.every((name: unknown, i) => name === known[i]);
 }
 
 function record(v: unknown) {

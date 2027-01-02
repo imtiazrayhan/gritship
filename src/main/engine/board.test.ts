@@ -2839,6 +2839,35 @@ describe('checked', () => {
     ]);
   });
 
+  it('keeps which checks a pushed correction took from GitHub, and reads no record that says it in another way', () => {
+    const root = projects();
+    const at = change().at;
+    const [commit, tree, sending] = ['a', 'b', 'c'].map((c) => c.repeat(40));
+    const published = change({
+      pushed: { ok: true, at, base: 'main', commit: commit! },
+      opened: { ok: true, at, number: 7 },
+    });
+    const saved = { repo: 'https://github.com/owner/thing', added: at, published, base: commit };
+    const read = (more: object) => reread(root, { repair: { ...saved, tree, ...more } });
+
+    expect(read({ sending })?.repair).toMatchObject({ sending });
+    for (const taken of [['build'], ['lint', 'typecheck', 'test', 'build']])
+      expect(read({ sending, taken })?.repair).toMatchObject({ sending, taken });
+    for (const taken of [
+      null,
+      'build',
+      [],
+      ['deploy'],
+      ['build', 'deploy'],
+      ['build', 'build'],
+      ['build', 'lint'],
+      [1],
+    ])
+      expect(read({ sending, taken })).toBeUndefined();
+    // It belongs to one push. Without the commit of that push it says nothing.
+    expect(read({ taken: ['build'] })).toBeUndefined();
+  });
+
   it('writes nothing onto a change that is not the one that was checked', () => {
     const root = projects();
     const failed: Forged = { ok: false, at: change().at, why: 'empty', detail: null };
