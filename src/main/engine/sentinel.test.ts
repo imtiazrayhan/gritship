@@ -6001,6 +6001,26 @@ describe('Sentinel in a fully autonomous project', () => {
       });
     });
 
+    it('comes to an end when the complete repair cannot be verified on this Mac', async () => {
+      const p = routed(offline, { ...onGitHub, ci: 'pending', ran: undefined });
+      configure('demo', { ...grant, finishRepairs: true, finishVerified: true }, p.root);
+      await p.tick();
+      p.mark({ attempts: 1 });
+      p.show(onGitHub);
+      p.recheck.mockResolvedValue({
+        ran: true,
+        at: '2026-12-02T00:00:00.000Z',
+        steps: offline,
+        left: [],
+      });
+      await p.rounds(6);
+      expect(p.said()).toContain(
+        'Could not match the complete PR to the reviewed repair. Owner review needed.',
+      );
+      expect(p.recheck).toHaveBeenCalledOnce();
+      expect(p.remote.merge).toHaveBeenCalledOnce();
+    });
+
     it('does not merge when GitHub no longer names the check at the last read', async () => {
       const { remote, rounds } = routed();
       remote.view.mockResolvedValue(pr);

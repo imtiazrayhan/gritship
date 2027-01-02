@@ -1272,10 +1272,11 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       { root },
       start.focused,
       (pr.merge === 'clean' || useLocalChecks(pr, policy(folder))) && pr.method === 'merge',
+      start.taken,
     );
     const failed = !start.focused && result?.ran ? result.failedOnMerge : undefined;
     const shared = !start.focused && result?.ran ? result.failedOnBase : undefined;
-    const passed = passedScripts(result, start.required);
+    const passed = passedScripts(result, start.required, start.taken);
     const latest = failed || shared || passed ? (await fresh(item)).item : item;
     const end = candidate(latest, reviewing);
     if (
@@ -1283,7 +1284,9 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       end.id !== start.id ||
       end.at !== start.at ||
       end.previous !== start.previous ||
-      end.focused !== start.focused
+      end.focused !== start.focused ||
+      // GitHub can withdraw its pass meanwhile, for example with a new run.
+      (passed && !passedScripts(result, end.required, end.taken))
     )
       throw new Error('The task changed during checks. The result was discarded.');
     if (!passed) {
@@ -1383,14 +1386,15 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       throw new Error('The task changed during checks. The result was discarded.');
     delete latest.failure;
     delete latest.pendingChecks;
+    const credited = credit(checks.steps, start.taken);
     if (missingRegression(linked(pr, tasks()))) {
       // Keep an inconclusive preview from scheduling itself again under its new timestamp.
       latest.retried = checks.at;
-      log(state, pr, 'Local checks passed, but the regression test still needs proof.');
+      log(state, pr, 'Local checks passed, but the regression test still needs proof.' + credited);
     } else {
       const task = linked(pr, tasks());
       if (task && samePatch && oid(checkedTree)) previews.set(latest, { tree: checkedTree, task });
-      log(state, pr, 'Local checks passed on the proposed merge.');
+      log(state, pr, 'Local checks passed on the proposed merge.' + credited);
       return latest;
     }
   }

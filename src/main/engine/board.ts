@@ -4,7 +4,7 @@
 // None of it is run. The owner closes tasks, writes under them and adds tasks of their own,
 // and Helm puts on the board what it decided about those.
 import { initiativeOf, maxSteps, prerequisite } from '../../shared/initiative';
-import { passedScripts } from '../../shared/repairs';
+import { apart, passedScripts } from '../../shared/repairs';
 import { projectType } from '../../shared/product';
 import { workAreas, automatic, labels, type Autonomy } from '../../shared/autonomy';
 import { autonomyOf } from './autonomy';
@@ -2586,7 +2586,8 @@ export function checked(
   );
 }
 
-/** Replace only the result we started from. Keep every unrelated hold and release decision. */
+/** Replace only the result we started from. Keep every unrelated hold and release decision. The
+ * hold of the old checks gives way to the one of the checks that still fail without the change. */
 export function rechecked(
   name: string,
   id: number,
@@ -2623,6 +2624,8 @@ export function rechecked(
       const held = (made.held ?? []).filter(
         (h) => !(regression && regressionHold(h)) && (h.stops !== 'release' || h.said !== hold),
       );
+      const said = apart(checks.steps);
+      if (said) held.push({ stops: 'release', said });
       return { ...task, forged: { ...made, checks, held, ...(regression && { regression }) } };
     }),
   );
