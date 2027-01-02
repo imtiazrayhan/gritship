@@ -155,14 +155,21 @@ describe('the GitHub requests of Sentinel', () => {
       conclusion: 'SUCCESS',
       ...edit,
     });
+    const suite = (edit: object = {}) => ({
+      ...billing.checkSuite,
+      workflowRun: { event: 'pull_request', file: { path: '.github/workflows/ci.yml' } },
+      ...edit,
+    });
     const job = (steps: unknown, edit: object = {}) => ({
       __typename: 'CheckRun',
       status: 'COMPLETED',
       conclusion: 'SUCCESS',
-      checkSuite: billing.checkSuite,
+      checkSuite: suite(),
       named: { nodes: steps },
       ...edit,
     });
+    const at = (path: unknown) => ({ checkSuite: suite({ workflowRun: { file: { path } } }) });
+    const from = (name: string, ...steps: unknown[]) => job(steps, at('.github/workflows/' + name));
     const passed = (nodes: unknown[], edit: object = {}) => ({
       ...row,
       statusCheckRollup: {
@@ -174,10 +181,16 @@ describe('the GitHub requests of Sentinel', () => {
     });
     const lint = step('Run npm run lint'),
       build = step('Run npm run build');
-    const only = (value: object, asked: string) =>
-      Object.fromEntries(
-        Object.entries(value).filter(([key]) => new RegExp(`(?<!: )\\b${key}\\b`).test(asked)),
-      );
+    const only = (value: unknown, asked: string): unknown =>
+      Array.isArray(value)
+        ? value.map((one) => only(one, asked))
+        : isRecord(value)
+          ? Object.fromEntries(
+              Object.entries(value)
+                .filter(([key]) => new RegExp(`(?<!: )\\b${key}\\b`).test(asked))
+                .map(([key, one]) => [key, only(one, asked)]),
+            )
+          : value;
     // The workflow files of a commit by name: a text, or what GitHub says in place of one.
     type Files = Record<string, unknown> | null;
     const workflow = (...lines: string[]) =>
@@ -191,8 +204,16 @@ describe('the GitHub requests of Sentinel', () => {
         ...lines.map((line) => '      ' + line),
         '',
       ].join('\n');
-    const all = ['lint', 'typecheck', 'test', 'build'];
-    const fine: Files = { 'ci.yml': workflow(...all.map((script) => `- run: npm run ${script}`)) };
+    const every = ['npm run', 'pnpm run', 'pnpm', 'yarn run', 'yarn', 'bun run']
+      .flatMap((by) => ['lint', 'typecheck', 'test', 'build'].map((script) => `${by} ${script}`))
+      .concat('npm test')
+      .map((line) => '- run: ' + line);
+    const fine: Files = {
+      'ci.yml': workflow(...every),
+      'lint.yaml': workflow('- run: npm run lint'),
+      'build.yml': workflow('- run: npm run build'),
+      'notes.txt': workflow(...every),
+    };
     const file = (edit: object) => ({
       __typename: 'Blob',
       isTruncated: false,
@@ -241,7 +262,7 @@ describe('the GitHub requests of Sentinel', () => {
       const one = (number: number, asked: string) => {
         const pr = rows.find((r) => r.number === number)!;
         const { totalCount, nodes } = pr.statusCheckRollup.contexts;
-        const shown = nodes.map((node) => only(node as object, asked));
+        const shown = nodes.map((node) => only(node, asked));
         const contexts = { totalCount, ...(asked.includes('contexts(') && { nodes: shown }) };
         return { ...pr, statusCheckRollup: { ...pr.statusCheckRollup, contexts } };
       };
@@ -285,7 +306,7 @@ describe('the GitHub requests of Sentinel', () => {
         'Post Run actions/checkout@v4',
         'Complete job',
       ];
-      const vercel = { app: { databaseId: 8329, slug: 'vercel' }, commit: { oid: head } };
+      const vercel = suite({ app: { databaseId: 8329, slug: 'vercel' }, workflowRun: null });
       const pr = await read(
         passed([
           job(names.map((name) => step(name))),
@@ -339,8 +360,11 @@ describe('the GitHub requests of Sentinel', () => {
       ['Run npm run build'],
       { name: 'Run npm run build' },
     ])('does not take the step %j for a script', async (name) => {
-      expect((await read(passed([job([lint, step(name)])]))).ran).toEqual(['lint']);
-      expect(await read(passed([job([step(name)])]))).not.toHaveProperty('ran');
+      const same = '- run: ' + String(name).replace(/^(Post )?Run /, '');
+      const files = { 'ci.yml': workflow('- run: npm run lint', same) };
+      const there = (query: string) => graph(folders(query, () => files));
+      expect((await read(passed([job([lint, step(name)])]), there)).ran).toEqual(['lint']);
+      expect(await read(passed([job([step(name)])]), there)).not.toHaveProperty('ran');
     });
     it.each([
       ['failed', { ...build, conclusion: 'FAILURE' }],
@@ -360,18 +384,26 @@ describe('the GitHub requests of Sentinel', () => {
       ['still runs', { status: 'IN_PROGRESS' }],
       ['has no result', { conclusion: null }],
       ['is not a check run', { __typename: 'StatusContext', state: 'SUCCESS' }],
-      [
-        'belongs to another app',
-        { checkSuite: { app: { ...app, slug: 'vercel' }, commit: { oid: head } } },
-      ],
+      ['belongs to another app', { checkSuite: suite({ app: { ...app, slug: 'vercel' } }) }],
       [
         'only has the name of GitHub Actions',
-        { checkSuite: { app: { ...app, databaseId: 999 }, commit: { oid: head } } },
+        { checkSuite: suite({ app: { ...app, databaseId: 999 } }) },
       ],
-      ['ran on another commit', { checkSuite: { app, commit: { oid: base } } }],
-      ['names no commit', { checkSuite: { app } }],
-      ['names no app', { checkSuite: { commit: { oid: head } } }],
+      ['ran on another commit', { checkSuite: suite({ commit: { oid: base } }) }],
+      ['names no commit', { checkSuite: suite({ commit: undefined }) }],
+      ['names no app', { checkSuite: suite({ app: undefined }) }],
       ['has no suite', { checkSuite: null }],
+      ['has no workflow run', { checkSuite: suite({ workflowRun: null }) }],
+      ['has no workflow file', { checkSuite: suite({ workflowRun: { file: null } }) }],
+      ['names no workflow file', at(undefined)],
+      ['has a number for the path', at(7)],
+      ['has a list for the path', at(['.github/workflows/ci.yml'])],
+      ['has only the name of a file', at('ci.yml')],
+      ['ran from a file outside the folder', at('.github/actions/ci.yml')],
+      ['ran from a file of another folder', at('app/.github/workflows/ci.yml')],
+      ['ran from a file in a folder below', at('.github/workflows/app/ci.yml')],
+      ['ran from a file that is no workflow', at('.github/workflows/notes.txt')],
+      ['ran from a file with a line break', at('.github/workflows/ci.yml\n')],
       ['has no steps', { named: undefined }],
       ['has steps that are no list', { named: { nodes: { 0: build, length: 1 } } }],
     ])('does not count a job that %s', async (_, edit) => {
@@ -450,9 +482,12 @@ describe('the GitHub requests of Sentinel', () => {
       },
     );
     describe('and that the workflow files confirm', () => {
-      const ran = passed([job([lint, build])]);
-      // Other files confirm lint, so only the file under test decides about build.
-      const beside = { 'lint.yaml': workflow('- run: npm run lint') };
+      // Lint ran from a file of its own, so only build.yml decides about build.
+      const ran = passed([from('lint.yaml', lint), from('build.yml', build)]);
+      const building = (text: unknown): Files => ({
+        'lint.yaml': fine['lint.yaml'],
+        'build.yml': text,
+      });
       const on = (atHead: Files, atBase: Files) => (query: string) =>
         graph(folders(query, (commit) => (commit === head ? atHead : atBase)));
       // Both commits must confirm a script, so one that does not is enough.
@@ -467,20 +502,19 @@ describe('the GitHub requests of Sentinel', () => {
         ['a step with a name', ['- name: Lint and build', '  run: npm run build']],
         ['more spaces after the dash', ['-   run: npm run build']],
         ['spaces at the end', ['- run: npm run build  ']],
-        ['another package manager', ['- run: pnpm build']],
         ['a block of text above it', ['- run: |', '    npm ci', '', '- run: npm run build']],
         ['a key after a block of text', ['- name: |', '    Build', '  run: npm run build']],
       ])('counts a script with %s', async (_, lines) => {
-        expect(await either({ 'build.yml': workflow(...lines) })).toEqual(['build']);
-        expect(await either({ 'build.yaml': workflow(...lines) })).toEqual(['build']);
-        const windows = workflow(...lines).replaceAll('\n', '\r\n');
-        expect(await either({ 'build.yml': windows })).toEqual(['build']);
+        const text = workflow(...lines);
+        for (const same of [text, text.replaceAll('\n', '\r\n')])
+          expect(await either(building(same))).toEqual(['lint', 'build']);
       });
       it.each([
         ['no such line', ['- run: npm ci']],
         ['a step whose failure is ignored', ['- run: npm run build', '  continue-on-error: true']],
         ['a step in another folder', ['- run: npm run build', '  working-directory: app']],
         ['the words only in a comment', ['- run: npm run build', '# no continue-on-error']],
+        ['another command for the same script', ['- run: pnpm build', '- run: npm run lint']],
         ['a flag', ['- run: npm run build --if-present']],
         ['a second command', ['- run: npm run build && npm run deploy']],
         ['double quotes', ['- run: "npm run build"']],
@@ -494,47 +528,60 @@ describe('the GitHub requests of Sentinel', () => {
         ['a block that writes the line', ['- run: |', '    echo "', '', '    run: npm run build']],
         ['a block of another key', ['- name: >', '    - run: npm run build', '  run: npm ci']],
       ])('does not count a script with %s at the head or at the base', async (_, lines) => {
-        expect(await either({ ...beside, 'build.yml': workflow(...lines) })).toEqual(['lint']);
+        expect(await either(building(workflow(...lines)))).toEqual(['lint']);
       });
       it('reads the steps after a block of text that stands above the jobs', async () => {
         const text = 'name: >\n  Checks of the site\n' + workflow('- run: npm run build');
-        expect(await either({ 'build.yml': text })).toEqual(['build']);
+        expect(await either(building(text))).toEqual(['lint', 'build']);
       });
-      it('needs each file with the line to be clean, and looks at no other file', async () => {
+      it('takes no word of a workflow that did not run', async () => {
+        const files = {
+          'ci.yml': workflow('- run: |', '    npm run build', '  working-directory: app'),
+          'release.yml': workflow('- run: npm run build'),
+        };
+        const there = on(files, files);
+        expect(await read(passed([from('ci.yml', build)]), there)).not.toHaveProperty('ran');
+        expect((await read(passed([from('release.yml', build)]), there)).ran).toEqual(['build']);
+      });
+      it('needs one file that ran the script to confirm it at both commits', async () => {
         const clean = workflow('- run: npm run build');
         const ignored = workflow('- run: npm run build', '  continue-on-error: true');
-        const elsewhere = workflow('- run: npm test', '  working-directory: app');
-        expect(await either({ ...beside, 'a.yml': clean, 'b.yml': ignored })).toEqual(['lint']);
-        expect(
-          await either({
-            ...beside,
-            'a.yml': clean,
-            'b.yml': elsewhere,
-            'c.yml': workflow('- run: npm run deploy', '  continue-on-error: true'),
-          }),
-        ).toEqual(['lint', 'build']);
-      });
-      it('ignores a file that is no workflow', async () => {
-        const others = {
-          'build.yml.txt': workflow('- run: npm run build'),
-          'notes.md': 'run: npm run build\nworking-directory: app',
-          'logo.png': file({ isBinary: true, text: null }),
-          scripts: { __typename: 'Tree' },
-        };
-        expect(await either({ ...beside, ...others })).toEqual(['lint']);
-        expect(await either({ ...fine, ...others })).toEqual(['lint', 'build']);
+        const good = { 'a.yml': clean, 'b.yml': ignored };
+        const a = from('a.yml', build),
+          b = from('b.yml', build);
+        expect((await read(passed([a, b]), on(good, good))).ran).toEqual(['build']);
+        expect((await read(passed([b, a]), on(good, good))).ran).toEqual(['build']);
+        expect(await read(passed([b]), on(good, good))).not.toHaveProperty('ran');
+        // Each commit has a clean file here, and no file is clean at both.
+        const other = { 'a.yml': ignored, 'b.yml': clean };
+        expect(await read(passed([a, b]), on(good, other))).not.toHaveProperty('ran');
       });
       it.each([
-        ['no folder', null],
-        ['an empty folder', {}],
-        ['a file that GitHub cut', { ...fine, 'b.yml': file({ isTruncated: true }) }],
-        ['a binary file', { ...fine, 'b.yaml': file({ isBinary: true, text: null }) }],
-        ['a file that may be binary', { ...fine, 'b.yml': file({ isBinary: null }) }],
-        ['a file without a text', { ...fine, 'b.yml': file({ text: null }) }],
-        ['a file that is a folder', { ...fine, 'b.yml': { __typename: 'Tree' } }],
-        ['a file that GitHub does not have', { ...fine, 'b.yml': null }],
-      ])('counts nothing with %s at the head or at the base', async (_, files) => {
-        expect(await either(files)).toBeUndefined();
+        [
+          'has the line and the words',
+          workflow('- run: npm run build', '  working-directory: app'),
+        ],
+        ['has only the words', workflow('- run: npm ci', '  continue-on-error: true')],
+        ['was cut by GitHub', file({ isTruncated: true })],
+        ['is binary', file({ isBinary: true, text: null })],
+        ['has no text', file({ text: null })],
+        ['is a folder', { __typename: 'Tree' }],
+        ['is not there', null],
+      ])('looks only at the file that ran, also when another one %s', async (_, other) => {
+        expect(await either({ ...fine, 'other.yml': other })).toEqual(['lint', 'build']);
+      });
+      it.each([
+        ['was cut by GitHub', file({ isTruncated: true })],
+        ['is binary', file({ isBinary: true, text: null })],
+        ['may be binary', file({ isBinary: null })],
+        ['has no text', file({ text: null })],
+        ['is a folder', { __typename: 'Tree' }],
+        ['is not there', null],
+      ])('does not count a script when the file that ran %s', async (_, text) => {
+        expect(await either(building(text))).toEqual(['lint']);
+      });
+      it('counts nothing without the workflow files of a commit', async () => {
+        for (const files of [null, {}]) expect(await either(files)).toBeUndefined();
       });
       const edited = (edit: (entries: unknown[]) => unknown) => (query: string) =>
         graph(
@@ -608,8 +655,8 @@ describe('the GitHub requests of Sentinel', () => {
       });
       it('lets no pull request lose its checks for the files of another one', async () => {
         const other = 'c'.repeat(40);
-        const suite = { app, commit: { oid: other } };
-        const evidence = passed([job([build], { checkSuite: suite })], { commit: { oid: other } });
+        const commit = { oid: other };
+        const evidence = passed([job([build], { checkSuite: suite({ commit }) })], { commit });
         answer({ ...evidence, number: 4, headRefOid: other }, ran);
         const good = vi.mocked(command.exec).getMockImplementation()!;
         // GitHub names no entries when the path is a file and not a folder.
@@ -629,7 +676,10 @@ describe('the GitHub requests of Sentinel', () => {
         }
       });
       it('asks for no workflow file without a step that ran a script', async () => {
-        const sent = answer(passed([job([step('Run npm ci')])]), { ...ran, number: 6 });
+        const sent = answer(passed([job([step('Run npm ci')]), job([build], at('app/ci.yml'))]), {
+          ...ran,
+          number: 6,
+        });
         await api.view(5);
         await api.list();
         await api.list(new Set([5]));
@@ -642,9 +692,9 @@ describe('the GitHub requests of Sentinel', () => {
         const live = 'e'.repeat(40);
         const pulls = Array.from({ length: 12 }, (_, i) => {
           const oid = (i + 1).toString(16).padStart(40, '0');
-          const suite = { app, commit: { oid } };
+          const commit = { oid };
           return {
-            ...passed([job([build], { checkSuite: suite })], { commit: { oid } }),
+            ...passed([job([build], { checkSuite: suite({ commit }) })], { commit }),
             number: i + 1,
             headRefOid: oid,
             baseRef: { name: 'main', target: { oid: live } },
