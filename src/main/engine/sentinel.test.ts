@@ -7102,6 +7102,17 @@ describe('Sentinel in a fully autonomous project', () => {
       expect(p.remote.merge).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['absent', absent],
+      ['billing', billing],
+    ])(
+      'still verifies the complete diff before a merge outside full autonomy (%s)',
+      async (_, row) => {
+        const p = await unchecked(byArea, row);
+        expect(p.get().pulls[0]).toMatchObject({ next: 'verify', blockers: [unavailable] });
+      },
+    );
+
     const step = { name: 'test', ok: true, secs: 1, out: null };
     const older = (against: object) => ({ checks: { ...passed, against } });
     it.each<[string, string, Parameters<typeof unchecked>[2], Verdict, object, object]>([
@@ -7152,6 +7163,14 @@ describe('Sentinel in a fully autonomous project', () => {
         {},
       ],
       ['GitHub requires an approval', 'wait', {}, good, {}, { approval: 'required' }],
+      [
+        'GitHub requires an approval and could not start the jobs',
+        'owner',
+        {},
+        good,
+        {},
+        { ...billing, approval: 'required' },
+      ],
       ['a reviewer wants changes', 'owner', {}, good, {}, { approval: 'changes' }],
       ['the PR is a draft', 'wait', {}, good, {}, { draft: true }],
       ['the PR comes from outside', 'owner', {}, good, {}, { fork: true }],
@@ -7198,7 +7217,8 @@ describe('Sentinel in a fully autonomous project', () => {
 
     const noTests =
       'The checks of the proposed merge include no tests. Sentinel cannot merge this PR without GitHub CI.';
-    it.each<[string, object, number, string]>([
+    const lint = { ...passed, steps: [{ ...step, name: 'lint' }] };
+    it.each<[string, object, number, string, object?]>([
       [
         'do not pass',
         { ...passed, steps: [{ ...step, ok: false }] },
@@ -7206,11 +7226,12 @@ describe('Sentinel in a fully autonomous project', () => {
         'Local recheck did not pass. The original checks still apply.',
       ],
       // Only a change of the project can help there, so a run each half an hour would be waste.
-      ['have no tests', { ...passed, steps: [{ ...step, name: 'lint' }] }, 1440, noTests],
+      ['have no tests', lint, 1440, noTests],
+      ['never had tests', lint, 1440, noTests, lint],
     ])(
       'waits for its time before it checks again when the checks %s',
-      async (_, result, pause, reason) => {
-        const p = await unchecked(undefined, billing, { checks: passed });
+      async (_, result, pause, reason, checks = passed) => {
+        const p = await unchecked(undefined, billing, { checks });
         p.recheck.mockResolvedValue(result as typeof passed);
         vi.useFakeTimers();
         try {
@@ -7467,6 +7488,16 @@ describe('Sentinel in a fully autonomous project', () => {
         expect(p.get().pulls[0]?.blockers.join(' ')).toContain('on task #2');
         expect(p.next()).toBe(full ? 'wait' : 'owner');
       }
+    });
+
+    it('waits with a repair that still fails its own check, whatever GitHub says about CI', async () => {
+      const one = { ...own, repairs: repairs(base, false), forged: { ...made, checks: apart } };
+      for (const row of [
+        pr,
+        { ...pr, ci: 'missing', ciUnavailable: 'absent' } as Remote,
+        { ...red, ciUnavailable: 'billing' } as Remote,
+      ])
+        expect((await read(one, [], good, row)).next()).toBe('wait');
     });
 
     it('still leaves it to the owner when another reason for that stands', async () => {
