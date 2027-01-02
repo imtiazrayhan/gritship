@@ -102,7 +102,18 @@ import {
 import { assignment } from './strategy';
 import { prefer, results } from './performance';
 import { conserving, modelsNow, spare } from './connect';
-import { apart, RAW, stillHeld, testing, touches, weigh, whole, type Touch } from './diffGate';
+import {
+  apart,
+  bringsPackages,
+  RAW,
+  stillHeld,
+  testing,
+  touches,
+  weigh,
+  whole,
+  type Change,
+  type Touch,
+} from './diffGate';
 import { told } from './direct';
 import { full } from './disk';
 import { halted, Stopped, stopwatch, withScope, type Stopwatch } from './exec';
@@ -124,7 +135,7 @@ import { fault, gitRefusal, list, newest, projectsRoot, shown, type Newest } fro
 import { inert, open, type Form } from './pull';
 import { altered, listed, pack, uses, type Shown } from './reading';
 import { redact } from './redact';
-import { approvedVersions, catalog, provide, resourceSchema } from './resources';
+import { approvedPackages, approvedVersions, catalog, provide, resourceSchema } from './resources';
 import {
   canWorkOnce,
   passed,
@@ -3204,7 +3215,15 @@ async function once(
     const task = board.tasks.find((t) => t.id === id);
     if (!task) return no('gone');
     const unattended = selfJudged(folder, task);
-    const holds = stillHeld(from.change.held, unattended).filter((h) => !releasedHold(h));
+    const old = stillHeld(from.change.held, unattended).filter((h) => !releasedHold(h));
+    // The owner can have approved a package since, and then no worker is asked to take it out.
+    const seen =
+      unattended &&
+      old.some(bringsPackages) &&
+      (await sight(folder, work, task, from.change, unattended));
+    const holds = seen
+      ? [...old.filter((h) => !bringsPackages(h)), ...weigh(seen.change).filter(bringsPackages)]
+      : old;
     // The recorded one can name a test that the change never had, and no correction brings that back.
     if (from.change.held.some(releasedHold)) {
       const { checks } = from.change;
@@ -3369,7 +3388,7 @@ async function once(
     const change = task?.forged;
     if (!task || !change?.ok || !proved(change)) return after;
     const { held, secret, regression } = await looks(
-      clone,
+      folder,
       work,
       task,
       change,
@@ -3581,31 +3600,24 @@ async function once(
 }
 
 /**
- * What the owner looks at first in a change, as `weigh` finds it in what git says of the change.
- * `secret` names what must never go to GitHub, and where it stands. `unattended` is as
- * `stillHeld` has it.
+ * What `weigh` needs to know of a change, as git and the board have it now, with what in it can be
+ * a secret. Null when git cannot tell what the change is. `unattended` is as `stillHeld` has it.
  */
-async function looks(
-  clone: string,
+async function sight(
+  folder: string,
   work: string,
   task: Task,
   change: Made,
-  tasks: readonly Task[],
   unattended: boolean,
-  io: Io,
-): Promise<{ held: Held[]; secret: string; regression?: Made['regression'] }> {
-  const admin = adminOf(clone, task.id);
+): Promise<{ change: Change; found: ReturnType<typeof leaks> } | null> {
+  const admin = adminOf(cloneOf(folder), task.id);
   // The change is all that the work did since the commit that it began from. HEAD is not that
   // commit once a push committed a part of it: the owner can push with the button, and then
   // have Forge go on.
   const base = baseOf(task.id);
   const told = await inWork(admin, work, ['diff', '--cached', ...RAW, base]);
   const touched = told.code === 0 ? touches(told.out) : null;
-  if (!touched) {
-    const said =
-      'GritShip cannot tell what the change is: git does not name the commit that the work began from.';
-    return { held: [{ stops: 'push', said }], secret: '' };
-  }
+  if (!touched) return null;
   const show = async (what: string) => {
     const did = await inWork(admin, work, ['show', what]);
     return did.code === 0 ? did.out : null;
@@ -3624,20 +3636,50 @@ async function looks(
     : null;
   const owner = (task.notes ?? []).filter((one) => !one.by).map((one) => one.text);
   const found = leaks(touched);
-  const held = weigh({
-    experiment: managedExperiment(task),
-    touched,
-    texts,
-    words: [task.title, task.why, task.evidence, task.todo, task.done, ...owner].join('\n'),
-    repairs: task.repairs?.script,
-    steps,
-    tests: files !== null && files.out.split('\0').some(testing),
-    secrets: places(found.filter(({ sure }) => !sure)),
-    read: READ,
-    made: (await stillMade(admin, work, change.commands, change)).map((one) => one.path),
-    unattended,
-  });
-  const secret = places(found.filter(({ sure }) => sure));
+  return {
+    change: {
+      experiment: managedExperiment(task),
+      touched,
+      texts,
+      words: [task.title, task.why, task.evidence, task.todo, task.done, ...owner].join('\n'),
+      repairs: task.repairs?.script,
+      steps,
+      tests: files !== null && files.out.split('\0').some(testing),
+      secrets: places(found.filter(({ sure }) => !sure)),
+      read: READ,
+      made: (await stillMade(admin, work, change.commands, change)).map((one) => one.path),
+      unattended,
+      approved: approvedPackages(folder),
+    },
+    found,
+  };
+}
+
+/**
+ * What the owner looks at first in a change, as `weigh` finds it in what git says of the change.
+ * `secret` names what must never go to GitHub, and where it stands. `unattended` is as
+ * `stillHeld` has it.
+ */
+async function looks(
+  folder: string,
+  work: string,
+  task: Task,
+  change: Made,
+  tasks: readonly Task[],
+  unattended: boolean,
+  io: Io,
+): Promise<{ held: Held[]; secret: string; regression?: Made['regression'] }> {
+  const admin = adminOf(cloneOf(folder), task.id);
+  const base = baseOf(task.id);
+  const seen = await sight(folder, work, task, change, unattended);
+  if (!seen) {
+    const said =
+      'GritShip cannot tell what the change is: git does not name the commit that the work began from.';
+    return { held: [{ stops: 'push', said }], secret: '' };
+  }
+  const { touched } = seen.change;
+  const held = weigh(seen.change);
+  const secret = places(seen.found.filter(({ sure }) => sure));
   if (secret || held.some((h) => h.stops === 'push')) return { held, secret };
   const hold = (said: string) => held.push({ stops: 'release', said });
   const passed = new Set(passing(change.checks)?.regressions);

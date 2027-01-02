@@ -186,6 +186,9 @@ function approved(folder: string) {
   return { assets, packages };
 }
 
+/** The packages that the owner approved. None when GritShip cannot read the file that lists them. */
+export const approvedPackages = (folder: string) => [...approved(folder).packages.values()];
+
 export function approvedVersions(folder: string) {
   const ids = [...approved(folder).packages.keys()];
   return ids.length

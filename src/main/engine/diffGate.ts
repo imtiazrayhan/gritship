@@ -6,6 +6,7 @@ import type { Held, Step } from '../../shared/board';
 import { apart, few } from '../../shared/repairs';
 import { isRecord } from './ask';
 import { editedHold, releasedHold } from './regression';
+import type { ApprovedPackage } from './resourcePackages';
 
 export { apart, few };
 
@@ -219,24 +220,45 @@ function replaced(all: Record<string, unknown>): Map<string, { name: string; fro
   read(part(all, 'pnpm')['overrides'], 'pnpm', '');
   for (const [one, from] of Object.entries(part(all, 'resolutions'))) {
     // yarn writes a plain version in this way too.
-    if (typeof from === 'string' && /^npm:[\^~]?\d+\.\d+\.\d+[\w.+-]*$/.test(from)) continue;
-    read(from, `resolutions\n${one}`, one);
+    const plain = typeof from === 'string' && /^npm:([\^~]?\d+\.\d+\.\d+[\w.+-]*)$/.exec(from);
+    read(plain ? plain[1] : from, `resolutions\n${one}`, one);
   }
   return found;
 }
 
-/** The packages that a change adds, and those that it takes from another place than the registry of npm. */
-function brought(before: Record<string, unknown>, after: Record<string, unknown>): string[] {
+/**
+ * The packages that a change adds, and those that it takes from another place than the registry of
+ * npm. One that the owner approved is none of them when it stands there as GritShip writes it: as
+ * that exact version, in its own group, and with nothing installed in its place.
+ */
+function brought(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+  approved: readonly ApprovedPackage[],
+): string[] {
   const had = new Set(PACKAGES.flatMap((name) => Object.keys(part(before, name))));
+  const is = replaced(after);
+  // Such a list also names a package as `name@1`, `parent>name` or `**/name`.
+  const instead = (one: string) => [...is.values()].some(({ name }) => name.includes(one));
+  const cleared = (group: string, one: string, from: unknown) =>
+    approved.some(
+      ({ name, version, dev }) =>
+        name === one &&
+        version === from &&
+        group === (dev ? 'devDependencies' : 'dependencies') &&
+        !instead(one),
+    );
   const found = PACKAGES.flatMap((name) =>
     Object.entries(part(after, name))
-      .filter(
-        ([one, from]) => !had.has(one) || (from !== part(before, name)[one] && elsewhere(from)),
+      .filter(([one, from]) =>
+        had.has(one)
+          ? from !== part(before, name)[one] && elsewhere(from)
+          : !cleared(name, one, from),
       )
       .map(([one]) => one),
   );
   const was = replaced(before);
-  for (const [at, { name, from }] of replaced(after)) {
+  for (const [at, { name, from }] of is) {
     if (from !== was.get(at)?.from && elsewhere(from)) found.push(name);
   }
   return [...new Set(found)];
@@ -394,11 +416,24 @@ export interface Change {
   made?: readonly string[];
   /** True when the checks and the second reader alone judge what it does to the checks. */
   unattended?: boolean;
+  /** The packages that the owner approved for the project. They count only with `unattended`. */
+  approved?: readonly ApprovedPackage[];
 }
 
 // Boards hold this text, and a change that waits is recognized by it.
 const SETTINGS = 'It changes the settings of a check, in ';
 export const settingsHold = (names: string) => SETTINGS + names + '.';
+
+/** A hold that names files or packages between two fixed texts, and how a recorded one is known. */
+const naming = (before: string, after: string) => ({
+  said: (names: string) => before + names + after,
+  is: ({ stops, said }: Held) =>
+    stops === 'release' && said.startsWith(before) && said.endsWith(after),
+});
+
+const BROUGHT = naming('It brings in ', ', which the project did not use before.');
+/** True for a hold on new packages. The owner can have approved them since it was recorded. */
+export const bringsPackages = BROUGHT.is;
 
 /** True for a hold that guards against an agent that weakens the checks of the project. */
 const guardsChecks = (hold: Held) =>
@@ -529,7 +564,9 @@ export function weigh(change: Change): Held[] {
     hold(push, others, said);
     // The task asks for this. The script still says less about the change that rewrote it.
     hold(release, mended, said);
-    if (how !== 'A') packages.push(...brought(before, after));
+    if (how !== 'A') {
+      packages.push(...brought(before, after, (change.unattended && change.approved) || []));
+    }
     if (INLINE.some((one) => JSON.stringify(before[one]) !== JSON.stringify(after[one]))) {
       settings.push(file);
     }
@@ -582,11 +619,7 @@ export function weigh(change: Change): Held[] {
   );
   settings.push(...all.filter((file) => CHECKS.test(nameOf(file))));
   if (!change.unattended) hold(release, settings, settingsHold);
-  hold(
-    release,
-    packages,
-    (names) => `It brings in ${names}, which the project did not use before.`,
-  );
+  hold(release, packages, BROUGHT.said);
   // A task that names the file asks for that change.
   hold(
     release,
