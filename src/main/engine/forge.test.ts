@@ -10479,6 +10479,38 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
         expect((await write(other, [source])).jobs[0]?.prompt).not.toContain(judges);
     });
 
+    it.each([
+      ['full', true],
+      ['custom', false],
+    ])(
+      'corrects the PR of a page that Beacon proposed from a search only in %s',
+      async (mode, ok) => {
+        const at = setUp({ page: undefined, auto: false, outside: { able: true } });
+        fs.writeFileSync(
+          path.join(at.root, 'thing', 'sentinel-policy.json'),
+          JSON.stringify({ mode: 'autonomous', requirePull: true }),
+        );
+        await write(at, [source]);
+        const there = () => gitIn(at.from, 'rev-parse', 'gritship/task-2');
+        const head = there();
+        fs.writeFileSync(
+          path.join(at.root, 'thing', 'autonomy.json'),
+          JSON.stringify(mode === 'full' ? { mode } : { mode, automatic: ['seo'] }),
+        );
+        const found = ['The page names no reason for the size.'];
+        const more = (dir: string) =>
+          fs.appendFileSync(path.join(dir, 'docs', 'guide.md'), 'A bed and a desk need it.\n');
+        const ai = acts({ edit: more }, { value: fine });
+        await repairPull(
+          'thing',
+          2,
+          { head, found, allowed: () => true },
+          { root: at.root, ...roomy, models: readers, ask: ai.ask, check: checks().check },
+        );
+        expect(there() !== head).toBe(ok);
+      },
+    );
+
     it('writes without the sources of before when the project left full autonomy', async () => {
       const at = setUp({ sources: [source] }, 'custom');
 

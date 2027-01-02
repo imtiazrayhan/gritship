@@ -6041,6 +6041,21 @@ describe('Sentinel in a fully autonomous project', () => {
   });
 
   describe('with a task that strangers had a part in', () => {
+    it('has Beacon correct a page of a search until the project leaves full autonomy', async () => {
+      const { root, io, put, tick } = setup();
+      put('board', { tasks: [{ ...own, ...searched }] });
+      io.review.mockResolvedValue({ ...good, findings: ['The page names no source.'] });
+      const allowed: boolean[] = [];
+      io.repair.mockImplementation(async (_name, _id, correction) => {
+        allowed.push(correction.allowed());
+        put('autonomy', { ...byArea, automatic: ['seo', 'releases'] });
+        allowed.push(correction.allowed());
+        return { ok: true, board: board('demo', root) };
+      });
+      await tick();
+      expect(allowed).toEqual([true, false]);
+    });
+
     it.each<[string, Partial<Task>, object?]>([
       ['it is a page of a search in another mode', searched, { ...byArea, automatic: ['seo'] }],
       ['it is a page that needs the owner', { ...searched, outside: { able: false } }],
