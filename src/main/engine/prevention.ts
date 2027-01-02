@@ -121,8 +121,9 @@ export async function investigate(
   const ref = tree.out.trim();
   if (tree.code !== 0 || !/^([a-f0-9]{40}|[a-f0-9]{64})$/.test(ref)) return;
   const test = await git(['ls-tree', ref, '--', source.file]);
-  if (test.code !== 0 || test.out.trim() !== '100644 blob ' + source.blob + '\t' + source.file)
-    return;
+  // Somebody can have edited the test since the release, and that version is the one Radar reads.
+  const [kind = '', name] = test.out.trim().split('\t');
+  if (test.code !== 0 || name !== source.file || !/^100644 blob [a-f0-9]+$/.test(kind)) return;
   const result = await git([
     'grep',
     '--full-name',
