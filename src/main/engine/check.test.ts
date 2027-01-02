@@ -1763,6 +1763,15 @@ describe('check', () => {
       for (const did of [failed, other])
         for (const step of did.ran ? did.steps : []) expect(step).not.toHaveProperty('regressions');
     });
+
+    it('listens to the test script alone', async () => {
+      const { io, steps } = runner();
+
+      await check(full, io);
+
+      // `exec` holds a line until its end comes, so no step is heard without a need.
+      expect(steps.filter((step) => step.heard).map((step) => step.cmd.at(-1))).toEqual(['test']);
+    });
   });
 
   it('runs only the scripts that it is asked for', async () => {

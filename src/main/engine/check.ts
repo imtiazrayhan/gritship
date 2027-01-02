@@ -777,6 +777,8 @@ export interface Shut extends Pick<Rules, 'phase' | 'cache' | 'tools' | 'install
    */
   first?: number;
   last?: number;
+  /** Gets each whole line of the standard output as it comes, also one that is not kept. */
+  heard?: (line: string) => void;
 }
 
 /** Runs one program shut in, in the copy of the repo. Returns how it ended and what is kept of what it printed. */
@@ -795,6 +797,7 @@ export async function shut({
   last,
   // Alone, `last` is all that a step gets: an audit reads what it kept as data.
   first = last === undefined ? PRINTED / 2 : 0,
+  heard,
 }: Shut): Promise<ExecResult> {
   const box = path.join(base, 'box');
   const home = path.join(box, 'home');
@@ -873,6 +876,7 @@ export async function shut({
     // More of both parts than the screen shows: `printed` takes out what is no text, and cuts then.
     first,
     last: last ?? PRINTED,
+    heard,
     sweep: true,
   });
 }
@@ -1291,6 +1295,7 @@ export async function check(
       minutes: number,
       door?: Partial<Pick<Gate, 'port' | 'pass'>>,
       program: readonly string[] = start,
+      heard?: Shut['heard'],
     ): Promise<ExecResult> => {
       // The owner stopped the project before this step. A stop ends the program that runs, and
       // it can find the checks where none does. The step ends like one that was stopped.
@@ -1307,6 +1312,7 @@ export async function check(
         pass: door?.pass,
         url: phase === 'live' ? live?.url : undefined,
         ...(phase === 'install' ? {} : { first: PRINTED / 2, last: READ }),
+        heard,
       });
     };
 
@@ -1421,9 +1427,23 @@ export async function check(
             ? [...(todo.by === 'npm' ? ['--'] : []), '--reporter=verbose']
             : [];
         const standalone = name === 'test' && todo.nodeTests;
+        // A reporter that prints a line for each test prints more than is kept, so the pass of a
+        // file is read as it comes too. The room counts files and not lines, or the tests of one
+        // file could fill it.
+        const passed = new Set<string>();
+        const read = (text: string) => {
+          for (const file of passedFiles(text)) if (passed.size < 500) passed.add(file);
+        };
         const did = standalone
           ? await nodeTests(standalone, 15)
-          : await step('check', ['run', name, ...flags], 15);
+          : await step(
+              'check',
+              ['run', name, ...flags],
+              15,
+              undefined,
+              undefined,
+              name === 'test' ? read : undefined,
+            );
         if (did.code === 130) return stopped();
         const ok = did.code === 0;
         if (!ok && (await crowded(did.out, did.err))) return no('space');
@@ -1435,10 +1455,9 @@ export async function check(
         const alone = !ok && (await asked.alone?.(name).catch(() => false)) === true;
         // The stop ended that run too, so nobody knows whether the change broke the check.
         if (halted()) return stopped();
+        if (ok && name === 'test') read(did.out + '\n' + did.err);
         const regressions =
-          ok && name === 'test'
-            ? passedFiles(did.out + '\n' + did.err).filter((file) => !suites.includes(file))
-            : [];
+          ok && name === 'test' ? [...passed].filter((file) => !suites.includes(file)) : [];
         let assertion: string | undefined;
         if (name === 'test' && (ok || asked.overlay)) {
           const deadline = Date.now() + 3 * 60_000;
