@@ -6412,6 +6412,68 @@ describe('Sentinel in a fully autonomous project', () => {
         expect(p.remote.merge).not.toHaveBeenCalled();
       });
 
+      const whole = [green, step('build')];
+      const waiting = 'The finished correction waits on this Mac. It changes vercel.json.';
+      /** Has the worker of the PR end like this without an AI that was asked. */
+      const unasked = (p: ReturnType<typeof edited>, why?: string) => {
+        const shown: (string | undefined)[] = [];
+        p.io.repair.mockImplementation(async (_, __, correction) => {
+          correction.unasked?.(why);
+          shown.push(p.said()[0], p.get().busy ?? undefined);
+          return { ok: true, board: board('demo', p.root) };
+        });
+        return shown;
+      };
+      const asked = (p: ReturnType<typeof edited>) =>
+        p.said().filter((what) => what.includes('requested a correction'));
+
+      it.each([
+        ['goes on', undefined, 'continues'],
+        ['goes on with the word of GitHub', undefined, 'continues'],
+        ['waits', waiting, waiting],
+      ])(
+        'says that a finished correction %s, and not that an agent was asked',
+        async (how, why, said) => {
+          const github = how.endsWith('GitHub');
+          const p = edited({}, local(github ? offline : whole), good);
+          const shown = unasked(p, why);
+
+          await p.tick();
+
+          const line = why ?? `Sentinel ${said} the finished correction that waited on this Mac.`;
+          expect(p.io.repair).toHaveBeenCalledOnce();
+          // It stands there while the checks run, which takes minutes.
+          const busy = why ? 'Requesting changes on #12' : 'Continuing the correction of #12';
+          expect(shown).toEqual([line + (github ? judged : ''), busy]);
+          expect(p.said().filter((what) => what === line + (github ? judged : ''))).toHaveLength(1);
+          expect(asked(p)).toEqual([]);
+          expect(p.said().filter((what) => what.includes('No new revision'))).toHaveLength(
+            why ? 0 : 1,
+          );
+          // The next look waits as long as after a correction by an AI.
+          const file = path.join(p.folder, 'sentinel.json');
+          const { pulls } = JSON.parse(fs.readFileSync(file, 'utf8'));
+          expect(pulls[0]).toMatchObject({ attempts: 1, retryAfter: expect.any(String) });
+          await p.tick();
+          expect(p.io.repair).toHaveBeenCalledOnce();
+        },
+      );
+
+      it.each([undefined, waiting])(
+        'tells the owner who asks for it what became of a finished correction (%s)',
+        async (why) => {
+          const p = edited({}, local(whole), good);
+          await p.run();
+          unasked(p, why);
+          const { error } = await p.ask('fix');
+          expect(error).toBe(why ?? 'No new revision was confirmed for task #1.');
+          expect(p.said()).toContain(
+            why ?? 'You continued the finished correction that waited on this Mac.',
+          );
+          expect(asked(p)).toEqual([]);
+        },
+      );
+
       it('asks GitHub about a PR whose local correction alone has such a check', async () => {
         const p = edited({}, local(), good);
         const [first, ...others] = board('demo', p.root).tasks;
@@ -6428,6 +6490,7 @@ describe('Sentinel in a fully autonomous project', () => {
         await p.run();
         p.mark({ attempts: 2, stopped: at, ownerMerge: true });
         expect(p.get().pulls[0]).toMatchObject({ next: 'fix', resuming: true });
+        unasked(p);
         await p.tick();
         expect(p.io.repair).toHaveBeenCalledOnce();
         expect(p.io.repair.mock.lastCall?.[2].found.join(' ')).not.toContain('shared checks');

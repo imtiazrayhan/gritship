@@ -6025,6 +6025,566 @@ describe('the push', () => {
       },
     );
 
+    describe('a finished correction that stayed on this Mac', () => {
+      type Repair = Parameters<typeof repairPull>[2];
+      const put = (at: At, file: string, data: unknown) =>
+        fs.writeFileSync(path.join(at.root, 'thing', file + '.json'), JSON.stringify(data));
+      const writes = (file: string, text: string) => (dir: string) =>
+        fs.writeFileSync(path.join(dir, file), text);
+      /** A commit of someone else on the default branch. */
+      const lands = (at: At, file: string, text: string) => {
+        writes(file, text)(at.from);
+        gitIn(at.from, 'add', '-A');
+        gitIn(at.from, 'commit', '--quiet', '-m', 'of someone else');
+      };
+      /** What the pull request holds of a file on GitHub, or null without it. */
+      const sent = (at: At, file: string) =>
+        gitIn(at.from, 'ls-tree', '--name-only', there(at)!, file)
+          ? gitIn(at.from, 'show', `${there(at)}:${file}`)
+          : null;
+      const cannot: Act = { value: said({ blocked: 'I cannot.' }) };
+      /** Ends a correction right before its push. */
+      const unsent = { verify: async () => false };
+      /** Has GitHub refuse each push until the returned function is called. */
+      const refuses = (at: At) => {
+        const hook = path.join(at.from, '.git', 'hooks', 'pre-receive');
+        fs.mkdirSync(path.dirname(hook), { recursive: true });
+        fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+        return () => fs.rmSync(hook);
+      };
+
+      /** A pull request, and how it is corrected on the newest default branch with these acts. */
+      const open = async (autonomy: object = { mode: 'full' }) => {
+        const at = projects();
+        signed();
+        on(at, 'merge');
+        route(at);
+        await releasing(at, live(true));
+        put(at, 'autonomy', autonomy);
+        const head = there(at)!;
+        const correct = async (
+          list: Act[],
+          { check = checks().check, ...more }: Partial<Repair> & { check?: Io['check'] } = {},
+        ) => {
+          const ai = acts(...list);
+          const unasked = vi.fn<NonNullable<Repair['unasked']>>();
+          const how = { head, base: tip(at), integrate: true as const, found: ['Write the file.'] };
+          const result = await repairPull(
+            'thing',
+            1,
+            { ...how, allowed: () => true, unasked, ...more },
+            { root: at.root, ...roomy, models: readers, ask: ai.ask, check, open: gh().open },
+          );
+          const made = at.task(1)?.forged;
+          if (!made?.ok) throw new Error('The change is gone.');
+          return { made, result, unasked, jobs: ai.jobs, skills: ai.jobs.map((job) => job.skill) };
+        };
+        return { at, head, correct };
+      };
+      /** The same with a correction that passed its checks and its reading, and did not go out. */
+      const kept = async (edit: Act['edit'] = add('fix.txt')) => {
+        const all = await open();
+        const { made } = await all.correct([{ edit }, { value: fine }], unsent);
+        expect(made).toMatchObject({ checks: { ran: true }, review: { found: [] }, repair: {} });
+        expect(there(all.at)).toBe(all.head);
+        return all;
+      };
+
+      it('goes out on a newer default branch although GitHub shows a conflict for the old version', async () => {
+        const { at, correct } = await open();
+        const conflict = { integrate: undefined, found: ['Resolve the text conflict.'] };
+        lands(at, 'README.md', '# A product\n\nRead /doc.\n');
+        const resolve = writes('README.md', '# A product\n\nRead /docs.\n');
+        await correct([{ edit: resolve }, { value: fine }], { ...conflict, ...unsent });
+        theirs(at);
+        const base = tip(at);
+        const notes = at.task(1)?.notes;
+        const run = checks();
+
+        const { made, skills, unasked } = await correct([{ value: fine }], {
+          ...conflict,
+          check: run.check,
+        });
+
+        expect(skills).toEqual(['review']);
+        expect(unasked).toHaveBeenCalledExactlyOnceWith();
+        expect(run.copies).toHaveLength(1);
+        expect(run.copies[0]).toContain('theirs.txt');
+        expect(gitIn(at.from, 'rev-parse', `${there(at)}^`)).toBe(base);
+        expect(sent(at, 'README.md')).toContain('Read /docs.');
+        expect(made).toMatchObject({
+          pushed: { ok: true, commit: there(at) },
+          checks: { against: { head: there(at), base } },
+        });
+        // No agent said anything, so there are no new words under the task.
+        expect(at.task(1)?.notes).toEqual(notes);
+      }, 20000);
+
+      it.each(['checks', 'review'] as const)(
+        'goes on when GritShip ended before its %s',
+        async (missing) => {
+          const { at, correct } = await open();
+          let then = '';
+          const ends = () => void (then ||= at.board());
+          await correct(
+            [{ edit: add('fix.txt') }, { edit: missing === 'review' ? ends : undefined }],
+            {
+              allowed: () => !then,
+              ...(missing === 'checks' && { check: checks(passed, ends).check }),
+            },
+          );
+          fs.writeFileSync(path.join(at.root, 'thing', 'board.json'), then);
+          expect(at.task(1)?.forged).toHaveProperty('repair');
+          expect(at.task(1)?.forged).not.toHaveProperty(missing);
+          const run = checks();
+
+          const { skills } = await correct([{ value: fine }], { check: run.check });
+
+          expect(skills).toEqual(['review']);
+          expect(run.copies).toHaveLength(1);
+          expect(sent(at, 'fix.txt')).toBe('x');
+        },
+        20000,
+      );
+
+      it('is checked and pushed again without any AI after GitHub refused the push', async () => {
+        const { at, head, correct } = await open();
+        const opens = refuses(at);
+        await correct([{ edit: add('fix.txt') }, { value: fine }]);
+        expect(there(at)).toBe(head);
+
+        for (const open of [false, true]) {
+          if (open) opens();
+          const run = checks();
+          const { jobs } = await correct([], { check: run.check });
+          // The second model read exactly these files on exactly this base.
+          expect(jobs).toEqual([]);
+          expect(run.copies).toHaveLength(1);
+          expect(there(at) === head).toBe(!open);
+        }
+        expect(sent(at, 'fix.txt')).toBe('x');
+      }, 20000);
+
+      it('goes out with a space at the end of a line that passed before', async () => {
+        const { at, correct } = await open();
+        await correct(
+          [{ edit: add('fix.txt') }, { edit: writes('fix.txt', 'x \n') }, { value: fine }],
+          { check: inTurn(failed, passed).check, ...unsent },
+        );
+
+        const { jobs } = await correct([]);
+
+        expect(jobs).toEqual([]);
+        expect(sent(at, 'fix.txt')).toBe('x');
+      }, 20000);
+
+      it('gives the worker the check that fails on the newer default branch, and begins anew after that', async () => {
+        const { at, head, correct } = await kept();
+        theirs(at);
+
+        const first = await correct([cannot], { check: checks(failed).check, found: [] });
+
+        expect(first.skills).toEqual(['forge']);
+        expect(first.jobs[0]?.prompt).toContain('<data name="failed check">\nScript: test\n');
+        expect(first.made.repair?.base).toBe(tip(at));
+        // The second model read other files.
+        expect(first.made).not.toHaveProperty('review');
+        expect(there(at)).toBe(head);
+
+        let had = true;
+        const edit = (dir: string) => {
+          had = fs.existsSync(path.join(dir, 'fix.txt'));
+          add('other.txt')(dir);
+        };
+        const then = await correct([{ edit }, { value: fine }], { found: [] });
+
+        expect(then.skills).toEqual(['forge', 'review']);
+        expect(then.unasked).not.toHaveBeenCalled();
+        expect(had).toBe(false);
+        expect(then.jobs[0]?.prompt).toContain('An earlier correction');
+        expect(then.jobs[0]?.prompt).toContain('expected /docs to be /help');
+        expect(sent(at, 'fix.txt')).toBeNull();
+        expect(sent(at, 'other.txt')).toBe('x');
+      }, 20000);
+
+      const row = { number: 1, status: 'uncertain', evidence: 'No test opens the link.' };
+      it.each<[string, Act[], string]>([
+        ['found something', [{ value: wrong }, cannot], wrong.found[0]!],
+        [
+          'found something that the worker left open',
+          [{ value: wrong }, { edit: add('more.txt'), value: said({ left: [1] }) }],
+          wrong.found[0]!,
+        ],
+        ['could not verify a criterion', [{ value: { ...fine, criteria: [row] } }], row.evidence],
+      ])(
+        'begins anew from GitHub when its last reading %s',
+        async (_, reading, words) => {
+          const { at, head, correct } = await open();
+          await correct([{ edit: add('fix.txt') }, ...reading]);
+          expect(there(at)).toBe(head);
+
+          const { jobs, skills, unasked } = await correct(
+            [{ edit: add('other.txt') }, { value: fine }],
+            { found: [] },
+          );
+
+          expect(skills).toEqual(['forge', 'review']);
+          expect(unasked).not.toHaveBeenCalled();
+          const [, list] = jobs[0]!.prompt.split('<data name="what the second reader found">');
+          expect(list).toContain('An earlier correction');
+          expect(list).toContain('do not bring it in again');
+          expect(list).toContain(words);
+          expect(sent(at, 'fix.txt')).toBeNull();
+          expect(sent(at, 'other.txt')).toBe('x');
+        },
+        20000,
+      );
+
+      it('begins anew from GitHub when it has a secret', async () => {
+        const { at, head, correct } = await open();
+        // In one text here, GitHub would stop a push of this repo.
+        const key = ['sk', '_live_', 'q7Zt2Lm9Xc4Vb8Nk3Jh6Gf1D'].join('');
+        await correct([{ edit: writes('pay.js', `use('${key}');\n`) }, { value: fine }]);
+        expect(there(at)).toBe(head);
+
+        const { jobs, skills } = await correct([{ edit: add('other.txt') }, { value: fine }], {
+          found: [],
+        });
+
+        expect(skills).toEqual(['forge', 'review']);
+        expect(jobs[0]?.prompt).toContain('It has a live key of Stripe or Clerk in pay.js, line 1');
+        expect(jobs[0]?.prompt).not.toContain(key);
+        expect(sent(at, 'pay.js')).toBeNull();
+        expect(sent(at, 'other.txt')).toBe('x');
+      }, 20000);
+
+      it('begins anew from GitHub when it does not merge with the newest default branch', async () => {
+        const { at, correct } = await kept();
+        lands(at, 'fix.txt', 'of someone else\n');
+
+        const { jobs, skills, unasked } = await correct(
+          [{ edit: add('other.txt') }, { value: fine }],
+          { found: [] },
+        );
+
+        expect(skills).toEqual(['forge', 'review']);
+        expect(unasked).not.toHaveBeenCalled();
+        expect(jobs[0]?.prompt).toContain('does not merge with the newest default branch');
+        expect(sent(at, 'fix.txt')).toBe('of someone else');
+        expect(sent(at, 'other.txt')).toBe('x');
+      }, 20000);
+
+      const byArea = { mode: 'custom', automatic: ['bugs'] };
+      it('waits with no run of the checks and no AI while a hold for the owner stands', async () => {
+        const { at, head, correct } = await open(byArea);
+        await correct([{ edit: writes('vercel.json', '{}') }, { value: fine }]);
+        theirs(at);
+        const run = checks();
+
+        for (let n = 0; n < 2; n++) {
+          const { jobs, made, unasked } = await correct([], { found: [], check: run.check });
+          const said = made.held?.[0]?.said ?? '';
+          const detail = `The finished correction waits on this Mac. ${said}`;
+          expect(said).toContain('It changes vercel.json');
+          expect(jobs).toEqual([]);
+          expect(unasked).toHaveBeenCalledExactlyOnceWith(detail);
+          expect(made).toMatchObject({ unrevised: { stop: 'failed', detail }, repair: {} });
+        }
+        expect(run.copies).toEqual([]);
+        expect(there(at)).toBe(head);
+        const [last] = activityOf('thing', at.root);
+        expect(last).toMatchObject({ did: 'ended', task: 1, end: 'failed' });
+
+        // With something to correct, the worker begins from GitHub as before.
+        const { skills } = await correct([{ edit: add('fix.txt') }, { value: fine }]);
+        expect(skills).toEqual(['forge', 'review']);
+        expect(sent(at, 'fix.txt')).toBe('x');
+        expect(sent(at, 'vercel.json')).toBeNull();
+      }, 20000);
+
+      it('has the worker do without what holds it where no owner looks at the change', async () => {
+        const { at, head, correct } = await open();
+        await correct([{ edit: writes('vercel.json', '{}') }, { value: fine }]);
+        expect(there(at)).toBe(head);
+
+        const { jobs, skills } = await correct([{ edit: add('fix.txt') }, { value: fine }], {
+          found: [],
+        });
+
+        expect(skills).toEqual(['forge', 'review']);
+        expect(jobs[0]?.prompt).toContain('An earlier correction');
+        expect(jobs[0]?.prompt).toContain('It changes vercel.json');
+        expect(sent(at, 'fix.txt')).toBe('x');
+        expect(sent(at, 'vercel.json')).toBeNull();
+      }, 20000);
+
+      it('asks no AI when there is nothing to correct and nothing waits', async () => {
+        const { at, head, correct } = await open();
+        theirs(at);
+        const { jobs, made, unasked } = await correct([], { found: [] });
+        const detail = 'There is nothing to correct.';
+        expect(jobs).toEqual([]);
+        expect(unasked).toHaveBeenCalledExactlyOnceWith(detail);
+        expect(made).toMatchObject({ unrevised: { stop: 'failed', detail } });
+        expect(made).not.toHaveProperty('repair');
+        expect(there(at)).toBe(head);
+      });
+
+      const test = 'gritship-regression-2.test.ts';
+      const green: Checks = {
+        ...passed,
+        ran: true,
+        steps: [{ name: 'test', ok: true, secs: 3, out: null, regressions: [test] }],
+        left: [],
+      };
+      /** Puts the regression test of the second task on the default branch, as its release does. */
+      const ship = (at: At) => {
+        lands(at, test, "it('checks the link', () => {});\n");
+        const commit = tip(at);
+        const board = JSON.parse(at.board());
+        const one = { ...passed, branch: branchOf(2), folder: 'work/task-2' };
+        board.tasks[1].forged = {
+          ...{ ok: true, at: one.at, by: 'claude', branch: one.branch, folder: one.folder },
+          ...{ files: [{ path: test, added: 1, removed: 0 }], more: 0, checks: green },
+          regression: { file: test, blob: gitIn(at.from, 'rev-parse', `HEAD:${test}`) },
+          pushed: { ok: true, at: one.at, commit, base: main(at) },
+          released: {
+            ...{ ok: true, at: one.at, commit, base: main(at), url: '', test: 'unmonitored' },
+          },
+        };
+        put(at, 'board', board);
+      };
+      it.each([
+        ['the settings of a check', 'vitest.config.ts'],
+        ['an edit of a released test', test],
+      ])(
+        'goes out without any AI once full autonomy no longer holds it for %s',
+        async (_, file) => {
+          const { at, head, correct } = await open(byArea);
+          ship(at);
+          const edit = writes(file, "it('checks the new link', () => {});\n");
+          const check = checks(green).check;
+          const { made } = await correct([{ edit }, { value: fine }], { check });
+          expect(made.held?.length).toBeGreaterThan(0);
+          expect(there(at)).toBe(head);
+          put(at, 'autonomy', { mode: 'full' });
+
+          const { jobs } = await correct([], { check });
+
+          expect(jobs).toEqual([]);
+          expect(sent(at, file)).toBe("it('checks the new link', () => {});");
+        },
+        20000,
+      );
+
+      it('tells the worker of a released test that reported no pass on it', async () => {
+        const { at, head, correct } = await open();
+        ship(at);
+        await correct([{ edit: add('fix.txt') }, { value: fine }]);
+        expect(there(at)).toBe(head);
+
+        const { jobs, skills } = await correct([{ edit: add('other.txt') }, { value: fine }], {
+          check: checks(green).check,
+          found: [],
+        });
+
+        expect(skills).toEqual(['forge', 'review']);
+        expect(jobs[0]?.prompt).toContain(`did not report a pass. Review ${test}.`);
+        expect(sent(at, 'fix.txt')).toBeNull();
+      }, 20000);
+
+      it('waits for a newer default branch when its checks left out one that the published version passed', async () => {
+        const { at, head, correct } = await open();
+        const short = () =>
+          checks({ ...passed, steps: [{ name: 'lint', ok: true, out: null, secs: 1 }] });
+        await correct([{ edit: add('fix.txt') }, { value: fine }], { check: short().check });
+        const run = short();
+
+        const same = await correct([], { found: [], check: run.check });
+
+        expect(same.jobs).toEqual([]);
+        expect(run.copies).toEqual([]);
+        expect(same.unasked).toHaveBeenCalledExactlyOnceWith(
+          expect.stringContaining('default branch'),
+        );
+        expect(there(at)).toBe(head);
+
+        theirs(at);
+        const { skills } = await correct([{ value: fine }], { found: [] });
+        expect(skills).toEqual(['review']);
+        expect(sent(at, 'fix.txt')).toBe('x');
+      }, 20000);
+
+      it('goes on once the check that failed without it too is repaired', async () => {
+        const { at, head, correct } = await open();
+        const steps = [{ name: 'test', ok: false, alone: true as const, out: null, secs: 1 }];
+        const shared = checks({ ...passed, steps });
+        await correct([{ edit: add('fix.txt') }, { value: fine }], { check: shared.check });
+        expect(at.task(1)?.forged).toMatchObject({ held: [{ stops: 'release' }], repair: {} });
+        expect(there(at)).toBe(head);
+
+        // The repair can be on this very base: the check failed for a reason outside the repo.
+        const { jobs } = await correct([], { found: [] });
+
+        expect(jobs).toEqual([]);
+        expect(sent(at, 'fix.txt')).toBe('x');
+      }, 20000);
+
+      it('is read again when its task asks for something else since its reading', async () => {
+        const { at, correct } = await open();
+        const criteria = [{ number: 1, status: 'supported', evidence: 'It has one address.' }];
+        const read = { value: { ...fine, criteria } };
+        await correct([{ edit: add('fix.txt') }, read], unsent);
+        const board = JSON.parse(at.board());
+        board.tasks[0].done = 'The link opens the page on a phone.';
+        put(at, 'board', board);
+
+        const { skills } = await correct([read], { found: [] });
+
+        expect(skills).toEqual(['review']);
+        expect(sent(at, 'fix.txt')).toBe('x');
+      }, 20000);
+
+      it('is read again when a part of it is on the default branch now', async () => {
+        const both = (dir: string) => ['fix.txt', 'other.txt'].forEach((name) => add(name)(dir));
+        const { at, correct } = await kept(both);
+        const files = at.task(1)?.forged;
+        lands(at, 'fix.txt', 'x\n');
+
+        const { made, skills } = await correct([{ value: fine }]);
+
+        // The whole repo is the same then, and the change is not.
+        expect(files).toMatchObject({ repair: { tree: made.repair?.tree } });
+        expect(skills).toEqual(['review']);
+        expect(made.files.map((file) => file.path)).toEqual(['README.md', 'other.txt']);
+      }, 20000);
+
+      it('does not keep the worker from a check that failed on GitHub alone', async () => {
+        const { at, correct } = await open();
+        const ci = [{ name: 'build', step: 'Build', out: 'GITHUB SAID NO' }];
+        const { jobs, skills } = await correct([{ edit: add('fix.txt') }, { value: fine }], {
+          ci,
+          found: [],
+        });
+        expect(skills).toEqual(['forge', 'review']);
+        expect(jobs[0]?.prompt).toContain('GITHUB SAID NO');
+        expect(sent(at, 'fix.txt')).toBe('x');
+      });
+
+      it('leaves a commit alone that came to the branch on GitHub meanwhile', async () => {
+        const { at, head, correct } = await kept();
+        const other = gitIn(at.from, 'commit-tree', `${head}^{tree}`, '-p', head, '-m', 'by hand');
+        gitIn(at.from, 'update-ref', `refs/heads/${branchOf(1)}`, other);
+
+        const late = await correct([]);
+        expect(late.jobs).toEqual([]);
+        expect(late.made.pushed).toMatchObject({ ok: false, why: 'moved' });
+
+        const then = await correct([], { head: other });
+        expect(then.jobs).toEqual([]);
+        expect(then.result).toMatchObject({ ok: false });
+        expect(there(at)).toBe(other);
+      }, 20000);
+
+      it('goes from a refused push to the merge with a growing delay and without a worker', async () => {
+        const { at, head, correct } = await open();
+        lands(at, 'README.md', '# A product\n\nRead /doc.\n');
+        await correct(
+          [{ edit: writes('README.md', '# A product\n\nRead /docs.\n') }, { value: fine }],
+          { integrate: undefined, ...unsent },
+        );
+        theirs(at);
+        put(at, 'services', { github: true });
+        put(at, 'sentinel-policy', {
+          ...{ mode: 'autonomous', requirePull: true, repairForReview: true },
+        });
+        const opens = refuses(at);
+        const merged: string[] = [];
+        const clean = () => {
+          try {
+            return !!gitIn(at.from, 'merge-tree', '--write-tree', tip(at), there(at)!);
+          } catch {
+            return false;
+          }
+        };
+        const view = async (): Promise<Remote> => ({
+          ...{ number: 12, head: there(at)!, base: tip(at), target: main(at) },
+          ...{ branch: branchOf(1), state: 'OPEN', title: 'A link', body: '', author: 'dev' },
+          ...{ files: 1, additions: 1, deletions: 0, main: true, fork: false, draft: false },
+          ...{ ci: 'passed', merge: clean() ? 'clean' : 'conflicts' },
+          ...{ method: 'merge', approval: 'none' },
+        });
+        const jobs: Job[] = [];
+        const run = checks();
+        const look = () =>
+          patrol('thing', {
+            root: at.root,
+            automatic: () => true,
+            look: async () => true,
+            remote: {
+              view,
+              list: async () => (merged.length ? [] : [await view()]),
+              failed: async () => [],
+              diff: async () => ({ patch: 'Fix', owner: false }),
+              ...noClose,
+              merge: async (pr) => {
+                merged.push(pr.head);
+                return tip(at);
+              },
+            },
+            review: async () => ({
+              ...{ at: new Date().toISOString(), by: 'codex', summary: 'URL', owner: false },
+              findings: [],
+            }),
+            repair: (name, id, correction) =>
+              repairPull(name, id, correction, {
+                ...{ root: at.root, ...roomy, models: readers, check: run.check },
+                open: gh().open,
+                ask: async (job) => {
+                  jobs.push(job);
+                  return { value: fine, by: 'claude' };
+                },
+              }),
+          });
+        const record = () =>
+          JSON.parse(fs.readFileSync(path.join(at.root, 'thing', 'sentinel.json'), 'utf8'));
+        const began = Date.now();
+        vi.useFakeTimers({ toFake: ['Date'], now: began });
+        const minutes = () => (Date.parse(record().pulls[0].retryAfter) - Date.now()) / 60_000;
+        const later = (by: number) => vi.setSystemTime(Date.now() + by * 60_000);
+        try {
+          await look();
+          expect(record().pulls[0]).toMatchObject({ attempts: 1 });
+          expect(minutes()).toBe(30);
+          await look();
+          expect(run.copies).toHaveLength(1);
+          later(31);
+          await look();
+          expect(record().pulls[0]).toMatchObject({ attempts: 2 });
+          expect(minutes()).toBe(60);
+          expect(run.copies).toHaveLength(2);
+          expect(there(at)).toBe(head);
+          opens();
+          for (let n = 0; n < 5 && !merged.length; n++) {
+            later(61);
+            expect((await look()).error).toBeNull();
+          }
+        } finally {
+          vi.useRealTimers();
+        }
+
+        expect(merged).toEqual([there(at)]);
+        expect(there(at)).not.toBe(head);
+        // The files were new on that base, so one model read them once.
+        expect(jobs.map((job) => job.skill)).toEqual(['review']);
+        const said = record().history.map((line: { what: string }) => line.what);
+        expect(said).toContain(
+          'Sentinel continues the finished correction that waited on this Mac.',
+        );
+        expect(said.join(' ')).not.toContain('requested a correction');
+      }, 60000);
+    });
+
     describe('a correction that changes the database', () => {
       const database = {
         stops: 'release',
@@ -12001,7 +12561,9 @@ describe('the commands of the site that Beacon names', () => {
       expect(madeOf(at)).not.toHaveProperty('checks');
       expect(madeOf(at).files.map((one) => one.path)).toEqual(['posts/new.md', picture]);
 
-      const { result } = await correct(at, run, [{ edit: write('2 of 3') }, { value: fine }]);
+      // Nothing says yet that the correction is wrong, so it goes on without the writer.
+      const { ai, result } = await correct(at, run, [{ value: fine }]);
+      expect(ai.jobs.map(({ skill }) => skill)).toEqual(['review']);
       expect(result).toMatchObject({ ok: true });
       expect(sentAs(at, picture)).toBe(card('2 of 3').toString());
     });
@@ -12151,6 +12713,40 @@ describe('the commands of the site that Beacon names', () => {
           { path: shared, blob: blobOf(at, shared) },
         ]);
       });
+
+      it.each([
+        ['writes it anew', whole],
+        ['adds what it lacks', lacking],
+      ])(
+        'go with a finished correction that no writer touches again when one %s',
+        async (_, does) => {
+          const run = site({ cards: does });
+          const { at, head } = await open(run, write('1 of 3'), {
+            [shared]: entry('old.md', 'Old'),
+          });
+          await correct(at, run, [{ edit: write('2 of 3') }, { value: fine }], {
+            verify: async () => false,
+          });
+          expect(there(at)).toBe(head);
+          const base = lands(at, {
+            'posts/z.md': 'Z',
+            'public/cards/z.png': card('Z'),
+            [shared]: theirs,
+          });
+          const before = run.runs.length;
+
+          const { ai } = await correct(at, run, [{ value: fine }], { base, integrate: true });
+
+          expect(ai.jobs.map(({ skill }) => skill)).toEqual(['review']);
+          expect(run.runs.slice(before)).toEqual([...twice(['cards']), ...then(['cards'])]);
+          expect(sentAs(at, picture)).toBe(card('2 of 3').toString());
+          expect(sentAs(at, shared)).toBe(entry('new.md', '2 of 3') + theirs);
+          expect(files(at)).toEqual([
+            { path: picture, blob: blobOf(at, picture) },
+            { path: shared, blob: blobOf(at, shared) },
+          ]);
+        },
+      );
 
       it('take their entry out of it when the correction no longer causes it', async () => {
         const { at, head } = await moved(whole, write('draft'));
@@ -12311,10 +12907,12 @@ describe('the commands of the site that Beacon names', () => {
       expect(run.runs.slice(before)).toEqual([{ change: true, scripts: null }]);
       expect(madeOf(at)).toMatchObject(made);
 
-      // The next correction begins anew from the pull request, and they run on it.
-      await correct(at, run, [{ edit: write('3 of 3') }, { value: fine }]);
+      // Sentinel asks again, and they run once more on what goes on without the writer.
+      const { ai } = await correct(at, run, []);
+      expect(ai.jobs).toEqual([]);
       expect(run.runs.slice(before + 1)).toEqual(then(['cards']));
-      expect(sentAs(at, picture)).toBe(card('3 of 3').toString());
+      expect(there(at)).not.toBe(head);
+      expect(sentAs(at, picture)).toBe(card('2 of 3').toString());
     });
 
     it('keep the record in step when the owner has the checks of one run again', async () => {
@@ -12337,8 +12935,10 @@ describe('the commands of the site that Beacon names', () => {
           .trim(),
       );
       expect(madeOf(at).repair?.tree).toBe(staged(at));
-      await correct(at, site({ cards }), [{ edit: write('3 of 3') }, { value: fine }]);
-      expect(sentAs(at, picture)).toBe(card('3 of 3').toString());
+      // The checks of these files passed, so they go on, and the command draws its picture anew.
+      const { ai } = await correct(at, site({ cards }), [{ value: fine }]);
+      expect(ai.jobs.map(({ skill }) => skill)).toEqual(['review']);
+      expect(sentAs(at, picture)).toBe(card('2 of 3').toString());
     });
 
     it('do not make the record name what somebody else staged meanwhile', async () => {
