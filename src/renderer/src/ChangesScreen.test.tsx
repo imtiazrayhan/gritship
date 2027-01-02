@@ -123,6 +123,30 @@ describe('ChangesScreen', () => {
     ]);
   });
 
+  it('distinguishes a live script that did not run from one that passed or failed', () => {
+    const commit = 'a'.repeat(40);
+    const status = (end: object, revision: string | null = commit) => {
+      const one = task(4, at(21), {
+        checks: checks(true),
+        ...live('held', {
+          at: at(21),
+          url: 'https://thing.example/',
+          commit,
+          deployment: { at: at(21), revision },
+          expectsTrial: true,
+          trial: { script: 'test:live', end },
+        }),
+      });
+      return rows(drawn({ board: { tasks: [one] } }))[0]?.[5];
+    };
+
+    const install = { ran: false, at: at(21), why: 'install', detail: null };
+    expect(status(install)).toBe('Live check not run');
+    expect(status(install, null)).toBe('Live check not run');
+    expect(status(checks(true))).toBe('Released');
+    expect(status(checks(false))).toBe('Release failed');
+  });
+
   it('shows the eight newest changes, and then how many more there are', () => {
     const many = Array.from({ length: 10 }, (_, n) => task(n + 1, at(n + 1), {}));
     const html = drawn({ board: { tasks: many } });

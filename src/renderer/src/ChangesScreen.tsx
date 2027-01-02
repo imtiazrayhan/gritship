@@ -72,7 +72,7 @@ export function ChangesScreen({ desk, state }: Screen) {
       return stands && kinds.includes(stands.kind) ? [{ task, stands }] : [];
     });
   const waits = rest('change', 'question');
-  const stopped = rest('check', 'release');
+  const stopped = rest('check', 'release', 'trial');
   const pushed = week(pushes(tasks, log));
 
   return (

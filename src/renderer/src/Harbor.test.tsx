@@ -298,6 +298,39 @@ describe('Harbor', () => {
     }
   });
 
+  it('keeps an unrun live check first for inspection and opens the Checks tab', () => {
+    const commit = 'a'.repeat(40);
+    const unrun = task(7, {
+      forged: {
+        ...made,
+        released: {
+          ok: true,
+          at: time,
+          commit,
+          base: 'main',
+          url: 'https://thing.example/',
+          test: 'held',
+          deployment: { at: time, revision: commit },
+          expectsTrial: true,
+          trial: {
+            script: 'test:live',
+            end: { ran: false, at: time, why: 'install', detail: null },
+          },
+        },
+      },
+    });
+    const props = project([task(8, { forged: made }), unrun]);
+    expect(reviewQueue(props.state.facts)[0]).toMatchObject({
+      id: 7,
+      inspect: true,
+      detail: 'The required live script test:live did not run.',
+    });
+    expect(home(props)).toContain('Inspect checks');
+    expect(renderToStaticMarkup(<Studio {...props} />)).toMatch(
+      /aria-pressed="true"><svg[^>]*>.*?<\/svg> Checks/,
+    );
+  });
+
   it('leads with the failed check and its cause and keeps the team map optional', () => {
     const broken = task(21, {
       forged: {

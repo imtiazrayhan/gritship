@@ -17,6 +17,7 @@ import {
   written,
 } from './counting';
 import type { Facts } from './desk';
+import { stopped as stoppedSummary } from './running';
 
 /** A moment by the clock of this Mac, in December 2026. The 25th is a Friday. */
 const at = (day: number, clock = '12:00') =>
@@ -189,6 +190,49 @@ describe('standing', () => {
     });
     // User-added tasks wait for Helm, not the "Needs you" agent badge.
     expect(of({ priority: 'p1', auto: false, by: 'you' })).toBeNull();
+  });
+
+  it('keeps a release waiting when its required live script could not run', () => {
+    const commit = 'a'.repeat(40);
+    const tried = (end: Checks | null, revision: string | null = commit) => {
+      const released = live({
+        commit,
+        deployment: { at: at(20), revision },
+        expectsTrial: true,
+        trial: { script: 'test:live', end },
+      });
+      return task(1, { forged: made({ released }) });
+    };
+    const install: Checks = { ran: false, at: at(20), why: 'install', detail: null };
+    for (const revision of [commit, null, 'b'.repeat(40)]) {
+      const unrun = tried(install, revision);
+      expect(waitsForYou(facts([unrun]))).toEqual([unrun]);
+      expect(standing(unrun, none)).toEqual({
+        kind: 'trial',
+        text: 'Live check not run',
+        tone: 'amber',
+      });
+      expect(steps(unrun, none.forge, null)[4]).toMatchObject({
+        text: 'Live check not run',
+        state: 'bad',
+      });
+      expect(stoppedSummary([unrun])).toBe('The live check did not run on task 1');
+    }
+
+    const different = tried(null, 'b'.repeat(40));
+    expect(standing(different, none)?.text).toBe('Check deployment');
+    expect(steps(different, none.forge, null)[4]?.text).toBe('Different build');
+    const unknown = tried(passed, null);
+    expect(standing(unknown, none)).toBeNull();
+    expect(steps(unknown, none.forge, null)[4]?.text).toBe('Unconfirmed');
+
+    expect(standing(tried(passed), none)).toBeNull();
+    expect(waitsForYou(facts([tried(passed)]))).toEqual([]);
+    expect(standing(tried(broken), none)?.text).toBe('Release failed');
+
+    const active = facts([], { forge: { task: 1, step: 'trial' } });
+    expect(standing(tried(null), active)?.kind).toBe('works');
+    expect(steps(tried(null), active.forge, null)[4]?.text).toBe('Running');
   });
 
   it('names what goes on before all that was, and a question before a change', () => {

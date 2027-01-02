@@ -18,7 +18,16 @@ import { wait } from './steering';
 /** What is out of the usual with a task: the badge that its row has. */
 export interface Standing {
   /** works: an agent is on it. The others wait for the user. */
-  kind: 'works' | 'question' | 'check' | 'release' | 'change' | 'stopped' | 'approval' | 'owner';
+  kind:
+    | 'works'
+    | 'question'
+    | 'check'
+    | 'release'
+    | 'trial'
+    | 'change'
+    | 'stopped'
+    | 'approval'
+    | 'owner';
   text: string;
   tone: Tone;
 }
@@ -29,6 +38,22 @@ export interface Standing {
  */
 export const failing = (checks: Checks | null | undefined): boolean =>
   checks?.ran === true && checks.steps.some((step) => !step.ok && !step.alone);
+
+export const trialNotRun = (out: Extract<Released, { ok: true }>): boolean =>
+  out.test === 'held' && out.expectsTrial === true && out.trial?.end?.ran === false;
+
+function deploymentWarning(out: Extract<Released, { ok: true }>): string | null {
+  if (!out.deployment || confirmed(out)) return null;
+  return out.deployment.revision ? 'Different build' : 'Unconfirmed';
+}
+
+function trialWarning(out: Extract<Released, { ok: true }>): string | null {
+  if (!trialNotRun(out)) return null;
+  return out.deployment ? 'Live check not run' : releaseProblem(out);
+}
+
+export const releaseIssue = (kind: Standing['kind'] | undefined): boolean =>
+  kind === 'release' || kind === 'trial';
 
 /** The badge of a task, or null when nothing is out of the usual with it. */
 export function standing(
@@ -85,6 +110,8 @@ export function standing(
     return { kind: 'change', text: 'Pull request closed', tone: 'blue' };
   }
   if (!did.released?.ok) return { kind: 'change', text: 'Change to review', tone: 'blue' };
+  const warning = trialWarning(did.released);
+  if (warning) return { kind: 'trial', text: warning, tone: 'amber' };
   const problem = releaseProblem(did.released);
   return problem ? { kind: 'release', text: problem, tone: 'amber' } : null;
 }
@@ -117,7 +144,7 @@ export function waitingDecisions(facts: Parameters<typeof waitsForYou>[0]) {
     .map(({ task, stands }) => ({ task, stands, count: repairs.get(task.id) ?? 0 }))
     .sort(
       (a, b) =>
-        Number(b.stands.kind === 'release') - Number(a.stands.kind === 'release') ||
+        Number(releaseIssue(b.stands.kind)) - Number(releaseIssue(a.stands.kind)) ||
         b.count - a.count,
     );
 }
@@ -353,14 +380,15 @@ function shipped(released: Released | undefined, on: boolean): Stands {
   if (!released) return on ? YET : { text: 'Off', state: 'open' };
   if (!released.ok) return { text: 'Not released', state: 'bad' };
   if (released.test === 'unmonitored' && !released.undo) return { text: 'On main', state: 'open' };
+  const trial = trialWarning(released);
+  if (trial) return { text: trial, state: 'bad' };
   const problem = releaseProblem(released);
+  if (problem === 'Release failed')
+    return { text: released.undo?.ok ? 'Undone' : 'Failed', state: 'bad' };
   if (problem === 'Live check did not run' || problem === 'Site unavailable')
     return { text: problem, state: 'bad' };
-  if (problem !== 'Release failed' && released.deployment && !confirmed(released))
-    return { text: released.deployment.revision ? 'Different build' : 'Unconfirmed', state: 'bad' };
-  if (problem === 'Check deployment') return { text: problem, state: 'bad' };
-  if (!problem) return { text: 'Released', state: 'done' };
-  return { text: released.undo?.ok ? 'Undone' : 'Failed', state: 'bad' };
+  const warning = deploymentWarning(released) ?? problem;
+  return warning ? { text: warning, state: 'bad' } : { text: 'Released', state: 'done' };
 }
 
 /** The five steps of the way of a change, and how far it got. */

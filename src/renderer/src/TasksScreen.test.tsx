@@ -2,7 +2,7 @@
 // what it says when it is empty.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Forged, Task } from '../../shared/board';
+import type { Checks, Forged, Task } from '../../shared/board';
 import type { Screen } from './desk';
 import { filterTasks, steady, TasksScreen } from './TasksScreen';
 
@@ -28,7 +28,15 @@ const task = (id: number, more: Partial<Task> = {}) =>
     by: 'claude',
     ...more,
   }) as Task;
-const forged = { ok: true, at, by: 'claude', branch: '', folder: '', files: [], more: 0 } as Forged;
+const forged = {
+  ok: true,
+  at,
+  by: 'claude',
+  branch: '',
+  folder: '',
+  files: [],
+  more: 0,
+} satisfies Forged;
 const tasks = [
   task(1, { priority: 'p1' }),
   task(2, { forged }),
@@ -127,6 +135,37 @@ describe('the tasks', () => {
     ]);
     expect(drawn('closed')).toContain('2 closed tasks');
     expect(drawn('open')).not.toContain('closed tasks');
+  });
+
+  it('keeps an unrun live check in Waiting for you and distinguishes it from a failure', () => {
+    const commit = 'a'.repeat(40);
+    const waiting = (end: Checks) => {
+      const one = task(2, {
+        forged: {
+          ...forged,
+          released: {
+            ok: true,
+            at,
+            commit,
+            base: 'main',
+            url: 'https://thing.example/',
+            test: 'held',
+            deployment: { at, revision: commit },
+            expectsTrial: true,
+            trial: { script: 'test:live', end },
+          },
+        },
+      });
+      return rows(drawn('waiting', [one])).map((row) => [row[0], row.at(-1)]);
+    };
+    const step = { name: 'test:live', secs: 1, out: null };
+    expect(waiting({ ran: false, at, why: 'install', detail: null })).toEqual([
+      ['#/p/thing/tasks/2', 'Live check not run'],
+    ]);
+    expect(waiting({ ran: true, at, steps: [{ ...step, ok: true }], left: [] })).toEqual([]);
+    expect(waiting({ ran: true, at, steps: [{ ...step, ok: false }], left: [] })).toEqual([
+      ['#/p/thing/tasks/2', 'Release failed'],
+    ]);
   });
 
   it('has a link to each view and to the form for a new task', () => {

@@ -3,7 +3,7 @@
 import type { Checks, Task } from '../../shared/board';
 import type { Helm } from '../../shared/helm';
 import { turns, type Line, type Now as Beacons } from './beaconing';
-import { checkGap, dayOf, failing } from './counting';
+import { checkGap, dayOf, failing, trialNotRun } from './counting';
 import { called } from './owning';
 import { held, outcome, pledge } from './planning';
 import { lookedUp } from './serving';
@@ -143,7 +143,8 @@ export function stopped(tasks: readonly Pick<Task, 'id' | 'forged'>[]): string {
     return `${listed(tasks.map(({ id }) => id))}${left ? `, ${many} without a change` : ''}`;
   }
   if (!one.forged?.ok) return `Forge left no change for task ${one.id}`;
-  return failing(one.forged.checks)
-    ? `A check failed on task ${one.id}`
-    : `The release failed on task ${one.id}`;
+  if (failing(one.forged.checks)) return `A check failed on task ${one.id}`;
+  if (one.forged.released?.ok && trialNotRun(one.forged.released))
+    return `The live check did not run on task ${one.id}`;
+  return `The release failed on task ${one.id}`;
 }

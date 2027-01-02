@@ -65,7 +65,7 @@ export function ForgeScreen({ desk, state }: Screen) {
   const halted = tasks.filter(
     (task) =>
       workerOf(task) === 'forge' &&
-      ['check', 'release', 'stopped'].includes(standing(task, facts)?.kind ?? ''),
+      ['check', 'release', 'trial', 'stopped'].includes(standing(task, facts)?.kind ?? ''),
   );
   const numbers: Stat[] =
     board && helm

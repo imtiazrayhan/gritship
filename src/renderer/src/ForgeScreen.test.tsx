@@ -137,6 +137,31 @@ describe('the screen of Forge', () => {
     ]);
   });
 
+  it('says on both screens when the required live check did not run', () => {
+    const when = at('12:30');
+    const commit = 'a'.repeat(40);
+    const released = {
+      ok: true,
+      at: when,
+      commit,
+      base: 'main',
+      url: 'https://thing.example/',
+      test: 'held',
+      deployment: { at: when, revision: commit },
+      expectsTrial: true,
+      trial: {
+        script: 'test:live',
+        end: { ran: false, at: when, why: 'install', detail: null },
+      },
+    };
+    const one = task(4, { forged: change('12:00', { released }) });
+    const props = screen({ board: { ...board, tasks: [one] } });
+    const summary = ['Stopped', '1', 'The live check did not run on task 4'];
+
+    expect(numbers(renderToStaticMarkup(<ChangesScreen {...props} />))).toContainEqual(summary);
+    expect(numbers(renderToStaticMarkup(<ForgeScreen {...props} />))).toContainEqual(summary);
+  });
+
   it('lists the latest changes with the one that it works on first, and links each to its task', () => {
     expect(rows(drawn({ ...known, forge: { task: 14, step: 'code' } }))).toEqual([
       ['#/p/thing/tasks/14', 'The title of 14 Task 14 Running ›'],
