@@ -240,6 +240,8 @@ it('shows paused automation and keeps disabled workers out of the automatic coun
   const pulls = [
     { ...pr, next: 'fix' as const, task: { worker: 'forge' as const, id: 1 } },
     { ...pr, number: 25, next: 'review' as const },
+    // No worker takes part when Sentinel closes a PR.
+    { ...pr, number: 26, next: 'close' as const, task: { worker: 'forge' as const, id: 2 } },
   ];
   const draw = (pause?: string) =>
     renderToStaticMarkup(
@@ -254,9 +256,9 @@ it('shows paused automation and keeps disabled workers out of the automatic coun
         stop={vi.fn()}
       />,
     );
-  expect(draw()).toContain('Sentinel can continue · 1');
+  expect(draw()).toContain('Sentinel can continue · 2');
   expect(draw('Quiet hours')).toContain('Quiet hours');
-  expect(draw('Quiet hours')).toContain('Waiting · 2');
+  expect(draw('Quiet hours')).toContain('Waiting · 3');
 });
 it('explains why a PR waits and leaves writes out of review only and blocked rows', () => {
   expect(draw({ mode: 'review' })).not.toContain('Squash and merge');

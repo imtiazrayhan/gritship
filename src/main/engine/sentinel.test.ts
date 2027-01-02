@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Task } from '../../shared/board';
 import type { Mode, Revision, Verdict } from '../../shared/sentinel';
 import { known as activity } from './activity';
-import { known as board } from './board';
+import { known as board, mending } from './board';
 import * as command from './exec';
 import * as forge from './forge';
 import {
@@ -112,12 +112,14 @@ function project(mode: Mode = 'assisted') {
   set(mode);
   const remote = {
     list: vi.fn(async (): Promise<Remote[]> => [pr]),
-    view: vi.fn(async (): Promise<Remote> => pr),
+    view: vi.fn<(number: number) => Promise<Remote>>(async () => pr),
     diff: vi.fn<ReturnType<typeof github>['diff']>(async () => ({
       patch: 'private patch',
       owner: false,
     })),
     merge: vi.fn<(pr: Revision) => Promise<string>>().mockResolvedValue(merged),
+    comment: vi.fn<(pr: Revision, text: string) => Promise<void>>().mockResolvedValue(undefined),
+    close: vi.fn<(pr: Revision) => Promise<void>>().mockResolvedValue(undefined),
     failed: vi.fn<ReturnType<typeof github>['failed']>(async () => []),
   };
   const io = {
@@ -8319,4 +8321,342 @@ describe('a PR of GritShip whose task lost it', () => {
       expect(p.remote.merge).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('a PR of GritShip that nobody needs any more', () => {
+  const byArea = { mode: 'custom', automatic: ['bugs', 'releases'] };
+  const own = { ...task, area: 'bugs' };
+  const made = task.forged?.ok ? task.forged : undefined;
+  const passes = { script: 'test', out: null, base: { at, commit: base, passed: true } };
+  const replaced = { script: 'test', out: null, replacedBy: 2 };
+  const last = ' GritShip closes this pull request and keeps its branch. You can open it again.';
+  const reasons = {
+    passes:
+      'The test check passes on the default branch now, so nobody needs this repair any more.',
+    replaced: 'A newer change replaces this one: #13.',
+    landed: 'A newer change replaces this one. It is on the default branch already.',
+  };
+  /** The repair that took the place of task 1. */
+  const newer = (edit: object = {}) => ({
+    ...own,
+    id: 2,
+    repairs: { script: 'test', out: null },
+    forged: {
+      ...made,
+      branch: 'gritship/task-2',
+      pushed: { ok: true, at, commit: merged, base: 'main' },
+      opened: { ok: true, at, number: 13, routed: merged },
+      ...edit,
+    },
+  });
+  const other: Remote = { ...pr, number: 13, head: merged, branch: 'gritship/task-2' };
+  afterEach(() => void vi.restoreAllMocks());
+
+  function setup(tasks: object[], autonomy: unknown = { mode: 'full' }, rows = [pr]) {
+    const p = project('autonomous');
+    p.put('autonomy', autonomy);
+    p.put('board', { tasks });
+    // GitHub drops a PR from its list when it is closed.
+    const open = () =>
+      p.remote.close.mock.settledResults.some((r) => r.type === 'fulfilled') ? [] : rows;
+    p.remote.list.mockImplementation(async () => open());
+    p.remote.view.mockImplementation(async (number) => rows.find((r) => r.number === number)!);
+    // Nobody reviews a second PR here, so each test is about the one that closes.
+    p.io.review.mockResolvedValue({ ...good, findings: ['Not about this test.'] });
+    const recheck = vi.fn<typeof checkPull>().mockResolvedValue(null);
+    return {
+      ...p,
+      recheck,
+      tick: () => refresh('demo', { ...p.io, recheck, automatic: () => true }),
+      first: () => board('demo', p.root).tasks.find((t) => t.id === 1),
+      said: () => p.get().history.map((row) => row.what),
+    };
+  }
+
+  it.each([
+    ['whose check passes on the default branch', 'passes', [{ ...own, repairs: passes }], [pr]],
+    [
+      'that a newer one replaces',
+      'replaced',
+      [{ ...own, repairs: replaced }, newer()],
+      [pr, other],
+    ],
+    [
+      'whose replacement was merged',
+      'landed',
+      [
+        { ...own, repairs: replaced },
+        {
+          ...newer({ opened: { ok: true, at, number: 13, end: { as: 'merged', at } } }),
+          closed: { as: 'done', at },
+        },
+      ],
+      [pr],
+    ],
+    [
+      'whose replacement was pushed to the default branch',
+      'landed',
+      [
+        { ...own, repairs: replaced },
+        newer({
+          opened: undefined,
+          released: { ok: true, at, commit: merged, base: 'main', url: '', test: 'unmonitored' },
+        }),
+      ],
+      [pr],
+    ],
+  ] as const)('closes one %s once, with its reason', async (_, why, tasks, rows) => {
+    const p = setup([...tasks], undefined, [...rows]);
+    const order: string[] = [];
+    p.remote.comment.mockImplementation(async () => void order.push('comment'));
+    p.remote.close.mockImplementation(async () => void order.push('close'));
+    expect((await p.run()).pulls.find((one) => one.number === 12)).toMatchObject({
+      next: 'close',
+      manual: expect.arrayContaining([reasons[why] + ' Sentinel closes this PR.']),
+    });
+    expect(order).toEqual([]);
+    await p.tick();
+    expect(order).toEqual(['comment', 'close']);
+    expect(p.remote.comment).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ number: 12, head }),
+      reasons[why] + last,
+    );
+    expect(p.remote.close.mock.calls[0]?.[0]).toMatchObject({ number: 12, head });
+    // The record ends as for a PR that somebody closed, and nobody works on the task again.
+    expect(p.first()).toMatchObject({
+      closed: { as: 'done' },
+      forged: { opened: { ok: true, number: 12, end: { as: 'closed' } } },
+    });
+    expect(p.said()[0]).toBe('Sentinel closed this PR. ' + reasons[why]);
+    expect(p.get().error).toBeNull();
+    await p.tick();
+    await p.tick();
+    expect(order).toEqual(['comment', 'close']);
+    expect(p.remote.merge).not.toHaveBeenCalled();
+    expect(p.recheck).not.toHaveBeenCalled();
+    expect(p.io.repair).not.toHaveBeenCalled();
+  });
+
+  it.each(['passes', 'replaced'] as const)(
+    'closes one that only the log of activity proves (%s)',
+    async (why) => {
+      const forged = { ...made, opened: { ok: true, at, number: 12 } };
+      const p = setup(
+        why === 'passes'
+          ? [{ ...own, forged, repairs: passes }]
+          : [{ ...own, forged, repairs: replaced }, newer()],
+        undefined,
+        why === 'passes' ? [pr] : [pr, other],
+      );
+      p.put('activity', {
+        entries: [{ did: 'ended', who: 'forge', at, task: 1, end: 'pushed', pull: 12 }],
+      });
+      await p.tick();
+      expect(p.remote.comment.mock.calls[0]?.[1]).toBe(reasons[why] + last);
+      expect(p.remote.close).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('files a new repair when the check fails again after the PR was closed', async () => {
+    const p = setup([{ ...own, repairs: passes }]);
+    await p.tick();
+    expect(p.remote.close).toHaveBeenCalledOnce();
+    expect(mending('demo', 'test', 'broken again', 'claude', p.root)).toBe(true);
+    expect(board('demo', p.root).tasks[1]).toMatchObject({ repairs: { script: 'test' } });
+  });
+
+  it('closes one with a correction that is still on this Mac', async () => {
+    const repair = {
+      repo: 'https://github.com/owner/demo',
+      added: at,
+      published: made,
+      base,
+      tree: 'd'.repeat(40),
+    };
+    const local = { ...made, at: '2026-12-02T00:00:00.000Z', pushed: undefined, opened: undefined };
+    const p = setup([{ ...own, repairs: passes, forged: { ...local, repair } }]);
+    await p.tick();
+    expect(p.remote.close).toHaveBeenCalledOnce();
+    expect(p.first()).toMatchObject({
+      closed: { as: 'done' },
+      forged: { at, opened: { number: 12, end: { as: 'closed' } } },
+    });
+    expect(p.first()).not.toHaveProperty('forged.repair');
+  });
+
+  it.each([
+    'the PR is on hold',
+    'the head moved',
+    'the PR was closed meanwhile',
+    'the check fails on the default branch',
+    'the check passed on an older commit',
+    'the replacement is only a plan',
+    'the replacement is only on this Mac',
+    'the PR of the replacement was closed',
+    'the release of the replacement was undone',
+    'the project has another mode',
+    'Sentinel is in Assisted mode',
+    'the PR is from a fork',
+    'the PR is a draft',
+    'strangers had a part in the task',
+    'the owner closed the task',
+    'the record says that the PR ended',
+    'GritShip did not open the PR',
+    'an agent works on the task',
+  ])('closes nothing when %s', async (why) => {
+    const base = (edit: object) => ({ ...passes, base: { ...passes.base, ...edit } });
+    const replacement: Record<string, object> = {
+      'the replacement is only a plan': { ...newer(), forged: undefined },
+      'the replacement is only on this Mac': newer({ pushed: undefined, opened: undefined }),
+      'the PR of the replacement was closed': newer({
+        opened: { ok: true, at, number: 13, end: { as: 'closed', at } },
+      }),
+      'the release of the replacement was undone': newer({
+        opened: undefined,
+        released: {
+          ok: true,
+          at,
+          commit: merged,
+          base: 'main',
+          url: 'https://example.com/',
+          test: 'broke',
+          undo: { ok: true, at, commit: head },
+        },
+      }),
+    };
+    const tasks = replacement[why]
+      ? [{ ...own, repairs: replaced }, replacement[why]]
+      : [
+          {
+            ...own,
+            repairs:
+              why === 'the check fails on the default branch'
+                ? base({ passed: false })
+                : why === 'the check passed on an older commit'
+                  ? base({ commit: merged })
+                  : passes,
+            // The owner let GritShip work on it, which makes nobody of them an insider.
+            ...(why === 'strangers had a part in the task' && { outside: { able: true } }),
+            ...(why === 'the owner closed the task' && { closed: { as: 'done', at } }),
+            ...(why === 'the record says that the PR ended' && {
+              forged: {
+                ...made,
+                opened: { ok: true, at, number: 12, routed: head, end: { as: 'closed', at } },
+              },
+            }),
+            ...(why === 'GritShip did not open the PR' && {
+              forged: { ...made, opened: { ok: true, at, number: 12 } },
+            }),
+          },
+        ];
+    const row = {
+      ...pr,
+      fork: why === 'the PR is from a fork',
+      draft: why === 'the PR is a draft',
+    };
+    const p = setup(tasks, why === 'the project has another mode' ? byArea : undefined, [row]);
+    if (why === 'Sentinel is in Assisted mode') p.set('assisted');
+    if (why === 'the PR is on hold') {
+      p.set('assisted');
+      await p.run();
+      await p.ask('hold');
+      p.set('autonomous');
+    }
+    if (why === 'the head moved') p.remote.view.mockResolvedValue({ ...pr, head: merged });
+    if (why === 'the PR was closed meanwhile')
+      p.remote.view.mockResolvedValue({ ...pr, state: 'CLOSED' });
+    if (why === 'an agent works on the task') vi.spyOn(forge, 'atWork').mockReturnValue(true);
+    await p.tick();
+    await p.tick();
+    expect(p.remote.comment).not.toHaveBeenCalled();
+    expect(p.remote.close).not.toHaveBeenCalled();
+    if (why !== 'the owner closed the task') expect(p.first()?.closed).toBeUndefined();
+    const [shown] = p.get().pulls;
+    expect(shown?.number).toBe(12);
+    // The list of GitHub can be older than the last look right before a close.
+    if (why !== 'the head moved' && why !== 'the PR was closed meanwhile')
+      expect(shown?.manual.join()).not.toContain('Sentinel closes this PR.');
+  });
+
+  it('closes nothing for a replacement whose PR is not open on GitHub any more', async () => {
+    const p = setup([{ ...own, repairs: replaced }, newer()]);
+    await p.tick();
+    expect(p.remote.comment).not.toHaveBeenCalled();
+    expect(p.remote.close).not.toHaveBeenCalled();
+  });
+
+  it('waits after a close that failed and does not repeat its comment', async () => {
+    const p = setup([{ ...own, repairs: passes }]);
+    p.remote.close.mockRejectedValueOnce(new Error('GitHub could not confirm the request.'));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      await p.tick();
+      expect(p.said()[0]).toBe('Could not close this PR. Sentinel will try again.');
+      expect(p.get().pulls[0]).toMatchObject({ next: 'wait', retrying: true });
+      expect(p.first()?.closed).toBeUndefined();
+      await p.tick();
+      expect(p.remote.close).toHaveBeenCalledOnce();
+      vi.setSystemTime(Date.now() + 86_400_000);
+      // The default branch went on meanwhile, and the check passes there too.
+      const moved = { ...pr, base: merged };
+      p.remote.list.mockResolvedValue([moved]);
+      p.remote.view.mockResolvedValue(moved);
+      const repairs = { ...passes, base: { ...passes.base, commit: merged } };
+      p.put('board', { tasks: [{ ...own, repairs }] });
+      await p.tick();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(p.remote.comment).toHaveBeenCalledOnce();
+    expect(p.remote.close).toHaveBeenCalledTimes(2);
+    expect(p.first()?.closed).toMatchObject({ as: 'done' });
+  });
+
+  it('tries the whole step again when GitHub did not take the comment', async () => {
+    const p = setup([{ ...own, repairs: passes }]);
+    p.remote.comment.mockRejectedValueOnce(new Error('GitHub could not confirm the request.'));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      await p.tick();
+      expect(p.remote.close).not.toHaveBeenCalled();
+      vi.setSystemTime(Date.now() + 86_400_000);
+      await p.tick();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(p.remote.comment).toHaveBeenCalledTimes(2);
+    expect(p.remote.close).toHaveBeenCalledOnce();
+  });
+
+  it.each(['at once', 'at the next look'])(
+    'ends the record when the answer to a close was lost (%s)',
+    async (when) => {
+      const p = setup([{ ...own, repairs: passes }]);
+      p.remote.close.mockRejectedValueOnce(new Error('timeout'));
+      p.remote.view.mockResolvedValueOnce(pr);
+      if (when === 'at the next look') p.remote.view.mockRejectedValueOnce(new Error('offline'));
+      p.remote.view.mockResolvedValue({ ...pr, state: 'CLOSED' });
+      await p.tick();
+      expect(p.first()?.closed?.as).toBe(when === 'at once' ? 'done' : undefined);
+      p.remote.list.mockResolvedValue([]);
+      await p.tick();
+      expect(p.remote.comment).toHaveBeenCalledOnce();
+      expect(p.remote.close).toHaveBeenCalledOnce();
+      expect(p.first()).toMatchObject({
+        closed: { as: 'done' },
+        forged: { opened: { end: { as: 'closed' } } },
+      });
+    },
+  );
+
+  it('leaves a PR open that somebody opened again', async () => {
+    const p = setup([{ ...own, repairs: passes }]);
+    await p.tick();
+    p.remote.list.mockResolvedValue([pr]);
+    await p.tick();
+    await p.tick();
+    expect(p.remote.comment).toHaveBeenCalledOnce();
+    expect(p.remote.close).toHaveBeenCalledOnce();
+    expect(p.get().pulls[0]?.next).toBe('owner');
+  });
 });

@@ -100,6 +100,8 @@ describe('standing', () => {
     expect(waitsForYou(now)).toEqual([]);
     work[0]!.action = 'retry';
     expect(standing(one, now)).toMatchObject({ kind: 'works', text: 'Sentinel will retry' });
+    work[0]!.action = 'close';
+    expect(standing(one, now)).toMatchObject({ kind: 'works', text: 'PR closing queued' });
     work[0]!.action = 'fix';
     expect(totalWaiting(now)).toBe(0);
     expect(

@@ -88,6 +88,10 @@ function gh(how: Opened = there12, during: () => void = () => {}) {
 
 /** The disk of the Mac that runs the tests can be full. That says nothing about Forge. */
 const roomy = { full: () => Promise.resolve(false) };
+
+/** No test here has a PR that Sentinel may close. */
+const unasked = () => Promise.reject(new Error('not asked for'));
+const noClose = { comment: unasked, close: unasked };
 /** Has Forge work. The real gh is never started here: each test gets the stand-in, or gives its own. */
 const work: typeof begin = (name, id, io = {}) =>
   begin(name, id, { open: gh().open, ...roomy, ...io });
@@ -5472,6 +5476,7 @@ describe('the push', () => {
             list: async () => (merged.length ? [] : [await view()]),
             failed: async () => [],
             diff: async () => ({ patch: 'Fix', owner: false }),
+            ...noClose,
             merge: async (pr) => {
               merged.push(pr.head);
               return tip(at);
@@ -5961,6 +5966,7 @@ describe('the push', () => {
             failed: async () => [],
             diff: async () => ({ patch: 'Fix', owner: false }),
             merge,
+            ...noClose,
           },
           review: async (_folder, pr) => ({
             at: new Date().toISOString(),
@@ -12034,6 +12040,7 @@ describe('the commands of the site that Beacon names', () => {
           failed: async () => [],
           diff,
           merge: async () => head,
+          ...noClose,
         },
         review: async (_folder, pr) => ({
           ...{ at: new Date().toISOString(), by: 'codex', summary: 'A post', owner: false },

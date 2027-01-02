@@ -1,7 +1,7 @@
 // gh, the command-line tool of GitHub, holds the sign-in of the user, and it can do on GitHub
-// whatever the user can. GritShip can open a pull request, merge a reviewed commit and read information
-// about a repo. These tests read the code of the app's main process and hold it to that. No
-// program is started.
+// whatever the user can. GritShip can open a pull request, merge a reviewed commit, close one of its
+// own pull requests with a comment and read information about a repo. These tests read the code of
+// the app's main process and hold it to that. No program is started.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,7 +65,7 @@ describe('gh', () => {
     ]);
   });
 
-  it('restricts Sentinel to PR queries, immutable comparisons, the log of a failed job and a synchronous merge pinned to one SHA', () => {
+  it('restricts Sentinel to PR queries, immutable comparisons, the log of a failed job, a synchronous merge pinned to one SHA, and a comment on a PR that it closes', () => {
     const source = code.get('engine/sentinelGit.ts') ?? '';
     expect(source.match(/(?<!\.)\bexec\(/g)).toHaveLength(1);
     expect(source).toMatch(/exec\(bin, args, \{ \.\.\.START, last, input \}\)/);
@@ -86,9 +86,14 @@ describe('gh', () => {
       "awaitapi(['api','graphql','--input','-']",
       "awaitapi(['api','--method','GET',`repos/${owner}/${name}/compare/${pr.base}...${pr.head}?per_page=1`]",
       "awaitapi(['api','--method','PUT',`repos/${owner}/${name}/pulls/${pr.number}/merge`,'-f',`sha=${pr.head}`,'-f',`merge_method=${method}`]",
+      // The text goes in as input, so no word of it is an argument.
+      "awaitapi(['api','--method','POST',`repos/${owner}/${name}/issues/${pr.number}/comments`,'--input','-']",
+      "awaitapi(['api','--method','PATCH',`repos/${owner}/${name}/pulls/${pr.number}`,'-f','state=closed']",
     ]);
+    // Closing keeps the branch. Nothing here can take one away.
+    expect(source).not.toMatch(/DELETE|delete-branch|git\/refs/);
     expect(source).not.toMatch(/\bmutation\b|--admin|--auto/);
-    expect(source.match(/\bapi\(/g)).toHaveLength(4);
+    expect(source.match(/\bapi\(/g)).toHaveLength(6);
   });
 
   it('reads six things, by a list of fixed words', () => {

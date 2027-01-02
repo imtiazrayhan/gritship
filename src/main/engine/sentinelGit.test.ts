@@ -1992,4 +1992,41 @@ describe('the GitHub requests of Sentinel', () => {
       'merge_method=squash',
     ]);
   });
+  it('comments on a PR and closes it, and takes only a clear answer for done', async () => {
+    const calls = response(
+      { id: 4000000000 },
+      { message: 'no' },
+      { state: 'open' },
+      { state: 'closed' },
+    );
+    const pr = { number: 5, head, base, target: 'main' };
+    await expect(api.comment({ ...pr, number: 0 }, 'Why')).rejects.toThrow();
+    await expect(api.close({ ...pr, number: 0 })).rejects.toThrow();
+    expect(calls).not.toHaveBeenCalled();
+    await api.comment(pr, 'Why --method DELETE');
+    await expect(api.comment(pr, 'Why')).rejects.toThrow(/unconfirmed/);
+    await expect(api.close(pr)).rejects.toThrow(/unconfirmed/);
+    await api.close(pr);
+    expect(calls.mock.calls.map((call) => call[1])).toEqual([
+      ...Array(2).fill([
+        'api',
+        '--method',
+        'POST',
+        'repos/owner/site/issues/5/comments',
+        '--input',
+        '-',
+      ]),
+      ...Array(2).fill([
+        'api',
+        '--method',
+        'PATCH',
+        'repos/owner/site/pulls/5',
+        '-f',
+        'state=closed',
+      ]),
+    ]);
+    expect(calls.mock.calls[0]![2]).toMatchObject({
+      input: JSON.stringify({ body: 'Why --method DELETE' }),
+    });
+  });
 });

@@ -707,6 +707,30 @@ describe('discovery for repositories on autopilot', () => {
     expect(known('thing', root, noon).discovery?.pullsPaused).toBe(11);
   });
 
+  it.each([true, false])('says that Sentinel closes a PR, with Forge switched on: %s', (forge) => {
+    const root = projects();
+    enable(root, { forge });
+    put(root, 'autonomy', { mode: 'full' });
+    put(root, 'services', { github: true });
+    put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
+    const [one] = queued(1);
+    const base = { commit: 'b'.repeat(40), at: ago(0), passed: true };
+    putBoard(root, [{ ...one!, repairs: { script: 'test', out: null, base } }]);
+    const pr = {
+      ...{ number: 1, head: commit, base: base.commit, branch: 'gritship/task-1', target: 'main' },
+      ...{ main: true, title: 'A change', author: 'dev', files: 1, additions: 1, deletions: 0 },
+      ...{ draft: false, fork: false, approval: 'none', ci: 'passed', merge: 'clean' },
+      method: 'merge',
+    };
+    put(root, 'sentinel', {
+      ...{ repo: 'https://github.com/owner/thing', at: ago(0), error: null, history: [] },
+      pulls: [{ context: 'a'.repeat(64), held: false, attempts: 0, pr }],
+    });
+    expect(known('thing', root, noon).sentinel?.work).toEqual([
+      expect.objectContaining({ id: 1, number: 1, head: commit, action: 'close' }),
+    ]);
+  });
+
   it('gives routine work at once below the pause, however new the pull requests are', () => {
     const root = projects();
     enable(root, { content: true });
