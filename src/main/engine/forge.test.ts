@@ -12064,6 +12064,31 @@ describe('regression protection', () => {
       );
       expect(usual).toContain('The change holds no regression test file for this task.');
     });
+
+    it('keeps on the board why a waiting change was not corrected', async () => {
+      const at = defect(suite);
+      await begin(at, wrong);
+      const ends = async (value: unknown) => {
+        await goOn('thing', 1, {
+          root: at.root,
+          models: readers,
+          ask: acts({ value }, { value: fine }).ask,
+          check: checks().check,
+        });
+        return at.task(1);
+      };
+      const held = [{ stops: 'release', said: needsPass }];
+      const blocked = 'The test needs a browser, and this repo has none.';
+
+      const task = await ends(said({ summary: '', verify: '', blocked }));
+      expect(task?.forged).toMatchObject({ held, fixes: { stop: 'blocked' } });
+      expect(task?.notes?.at(-1)).toEqual({ by: 'forge', at: date, text: blocked });
+
+      // No AI did this one, so Helm must not count it as an attempt that ended the same way.
+      const later = await ends(new Later('No model did the job. claude: out of quota'));
+      expect(later?.forged).toMatchObject({ held, fixes: { stop: 'later' } });
+      expect(later?.notes).toEqual(task?.notes);
+    });
   });
 
   describe('beside a check that fails without the change too', () => {
