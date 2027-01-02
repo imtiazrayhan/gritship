@@ -292,13 +292,13 @@ const nodesOf = (list: unknown) =>
 /** How a failed check ends. STALE is none: GitHub sets it when nobody reported for 14 days. */
 const FAILS = /^(?:FAILURE|ERROR|TIMED_OUT|CANCELLED|ACTION_REQUIRED|STARTUP_FAILURE)$/;
 
-/** The first checks that failed on a commit, each with the job whose log tells more. */
+/** The first checks that failed on a commit, each with the job whose log tells more. One with a
+ * failed step goes first: GitHub can list the jobs of a matrix that it cancelled before it. */
 function failures(row: unknown, head: string) {
   const rollup = isRecord(row) && row.statusCheckRollup;
   if (!isRecord(rollup) || !isRecord(rollup.commit) || rollup.commit.oid !== head) return [];
   return nodesOf(rollup.contexts)
     .filter((check) => FAILS.test(String(check.conclusion ?? check.state)))
-    .slice(0, 3)
     .map((check) => {
       const { databaseId: id } = check;
       const actions = ofActions(check.checkSuite, head);
@@ -320,7 +320,9 @@ function failures(row: unknown, head: string) {
       };
       // The id of a check run of GitHub Actions is the one of its job.
       return { failed, job: step && count(id) && id, began: step && step.startedAt };
-    });
+    })
+    .sort((a, b) => Number('step' in b.failed) - Number('step' in a.failed))
+    .slice(0, 3);
 }
 
 /** What the failed step of a job printed, out of the log of the job. `began` is when that step
