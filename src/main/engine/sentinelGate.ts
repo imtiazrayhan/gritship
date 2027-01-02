@@ -91,6 +91,7 @@ function missingEvidence(
   task: Task,
   managed: Entry['managed'],
   alone: boolean,
+  insteadOfCi: boolean,
   taken: readonly string[],
 ) {
   if (!managed || !task.forged?.ok) return false;
@@ -99,9 +100,17 @@ function missingEvidence(
   const { pr, review } = saved;
   const current = checks.against?.head === pr.head && checks.against.base === pr.base;
   return (
-    // A repair stays unverified also when its checks failed. Full autonomy needs a new pass.
+    // One that fails without the change too waits for its repair, and not for another run.
+    (insteadOfCi &&
+      (!current ||
+        !checks.steps.some((s) => s.name === 'test') ||
+        checks.steps.some((s) => s.empty || (!s.ok && !s.alone)))) ||
+    // A repair stays unverified also when its checks failed. Full autonomy needs a new pass. So
+    // does a repair of a check that passes on the default branch by now.
     (!current &&
-      (managed === 'existing' || !!review?.owner || (alone && !!saved.unverifiedRepair))) ||
+      (managed === 'existing' ||
+        !!review?.owner ||
+        (alone && (!!saved.unverifiedRepair || !!task.repairs?.base?.passed)))) ||
     focusedSteps(task.done).some(
       (name) =>
         !current ||
@@ -233,12 +242,13 @@ export function preview(
   const checks = made.checks;
   if (checks?.marks || (checks?.ran && checks.workflow)) return;
   const alone = unattended(folder, policyOf(folder), managed);
+  const insteadOfCi = alone && useLocalChecks(pr, policyOf(folder));
   const taken = managed ? fromGitHub(pr, task, tasks) : [];
-  const missing = missingEvidence(saved, task, managed, alone, taken);
+  const missing = missingEvidence(saved, task, managed, alone, insteadOfCi, taken);
   const steps = checks?.ran ? checks.steps : [];
-  if (steps.some((s) => s.empty || (!s.ok && !s.alone))) return;
+  if (!insteadOfCi && steps.some((s) => s.empty || (!s.ok && !s.alone))) return;
   const judged = steps.filter((s) => judgedByGitHub(s, taken));
-  const failed = steps.filter((s) => !s.ok && !judged.includes(s));
+  const failed = steps.filter((s) => !s.ok && s.alone && !judged.includes(s));
   const extra = focusedSteps(task.done);
   let focused = false;
   const base = baseline(saved, failed, tasks, task, taken);
@@ -276,6 +286,7 @@ export function preview(
         ...(checks?.ran ? checks.left : []),
         ...extra,
         ...sharedChecks(saved),
+        ...(insteadOfCi ? ['test'] : []),
       ].filter((name) => !judged.some((s) => s.name === name));
   return {
     id: task.id,
@@ -441,8 +452,10 @@ export function entry(
   const affected =
     against || (made?.ok && made.checks?.ran && made.checks.steps.some((s) => !s.ok && s.alone));
   const alone = unattended(folder, policy, managed);
+  // Nobody looks at such a PR, so the checks of this Mac and the review do the work of CI.
+  const insteadOfCi = alone && localChecks;
   const holds = stillHeld(made?.ok ? made.held : undefined, alone);
-  const needsChecks = task && missingEvidence(saved, task, managed, alone, taken);
+  const needsChecks = task && missingEvidence(saved, task, managed, alone, insteadOfCi, taken);
   const repairForReview = mayRepair(folder, policy, managed);
   const retry =
     task && preview(folder, saved, tasks, false, task, release, managed, repairForReview);
@@ -494,7 +507,7 @@ export function entry(
     !independent &&
     !needsEdits &&
     !unseen &&
-    outdated(saved) &&
+    (insteadOfCi ? saved.behindOnly : outdated(saved)) &&
     review &&
     !review.findings.length &&
     (!review.owner || saved.behindOnly || repairForReview);
@@ -502,8 +515,9 @@ export function entry(
   let repairable = false;
   let owner = false;
   let sharedWait = false;
+  let notYet = false;
   if (held) blockers.push('On hold until you resume this PR.');
-  if (resolved)
+  if (resolved && !alone)
     manual.push(
       resolved === pr.base
         ? 'The check already passes on the default branch. Review whether this PR is still needed.'
@@ -651,6 +665,11 @@ export function entry(
       (!base.broken &&
         failed.every((s) => s.alone) &&
         (base.repaired || failedOnMerge || (saved.baseChanged && !saved.failure?.shared)));
+    // Work on another task ends these. A correction now could not be checked, or has to wait.
+    notYet =
+      !available ||
+      (!baselineReady &&
+        failed.every((s) => s.alone && !s.empty && !repairsCheck(task, s.name, pr.base, tasks)));
     repairable = !!(
       available &&
       !waitingForBase &&
@@ -785,10 +804,13 @@ export function entry(
   // can still be available when the automatic attempt has already been spent.
   function next(): Entry['next'] {
     if (held || pr.draft || policy.mode === 'off') return 'wait';
-    if (resolved) return 'owner';
+    if (resolved && !alone) return 'owner';
     if (review?.decision) return 'owner';
     if (cause)
-      return owner || manual.length || review?.findings.length || pr.approval === 'changes'
+      return owner ||
+        manual.length ||
+        (review?.findings.length && !alone) ||
+        pr.approval === 'changes'
         ? 'owner'
         : 'wait';
     if (delayed) return 'wait';
@@ -822,6 +844,15 @@ export function entry(
       if (sharedWait && !exhausted) return 'wait';
       if (!manual.length && !blockers.length) return 'merge';
       if (retry && (full || retry.broken) && !owner) return 'wait';
+      if (
+        alone &&
+        notYet &&
+        !owner &&
+        pr.main &&
+        pr.method &&
+        (pr.approval === 'approved' || pr.approval === 'none')
+      )
+        return 'wait';
     }
     if (
       owner ||
@@ -834,7 +865,7 @@ export function entry(
       canUpdate ||
       review.findings.length ||
       pr.approval === 'changes' ||
-      pr.ci === 'failed' ||
+      (pr.ci === 'failed' && !insteadOfCi) ||
       pr.merge === 'conflicts' ||
       !pr.main ||
       (retry && !full)
@@ -843,6 +874,9 @@ export function entry(
     return 'wait';
   }
   const pendingAction = next();
+  // The next step is a merge only when nothing above is open. So these checks are complete, of
+  // exactly this head and base, and the review knew them.
+  const proven = insteadOfCi && pendingAction === 'merge';
   // Every hold is listed in blockers. Any independent blocker still wins.
   const evidenceOnly =
     task && !pending && holds.length === blockers.length && verifiableHolds(task, pr.base, alone);
@@ -865,6 +899,7 @@ export function entry(
         passing(made.checks)?.regressions?.includes(made.regression.file));
   const verify =
     policy.finishVerified &&
+    !proven &&
     !resolved &&
     (pendingAction === 'owner' || pendingAction === 'merge') &&
     (!blockers.length || evidenceOnly) &&
@@ -889,9 +924,9 @@ export function entry(
     (task
       ? managed && (task.repairs || attempts || (localChecks && pendingAction === 'merge'))
       : saved.matchingTree || saved.publishedFix || saved.verifiedRepair);
-  // Only finishVerified can substitute local evidence. Keep the normal and
-  // manual merge paths blocked until GitHub reports a pass.
-  if (localChecks)
+  // Outside full autonomy only finishVerified can substitute local evidence. Keep the
+  // normal and manual merge paths blocked there until GitHub reports a pass.
+  if (localChecks && !proven)
     blockers.push(
       'CI is unavailable. Sentinel must run local tests and independently verify this PR before merging.',
     );
@@ -899,7 +934,7 @@ export function entry(
     ? 'verify'
     : reask && pendingAction === 'owner'
       ? 'review'
-      : localChecks && pendingAction === 'merge'
+      : localChecks && !proven && pendingAction === 'merge'
         ? 'owner'
         : pendingAction;
   return {

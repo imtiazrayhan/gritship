@@ -37,7 +37,8 @@ function parse(value: unknown): Policy | null {
   };
 }
 
-/** This grants a local verification attempt only. A normal merge still needs green CI. */
+/** This grants a local verification attempt only. A normal merge still needs green CI, except for
+ * GritShip's own PR in a project with full autonomy. */
 export function useLocalChecks(pr: PullRequest, settings: Policy) {
   return !!(
     settings.localChecks &&

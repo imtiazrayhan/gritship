@@ -122,6 +122,8 @@ export function configure(value: unknown, next: unknown, root = projectsRoot) {
   return known(value, root);
 }
 
+const withoutCi = 'Local checks and independent review passed without GitHub CI for task #';
+
 /** Names the checks that count because GitHub ran them, as the end of a line in the history. After
  * failed CI a step can have been left out, so GitHub only `runs` the check then. */
 function credit(steps: readonly Step[], taken: readonly string[], ran: 'ran' | 'runs' = 'ran') {
@@ -861,7 +863,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       state,
       pr,
       (localChecks
-        ? 'Local checks and independent review passed without GitHub CI for task #'
+        ? withoutCi
         : 'Fresh checks and independent review passed for the complete repair on task #') +
         task.id +
         '.',
@@ -923,6 +925,9 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         before.url !== release(folder).url ||
         !active(task?.worker))
     )
+      return;
+    // The checks of this Mac stand in for CI only while GitHub says the same about it.
+    if (automatic && kind === 'merge' && pr.ciUnavailable !== old.pr.ciUnavailable && alone(item))
       return;
     if (kind === 'fix' || kind === 'update') {
       const update = kind === 'update';
@@ -1196,6 +1201,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     }
     if (!item.review || now.blockers.length)
       throw new Error(now.blockers[0] ?? 'Review this PR before merging.');
+    if (task && useLocalChecks(pr, policy(folder))) log(state, pr, withoutCi + task.id + '.');
     return merge(item, pr, origin, finishing);
   }
 
