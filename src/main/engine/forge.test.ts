@@ -5355,6 +5355,118 @@ describe('the push', () => {
         expect(made.repair).not.toHaveProperty('taken');
       }, 20000);
 
+      it('ends an uncertain review in a merge, with the word of GitHub for each head and no step for the owner', async () => {
+        const { at, head } = await open();
+        const put = (file: string, data: unknown) =>
+          fs.writeFileSync(path.join(at.root, 'thing', file + '.json'), JSON.stringify(data));
+        put('services', { github: true });
+        put('autonomy', { mode: 'full' });
+        put('sentinel-policy', { mode: 'autonomous', requirePull: true, repairForReview: true });
+        // The CI of a new head is pending until the test lets it pass.
+        const passedOn = new Set([head]);
+        const merged: string[] = [];
+        const view = async (): Promise<Remote> => ({
+          number: 12,
+          head: there(at)!,
+          base: tip(at),
+          target: main(at),
+          branch: branchOf(1),
+          state: 'OPEN',
+          title: 'A link',
+          body: '',
+          author: 'dev',
+          files: 1,
+          additions: 1,
+          deletions: 0,
+          main: true,
+          fork: false,
+          draft: false,
+          merge: 'clean',
+          method: 'merge',
+          approval: 'none',
+          ...(passedOn.has(there(at)!)
+            ? { ci: 'passed', ran: ['lint', 'test', 'build'] }
+            : { ci: 'pending' }),
+        });
+        let edits = 0;
+        // Sentinel tells two runs of the checks apart by their dates.
+        const check: Io['check'] = async (...call) => ({
+          ...(await blind()(...call)),
+          at: new Date().toISOString(),
+        });
+        const local = () => ({ root: at.root, ...roomy, check });
+        const io: Parameters<typeof patrol>[1] = {
+          root: at.root,
+          automatic: () => true,
+          look: async () => true,
+          remote: {
+            view,
+            list: async () => (merged.length ? [] : [await view()]),
+            diff: async () => ({ patch: 'Fix', owner: false }),
+            merge: async (pr) => {
+              merged.push(pr.head);
+              return tip(at);
+            },
+          },
+          review: async () => ({
+            at: new Date().toISOString(),
+            by: 'codex',
+            summary: 'URL',
+            findings: [],
+            owner: true,
+            criteria: [
+              { criterion: at.task(1)!.done, status: 'uncertain', evidence: 'No test opens it.' },
+            ],
+          }),
+          recheck: (name, id, commit, base, allowed, _io, ...rest) =>
+            checkPull(name, id, commit, base, allowed, local(), ...rest),
+          repair: (name, id, correction) =>
+            repairPull(name, id, correction, {
+              ...local(),
+              models: readers,
+              open: gh().open,
+              ask: acts({ edit: add(`test-${++edits}.txt`) }, { value: fine }).ask,
+            }),
+        };
+        const heads = [head];
+        const steps: unknown[] = [];
+        // Full autonomy waits between two corrections, so each look comes a day later.
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+        const look = async () => {
+          vi.setSystemTime(Date.now() + 86_400_000);
+          const result = await patrol('thing', io);
+          expect(result.error).toBeNull();
+          steps.push(result.pulls[0]?.next);
+        };
+        try {
+          for (let n = 0; n < 12 && !merged.length; n++) {
+            await look();
+            const now = there(at)!;
+            if (now === heads.at(-1)) continue;
+            heads.push(now);
+            // Nothing merges before GitHub judged the new head, however often Sentinel looks.
+            await look();
+            await look();
+            expect(there(at)).toBe(now);
+            expect(merged).toEqual([]);
+            passedOn.add(now);
+          }
+        } finally {
+          vi.useRealTimers();
+        }
+        expect(edits).toBe(2);
+        expect(heads).toHaveLength(3);
+        expect(merged).toEqual([heads.at(-1)]);
+        expect(steps).not.toContain('owner');
+        const log = JSON.parse(
+          fs.readFileSync(path.join(at.root, 'thing', 'sentinel.json'), 'utf8'),
+        ).history.map((row: { what: string }) => row.what);
+        const judged = ' GitHub ran the check build, which this Mac cannot judge.';
+        expect(log).toContain('Sentinel requested a correction from Forge.' + judged);
+        expect(log).toContain('Confirmed the corrected branch on GitHub.');
+        expect(log).toContain(`Sentinel requested a merge into ${main(at)}.` + judged);
+      }, 60000);
+
       it('keeps which check it took through a push that GitHub refused', async () => {
         const { at, correct } = await open();
         const hook = path.join(at.from, '.git', 'hooks', 'pre-receive');

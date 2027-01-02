@@ -303,7 +303,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       const made = task.forged;
       if (!made?.ok || !made.repair?.sending || atWork(folder, task.id)) continue;
       const { repair, ...candidate } = made;
-      const { published, sending, tested } = repair;
+      const { published, sending, taken, tested } = repair;
       if (!published.opened?.ok || !published.pushed?.ok || !sending) continue;
       const { number, routed } = published.opened;
       const pr = rows.find((p) => p.number === number);
@@ -323,7 +323,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         made.released ||
         made.cleared ||
         !made.checks?.ran ||
-        !verifiedCorrection(task)
+        !verifiedCorrection(task, taken)
       )
         continue;
       const at = made.pushed?.at ?? new Date().toISOString();
@@ -949,6 +949,10 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       const forReview =
         automatic && repairs && (item.sensitive || (item.review.owner && !item.behindOnly));
       const resume = automatic && now.resuming;
+      // GitHub ran these on the head that the edit replaces, and judges the new head as well.
+      const taken = linkedTask && now.managed ? fromGitHub(pr, linkedTask, tasks()) : [];
+      const last = linkedTask?.forged?.ok && linkedTask.forged.checks;
+      const credited = last && last.ran ? credit(last.steps, taken) : '';
       const recovery =
         automatic && repairForReview && item.attempts === 2 && !continuous() && !resume;
       const integrate =
@@ -972,13 +976,15 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       log(
         state,
         pr,
-        resume
-          ? 'The shared checks passed. Retrying the correction on the repaired base.'
+        (resume
+          ? credited
+            ? 'Retrying the correction.'
+            : 'The shared checks passed. Retrying the correction on the repaired base.'
           : update
             ? origin + ' requested an update to the repaired base.'
             : origin +
               ' requested a correction from ' +
-              (task.worker === 'forge' ? 'Forge.' : 'Beacon.'),
+              (task.worker === 'forge' ? 'Forge.' : 'Beacon.')) + credited,
       );
       checkpoint();
       const result = await (io.repair ?? repairPull)(
@@ -987,7 +993,8 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         {
           head: pr.head,
           ...(now.managed === 'existing' && { existing: true as const }),
-          verify: async () => {
+          ...(taken.length && { taken }),
+          verify: async (used) => {
             if (!active(task.worker)) return false;
             const latest = await remote.view(pr.number);
             if (
@@ -1006,7 +1013,8 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
             return (
               bound?.id === task.id &&
               bound.added === linkedTask?.added &&
-              current(latest, all).context === item.context
+              current(latest, all).context === item.context &&
+              used.every((name) => fromGitHub(latest, bound, all).includes(name))
             );
           },
           ...(pr.merge === 'conflicts' && { base: pr.base }),
@@ -1015,7 +1023,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
           found: update
             ? []
             : [
-                ...(resume
+                ...(resume && !credited
                   ? [
                       'The shared checks have passed on the current base. Reconcile this PR with that fix, keeping the original intent and all tests.',
                     ]
@@ -1108,7 +1116,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
           changed.ok &&
           changed.repair &&
           changed.checks?.ran &&
-          changed.checks.steps.filter((s) => !s.ok).map((s) => s.name);
+          changed.checks.steps.filter((s) => !s.ok && !judgedByGitHub(s, taken)).map((s) => s.name);
         const why =
           failed && failed.length
             ? 'The local correction for task #' +
@@ -1405,11 +1413,14 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     busy.set(folder, 'Checking GitHub');
     const unjudged = tasks().flatMap((task) => {
       const made = publication(task);
+      // A local correction can have such a check although the published revision passed it.
+      const steps = [made, task.forged].flatMap((one) =>
+        one?.ok && one.checks?.ran ? one.checks.steps : [],
+      );
       return !task.closed &&
         made?.opened?.ok &&
         !made.opened.end &&
-        made.checks?.ran &&
-        made.checks.steps.some((s) => !s.ok && s.alone)
+        steps.some((s) => !s.ok && s.alone)
         ? [made.opened.number]
         : [];
     });

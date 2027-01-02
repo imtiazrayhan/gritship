@@ -383,16 +383,24 @@ export function entry(
     !pending &&
     task?.repairs?.base?.commit === pr.base &&
     repairCauses(tasks).get(task.repairs.script);
+  const managed = task && manages(folder, task, saved);
+  const taken = managed ? fromGitHub(pr, task, tasks) : [];
   const failedLocally = local?.checks?.ran
     ? local.checks.steps.filter(
         (s) => !s.ok && s.alone && !repairsCheck(task, s.name, pr.base, tasks),
       )
     : [];
-  // A shared failure must not use up every retry while the base is unchanged.
+  // A shared failure must not use up every retry while the base is unchanged. One that GitHub
+  // judges needs no repair of the base.
   const restored = !!(
     local &&
     failedLocally.length &&
-    repairKey(pr, failedLocally, local.checks?.at ?? local.at, tasks)
+    repairKey(
+      pr,
+      failedLocally.filter((s) => !judgedByGitHub(s, taken)),
+      local.checks?.at ?? local.at,
+      tasks,
+    )
   );
   const waitingForBase = !!(
     pending &&
@@ -420,8 +428,8 @@ export function entry(
   const reread = rechecked && (reassess || saved.reviewedChecks !== made.checks?.at);
   const affected =
     against || (made?.ok && made.checks?.ran && made.checks.steps.some((s) => !s.ok && s.alone));
-  const managed = task && manages(folder, task, saved);
   const alone = unattended(folder, policy, managed);
+  const needsChecks = task && missingEvidence(saved, task, managed, alone, taken);
   const repairForReview = mayRepair(folder, policy, managed);
   const retry =
     task && preview(folder, saved, tasks, false, task, release, managed, repairForReview);
@@ -470,16 +478,6 @@ export function entry(
     review &&
     !review.findings.length &&
     (!review.owner || saved.behindOnly || repairForReview);
-  const correction =
-    review &&
-    (review.findings.length ||
-      (pr.ci === 'failed' && !pr.ciUnavailable) ||
-      pr.merge === 'conflicts' ||
-      needsEdits);
-  // GitHub ran nothing on the commit that an edit would make. Forge cannot publish that commit
-  // while a check fails here, so a PR that needs an edit still waits for the shared repair.
-  const taken = managed && !correction && !update ? fromGitHub(pr, task, tasks) : [];
-  const needsChecks = task && missingEvidence(saved, task, managed, alone, taken);
   let mayCorrect = false;
   let repairable = false;
   let owner = false;
@@ -667,6 +665,12 @@ export function entry(
       manual.push('Automatic merges require PR routing and auto-deploy without a live script.');
     }
   }
+  const correction =
+    review &&
+    (review.findings.length ||
+      (pr.ci === 'failed' && !pr.ciUnavailable) ||
+      pr.merge === 'conflicts' ||
+      needsEdits);
   const full = autonomyOf(folder)?.mode === 'full';
   const temporary = !!(
     saved.interruptions &&
