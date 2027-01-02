@@ -20,7 +20,7 @@ import { noteReady, noteWeek } from './connect';
 import { keep as tell } from './direct';
 import { currentScope, Stopped, stopScope, withScope } from './exec';
 import { jobs } from './jobs';
-import { checkedBase, forged, known as boardOf, run } from './board';
+import { checkedBase, comment, forged, known as boardOf, run } from './board';
 import { work } from './forge';
 import {
   agree,
@@ -1470,72 +1470,208 @@ describe('discovery for repositories on autopilot', () => {
     expect(known('thing', root, noon).sentinel?.latest).toBeUndefined();
   });
 
-  it('escalates a repeated failing check in full mode without endlessly reworking the same change', async () => {
-    const root = projects();
-    enable(root, { starts: [start], radar: false, beacon: false });
-    put(root, 'autonomy', { mode: 'full' });
-    const failed = change({
-      checks: {
-        ran: true,
-        at: ago(1),
-        left: [],
-        steps: [{ name: 'test', ok: false, secs: 1, out: 'Assertion failed on line 42' }],
-      },
-    });
-    putBoard(root, [ready(3, { forged: failed }), ready(4)]);
-    const mend = smith(root, failed);
-    const forge = smith(root);
-    const io = {
-      root,
-      now,
-      models: both,
-      mend: mend.start,
-      forge: forge.start,
-      ask: tools({ post: 'A tip for new users.' }).ask,
-    };
-    await round('thing', io, false);
-    await round('thing', { ...io, now: () => new Date(ago(-3)) }, false);
-    await round('thing', { ...io, now: () => new Date(ago(-4)) }, false);
-    expect(mend.got).toEqual([3]);
-    expect(forge.got).toEqual([4]);
-    expect(boardOf('thing', root).tasks[0]?.notes?.at(-1)).toMatchObject({
-      by: 'helm',
-      asks: true,
-      text: expect.stringContaining('Assertion failed on line 42'),
-    });
-    expect(known('thing', root, noon).retries).toEqual([]);
-  });
-
-  it.each([NEEDS_PASS, NEEDS_FAILURE])(
-    'asks once instead of repeatedly rewriting a held regression: %s',
-    async (said) => {
-      const root = projects();
-      enable(root, { starts: [start], radar: false, beacon: false });
-      put(root, 'autonomy', { mode: 'full' });
-      const held = change({
+  describe('a task whose attempts end the same way in full mode', () => {
+    const again = 'One more attempt follows, with this cause in its request.';
+    const set =
+      'Three attempts ended the same way, so this task is set aside. Nothing waits for it. A comment from you here starts another attempt.';
+    const asked = 'What should the agent try next? Reply here to resume this task.';
+    const failing = (out: string, more: Partial<Extract<Forged, { ok: true }>> = {}) =>
+      change({
         checks: {
           ran: true,
           at: ago(1),
           left: [],
-          steps: [{ name: 'build', ok: true, secs: 1, out: null }],
+          steps: [{ name: 'test', ok: false, secs: 1, out }],
         },
-        files: [{ path: 'scripts/gritship-regression-3.test.mjs', added: 9, removed: 0 }],
-        held: [{ stops: 'release', said }],
+        ...more,
       });
-      putBoard(root, [ready(3, { defect: true, forged: held })]);
-      const mend = smith(root, held);
-      const io = { root, now, models: both, mend: mend.start, ask: tools({ post: 'A tip.' }).ask };
-      await round('thing', io, false);
-      await round('thing', { ...io, now: () => new Date(ago(-6)) }, false);
+    const said = 'The test check failed the same way twice. It reported “First error”.';
+    const blocked = { ok: false as const, at: ago(1), why: 'blocked' as const, detail: null };
+    /** A project on autopilot in which an attempt at task 3 ended, and what Helm does in it. */
+    const autopilot = (tasks: Task[], more = {}) => {
+      const root = projects();
+      enable(root, { starts: [start], radar: false, beacon: false, ...more });
+      put(root, 'autonomy', { mode: 'full' });
+      putBoard(root, tasks);
+      return {
+        root,
+        task: () => boardOf('thing', root).tasks.find((one) => one.id === 3)!,
+        /** A round some hours after noon. Helm answers a comment without a change. */
+        look: (hour: number, io: Partial<Io> = {}) =>
+          round(
+            'thing',
+            {
+              root,
+              models: both,
+              ask: tools({ post: 'A tip for new users.', tasks: [entry(3)] }).ask,
+              ...io,
+              now: () => new Date(ago(-hour)),
+            },
+            false,
+          ),
+      };
+    };
+
+    it('gives a repeated failing check once more, and sets the task aside after the third end', async () => {
+      const failed = failing('Assertion failed on line 42');
+      const at = autopilot([ready(3, { forged: failed }), ready(4)]);
+      const [mend, forge] = [smith(at.root, failed), smith(at.root)];
+      const io = { mend: mend.start, forge: forge.start };
+
+      await at.look(0, io);
+
+      const cause =
+        'The test check failed the same way twice. It reported “Assertion failed on line 42”.';
+      expect(at.task().stuck).toEqual({ at: date, said: cause });
+      expect(at.task().notes).toEqual([{ by: 'helm', at: date, text: cause + ' ' + again }]);
+      expect(known('thing', at.root, noon).retries).toEqual([3]);
+
+      for (const hour of [3, 6, 30, 60]) await at.look(hour, io);
+
+      expect(mend.got).toEqual([3, 3]);
+      expect(forge.got).toEqual([4]);
+      expect(at.task().stuck).toMatchObject({ aside: true });
+      expect(at.task().notes).toHaveLength(2);
+      expect(at.task().notes?.at(-1)).toEqual({ by: 'helm', at: date, text: cause + ' ' + set });
+      expect(known('thing', at.root, noon).retries).toEqual([]);
+    });
+
+    it.each([NEEDS_PASS, NEEDS_FAILURE])(
+      'gives a held regression once more and then sets it aside, without a question: %s',
+      async (hold) => {
+        const held = change({
+          checks: {
+            ran: true,
+            at: ago(1),
+            left: [],
+            steps: [{ name: 'build', ok: true, secs: 1, out: null }],
+          },
+          files: [{ path: 'scripts/gritship-regression-3.test.mjs', added: 9, removed: 0 }],
+          held: [{ stops: 'release', said: hold }],
+        });
+        const at = autopilot([ready(3, { defect: true, forged: held })]);
+        const mend = smith(at.root, held);
+
+        await at.look(0, { mend: mend.start });
+        expect(at.task().stuck?.said).toContain(hold);
+        expect(at.task().notes?.at(-1)?.text).toContain(again);
+        for (const hour of [6, 30, 60]) await at.look(hour, { mend: mend.start });
+
+        expect(mend.got).toEqual([3, 3]);
+        expect(at.task().stuck).toMatchObject({ aside: true });
+        expect(at.task().notes?.at(-1)?.text).toContain(hold);
+        expect(at.task().notes?.at(-1)?.text).toContain(set);
+        expect(at.task().notes?.some((note) => note.asks)).toBe(false);
+        expect(known('thing', at.root, noon).retries).toEqual([]);
+      },
+    );
+
+    it('gives a task that is set aside once more after a comment of the owner', async () => {
+      const stuck = { at: ago(0), said, aside: true as const };
+      const at = autopilot([ready(3, { forged: blocked, stuck })]);
+      const got: number[] = [];
+      const forge = (name: string, id: number): Promise<Forging> => {
+        got.push(id);
+        const noted = forged(name, id, blocked, 'The font is not in this repository.', at.root);
+        if (!noted.ok) throw new Error('The board of the test cannot be written.');
+        return Promise.resolve({ ok: true, board: noted.board });
+      };
+      await at.look(3, { forge });
+      expect(got).toEqual([]);
+      expect(at.task().stuck).toEqual(stuck);
+
+      comment('thing', 3, 'Use the local font.', at.root);
+      await at.look(4, { forge });
+
+      expect(got).toEqual([3]);
+      const reason =
+        'No change was possible on either attempt. The font is not in this repository.';
+      expect(at.task().stuck).toEqual({ at: date, said: reason, aside: true });
+      expect(at.task().stuck?.at).not.toBe(stuck.at);
+      expect(at.task().notes?.at(-1)).toEqual({ by: 'helm', at: date, text: reason + ' ' + set });
+      for (const hour of [30, 60]) await at.look(hour, { forge });
+      expect(got).toEqual([3]);
+    });
+
+    it('takes the mark away when an attempt ends in another way, and keeps it when no AI could work', async () => {
+      const stuck = { at: ago(2), said };
+      const ends = async (left: Forged) => {
+        const at = autopilot([ready(3, { forged: failing('First error'), stuck })]);
+        const mend = smith(at.root, left);
+        await at.look(0, { mend: mend.start });
+        expect(mend.got).toEqual([3]);
+        expect(at.task().notes).toBeUndefined();
+        expect(known('thing', at.root, noon).retries).toEqual([3]);
+        return at.task().stuck;
+      };
+
+      expect(await ends(failing('Another error'))).toBeUndefined();
+      const fixes = { made: 0, stop: 'later' as const, detail: null };
+      expect(await ends(failing('First error', { fixes }))).toEqual(stuck);
+    });
+
+    it('sets no task aside under which the owner wrote while the third attempt ran', async () => {
+      const failed = failing('First error');
+      const stuck = { at: ago(2), said };
+      const at = autopilot([ready(3, { forged: failed, stuck })]);
+      const mend = smith(at.root, failed);
+
+      await at.look(0, {
+        mend: (name, id) => {
+          comment('thing', 3, 'Look at the fixture.', at.root);
+          return mend.start(name, id);
+        },
+      });
+
       expect(mend.got).toEqual([3]);
-      expect(boardOf('thing', root).tasks[0]?.notes?.at(-1)).toMatchObject({
-        by: 'helm',
-        asks: true,
-        text: expect.stringContaining(said),
-      });
-      expect(known('thing', root, noon).retries).toEqual([]);
-    },
-  );
+      expect(at.task().stuck).toEqual(stuck);
+      expect(at.task().notes).toEqual([{ at: date, text: 'Look at the fixture.' }]);
+    });
+
+    it('turns the question of an earlier version into one more attempt, and no other question', async () => {
+      const question = (text: string) => [
+        { by: 'helm' as const, at: ago(3), text, asks: true as const, choices: ['Yes', 'No'] },
+      ];
+      const tasks = [
+        ready(3, {
+          area: 'bugs',
+          forged: failing('First error'),
+          notes: question(said + ' ' + asked),
+        }),
+        ready(5, { area: 'bugs', forged: failing('First error'), notes: question('Which font?') }),
+      ];
+      const recent = {
+        starts: [
+          { ...start, at: ago(0) },
+          { ...start, task: 5 },
+        ],
+      };
+      const at = autopilot(tasks, recent);
+      const mend = smith(at.root, failing('Another error'));
+
+      // The attempt is not due yet. The question goes at once, and only one time.
+      await at.look(0, { mend: mend.start });
+      const turned = at.task();
+      await at.look(0.1, { mend: mend.start });
+
+      expect(mend.got).toEqual([]);
+      expect(at.task()).toEqual(turned);
+      expect(turned.stuck).toEqual({ at: date, said });
+      expect(turned.notes).toEqual([
+        tasks[0]!.notes![0],
+        { by: 'helm', at: date, text: said + ' ' + again },
+      ]);
+      await at.look(3, { mend: mend.start });
+      expect(mend.got).toEqual([3]);
+      expect(boardOf('thing', at.root).tasks[1]).toEqual(tasks[1]);
+
+      // Without full autonomy the owner still answers.
+      const other = autopilot(tasks, recent);
+      put(other.root, 'autonomy', { mode: 'custom', automatic: ['bugs'] });
+      await other.look(3, { mend: mend.start });
+      expect(boardOf('thing', other.root).tasks).toEqual(tasks);
+    });
+  });
 
   it('keeps a retry available when no model could run or the failure changed', async () => {
     const checks = (out: string) => ({

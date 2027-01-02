@@ -192,6 +192,32 @@ describe('standing', () => {
     expect(of({ priority: 'p1', auto: false, by: 'you' })).toBeNull();
   });
 
+  it('says that a task is set aside, and that nothing waits for the user, until the user writes under it', () => {
+    const stuck = { at: at(20), said: 'The test check failed.', aside: true as const };
+    const held = [{ stops: 'release' as const, said: 'It needs a test.' }];
+    for (const forged of [stopped('blocked'), made({ checks: broken }), made({ held })]) {
+      const one = task(1, { priority: 'p1', auto: true, forged, stuck });
+      const earlier = { at: at(19), text: 'Use the local font.' };
+      const now = facts([one]);
+
+      expect(standing(one, now)).toEqual({ kind: 'aside', text: 'Set aside', tone: 'grey' });
+      expect(standing({ ...one, notes: [earlier] }, now)?.kind).toBe('aside');
+      expect(waitsForYou(now)).toEqual([]);
+      expect(waitingDecisions(now)).toEqual([]);
+      expect(totalWaiting(now)).toBe(0);
+      expect(standing(one, facts([one], { forge: { task: 1, step: 'code' } }))?.kind).toBe('works');
+
+      // A comment after the mark, or work that somebody began after it, ends that.
+      const usual = standing({ ...one, stuck: undefined }, now);
+      expect(usual?.tone).not.toBe('grey');
+      const notes = [{ at: at(21), text: 'Use the local font.' }];
+      expect(standing({ ...one, notes }, now)).toEqual(usual);
+      expect(standing({ ...one, forged: { ...forged, at: at(21) } }, now)).toEqual(usual);
+      // So does a mark after which one more attempt follows.
+      expect(standing({ ...one, stuck: { ...stuck, aside: undefined } }, now)).toEqual(usual);
+    }
+  });
+
   it('keeps a release waiting when its required live script could not run', () => {
     const commit = 'a'.repeat(40);
     const tried = (end: Checks | null, revision: string | null = commit) => {

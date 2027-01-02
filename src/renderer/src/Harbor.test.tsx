@@ -331,6 +331,14 @@ describe('Harbor', () => {
     );
   });
 
+  it('leaves a task that is set aside out of the review queue and of what waits', () => {
+    const stuck = { at: time, said: 'The test check failed.', aside: true as const };
+    const props = project([task(8, { forged: made }), task(9, { forged: made, stuck })]);
+    expect(reviewQueue(props.state.facts).map(({ id }) => id)).toEqual([8]);
+    expect(home(props)).toContain('The title of 8');
+    expect(home(props)).not.toContain('The title of 9');
+  });
+
   it('leads with the failed check and its cause and keeps the team map optional', () => {
     const broken = task(21, {
       forged: {

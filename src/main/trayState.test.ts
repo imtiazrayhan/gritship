@@ -116,6 +116,15 @@ describe('waits', () => {
     );
   });
 
+  it('does not count a task that is set aside until the owner writes under it', () => {
+    const stuck = { at, said: 'The test check failed.', aside: true as const };
+    const forged = made({ checks: ran(false) });
+    expect(waits(task({ forged, stuck }))).toBe(false);
+    expect(waits(task({ forged, stuck, notes: [note('helm')] }))).toBe(false);
+    expect(waits(task({ forged, stuck, notes: [note()] }))).toBe(true);
+    expect(waits(task({ forged, stuck: { ...stuck, aside: undefined } }))).toBe(true);
+  });
+
   it('counts a proposal, and an important task that no agent can do', () => {
     expect(waits(task({}))).toBe(false);
     expect(waits(task({ auto: false, outside: { able: true } }))).toBe(true);

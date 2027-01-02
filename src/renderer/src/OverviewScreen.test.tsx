@@ -721,6 +721,14 @@ describe('OverviewScreen', () => {
     });
   });
 
+  it('says nothing of a task that is set aside where it says what waits', () => {
+    const stuck = { at: at(25), said: 'The test check failed.', aside: true };
+    const more = task(20, { ...made({ checks: failed }), stuck });
+    const html = drawn({ board: { ...facts.board, tasks: [...tasks, more] } });
+    expect(html).toContain('A change, a question and a failed check');
+    expect(part(html, 'Waiting for you')).not.toContain('Title 20');
+  });
+
   it('counts what waits, what is open, what was pushed and what Forge got', () => {
     const numbers = [...drawn().matchAll(/<dt>(.*?)<\/dt>(.*?)<\/div>/g)].map(
       ([, name, rest = '']) => [name, ...words(rest)],

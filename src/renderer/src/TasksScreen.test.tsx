@@ -288,6 +288,28 @@ describe('the tasks', () => {
     expect(filterTasks(open, tasks, facts, '', 'from:Beacon').map((t) => t.id)).toEqual([4]);
   });
 
+  it('shows a task that is set aside last, and under nothing that waits for the user', () => {
+    const stuck = { at, said: 'The test check failed.', aside: true as const };
+    const all = [...tasks, task(9, { priority: 'p1', forged, stuck })];
+    const order = (html: string) => rows(html).map(([, id]) => id);
+
+    expect(rows(drawn('open', all)).at(-1)).toEqual([
+      '#/p/thing/tasks/9',
+      '9',
+      'Title 9',
+      'Do 9.',
+      'Broken or unsafe',
+      'Radar',
+      'Set aside',
+    ]);
+    expect(order(drawn('waiting', all))).toEqual(['2']);
+    left.set('all', 'needs-you');
+    expect(order(drawn('open', all))).toEqual(['2']);
+    left.clear();
+    left.set('list', 'board');
+    expect(drawn('open', all)).toMatch(/Needs review.*Title 2.*<h2>Set aside.*Title 9/s);
+  });
+
   it('lists under Forge-ready only what Forge does: code tasks', () => {
     const all = [
       task(1, { auto: true }),

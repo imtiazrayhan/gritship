@@ -33,6 +33,7 @@ import {
   look,
   looked,
   mending,
+  NOTE,
   NOTES,
   OPEN,
   followed,
@@ -2631,6 +2632,60 @@ describe('forged', () => {
     expect(kept).toMatchObject({ more: 0, branch: 'a b', folder: '' });
     expect(kept?.ok && kept.files).toHaveLength(FILES);
     expect(read(change({ more: 12 }))?.forged).toMatchObject({ more: 12 });
+  });
+});
+
+describe('the mark of a task whose attempts ended the same way', () => {
+  const at = '2026-12-24T12:00:00.000Z';
+  const said = 'The test check failed the same way twice.';
+
+  it('is read with its text cut, and a broken one is left out', () => {
+    const root = projects();
+    const read = (stuck: unknown) => {
+      putBoard(root, { tasks: [{ ...old(1), stuck }], last: null });
+      return known('thing', root).tasks[0];
+    };
+
+    expect(read({ at, said })).toEqual(old(1, { stuck: { at, said } }));
+    expect(read({ at, said, aside: true })?.stuck).toEqual({ at, said, aside: true });
+    // The file can be changed by hand: what does not show is left out.
+    expect(read({ at, said, aside: 'yes', more: 1 })?.stuck).toEqual({ at, said });
+    expect(read({ at, said: 'x'.repeat(NOTE + 50) })?.stuck?.said).toHaveLength(NOTE);
+    // The task stays: it is worth more than the mark.
+    for (const bad of [
+      'stuck',
+      5,
+      [],
+      { said },
+      { at: 'yesterday', said },
+      { at },
+      { at, said: 7 },
+      { at, said: ' \n ' },
+    ]) {
+      expect(read(bad)).toEqual(old(1));
+    }
+  });
+
+  it('stays on a task that the owner changes, and goes with the change or its push', () => {
+    const root = projects();
+    const stuck = { at, said, aside: true as const };
+    const mark = () => known('thing', root).tasks[0]?.stuck;
+    const begin = () =>
+      putBoard(root, { tasks: [old(1, { forged: change(), stuck })], last: null });
+
+    begin();
+    after(comment('thing', 1, 'Look at the footer.', root));
+    after(edit('thing', 1, { priority: 'p1' }, root));
+    const offline = { ok: false, at, why: 'offline', detail: null, commit: null } as const;
+    after(pushed('thing', 1, change().at, offline, root));
+    expect(mark()).toEqual(stuck);
+    const commit = 'a'.repeat(40);
+    after(pushed('thing', 1, change().at, { ok: true, at, commit, base: 'main' }, root));
+    expect(mark()).toBeUndefined();
+
+    begin();
+    after(forged('thing', 1, null, '', root));
+    expect(mark()).toBeUndefined();
   });
 });
 
