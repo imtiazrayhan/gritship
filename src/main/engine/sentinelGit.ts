@@ -133,7 +133,7 @@ const commands = (script: string) => [
   ...(script === 'test' ? ['npm test'] : []),
 ];
 
-/** A step that ran the command of a script to a good end, and the workflow file it ran from. */
+/** A step with the command of a script, and the workflow file it ran from. */
 interface Step {
   script: string;
   command: string;
@@ -153,10 +153,12 @@ function workflowOf(suite: unknown) {
 }
 
 // A green result alone is never enough, since a deployment gives it without any script.
-function stepsRun(row: unknown, head: string): Step[] {
+// Behind failed checks a step says only that GitHub judges its script, so a bad end counts too.
+function stepsRun(row: unknown, { head, ci, ciUnavailable }: PullRequest): Step[] {
   const rollup = isRecord(row) && row.statusCheckRollup;
+  const passed = ci === 'passed';
   if (
-    checks(rollup) !== 'passed' ||
+    (!passed && (ci !== 'failed' || ciUnavailable)) ||
     !isRecord(rollup) ||
     !isRecord(rollup.commit) ||
     rollup.commit.oid !== head ||
@@ -170,15 +172,21 @@ function stepsRun(row: unknown, head: string): Step[] {
     if (
       !file ||
       check.__typename !== 'CheckRun' ||
-      check.status !== 'COMPLETED' ||
-      check.conclusion !== 'SUCCESS' ||
+      (passed && (check.status !== 'COMPLETED' || check.conclusion !== 'SUCCESS')) ||
       !ofActions(check.checkSuite, head) ||
       !isRecord(check.named) ||
       !Array.isArray(check.named.nodes)
     )
       continue;
+    let broken = false;
     for (const step of check.named.nodes as unknown[]) {
-      if (!isRecord(step) || step.status !== 'COMPLETED' || step.conclusion !== 'SUCCESS') continue;
+      if (!isRecord(step) || step.status !== 'COMPLETED') continue;
+      const { conclusion } = step;
+      const failed = conclusion === 'FAILURE' || conclusion === 'TIMED_OUT';
+      // Without a failure before it, a step was skipped by a condition of its own.
+      const counts = failed || (conclusion === 'SKIPPED' && broken);
+      broken ||= failed || conclusion === 'CANCELLED';
+      if (conclusion !== 'SUCCESS' && (passed || !counts)) continue;
       for (const script of KNOWN) {
         const command = commands(script).find((one) => step.name === 'Run ' + one);
         if (command) steps.push({ script, command, file });
@@ -761,7 +769,8 @@ export function github(repo: string, bin = find(), localChecks = false) {
       throw invalid();
     return project;
   }
-  /** Names in `ran` the scripts with a step that its own file confirms at the head and the base. */
+  /** Names in `ran` the scripts with a step that its own file confirms at the head and the base.
+   * With failed checks it names them in `runs`. */
   async function confirm(rows: Remote[], steps: Map<number, Step[]>): Promise<Remote[]> {
     const named = rows.filter((pr) => steps.get(pr.number)?.length);
     const commits = [...new Set(named.flatMap((pr) => [pr.head, pr.base]))];
@@ -795,7 +804,7 @@ export function github(repo: string, bin = find(), localChecks = false) {
           [pr.head, pr.base].every((commit) => plain.get(commit)?.get(file)?.has(command)),
         );
       const ran = KNOWN.filter((script) => sure?.some((step) => step.script === script));
-      return { ...pr, ...(ran.length && { ran }) };
+      return { ...pr, ...(ran.length && (pr.ci === 'passed' ? { ran } : { runs: ran })) };
     });
   }
   return {
@@ -837,7 +846,7 @@ export function github(repo: string, bin = find(), localChecks = false) {
             const pr = parse(details['pr' + n], details);
             if (pr.number !== n || pr.state !== 'OPEN') throw invalid();
             rows.set(n, pr);
-            found.set(n, stepsRun(details['pr' + n], pr.head));
+            found.set(n, stepsRun(details['pr' + n], pr));
           }
         }
         const { hasNextPage, endCursor } = page.pageInfo;
@@ -857,7 +866,7 @@ export function github(repo: string, bin = find(), localChecks = false) {
       const project = await query({ number, billing: localChecks, steps: true });
       const pr = parse(project.pullRequest, project);
       if (pr.number !== number) throw invalid();
-      const steps = stepsRun(project.pullRequest, pr.head);
+      const steps = stepsRun(project.pullRequest, pr);
       return (await confirm([pr], new Map([[number, steps]])))[0]!;
     },
     async diff(

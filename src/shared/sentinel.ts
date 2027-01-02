@@ -127,6 +127,10 @@ export interface PullRequest extends Revision {
   /** The checks of the project that GitHub Actions ran to a good end on this exact head.
    * Absent when none is known, also because nobody asked GitHub. */
   ran?: string[];
+  /** The checks of the project that GitHub Actions judges on this exact head, whose checks failed
+   * there. Each ran to an end or was left out after a failed step, so this is no word of a pass
+   * and never a reason to merge. Absent when none is known, as with `ran`. */
+  runs?: string[];
   approval: 'approved' | 'required' | 'changes' | 'none' | 'unknown';
   merge: 'clean' | 'conflicts' | 'behind' | 'blocked' | 'unknown';
   method: 'merge' | 'squash' | 'rebase' | null;
