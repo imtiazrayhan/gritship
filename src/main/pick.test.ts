@@ -37,6 +37,16 @@ describe('originFromFolder', () => {
     expect(originFromFolder(https)).toBe('https://github.com/acme/web');
   });
 
+  it('returns the HTTPS address for a GitHub SSH origin on port 22', () => {
+    const at = temp();
+    fs.mkdirSync(path.join(at, '.git'));
+    fs.writeFileSync(
+      path.join(at, '.git', 'config'),
+      '[remote "origin"]\n\turl = ssh://git@github.com:22/Owner/repo.git\n',
+    );
+    expect(originFromFolder(at)).toBe('https://github.com/Owner/repo');
+  });
+
   it('reads an address with a sign-in in it, and passes on nothing of that', () => {
     const at = temp();
     fs.mkdirSync(path.join(at, '.git'));
