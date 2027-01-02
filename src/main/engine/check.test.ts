@@ -1398,6 +1398,16 @@ describe('check', () => {
     };
 
     expect(await emptyOf({ out: none })).toEqual(['test']);
+    for (const file of ['checkout.e2e.ts', 'checkout.cy.ts']) {
+      const repo = repoOf({
+        'package.json': pack({ test: 'playwright test' }),
+        'package-lock.json': lock,
+        [file]: '',
+      });
+      const start = 'Running 1 test using 1 worker\n';
+      expect(await emptyOf({ out: start + '  1 skipped\n' }, repo), file).toEqual(['test']);
+      expect(await emptyOf({ out: start + '  1 passed (252ms)\n' }, repo), file).toEqual([]);
+    }
     // Jest prints on the other stream.
     expect(await emptyOf({ err: 'No tests found, exiting with code 0\n' })).toEqual(['test']);
     const live = { script: 'test', url: 'https://thing.example/', hosts: ['thing.example:443'] };

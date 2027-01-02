@@ -52,7 +52,8 @@ export function ranNone(text: string): boolean {
 }
 
 /** A file that holds tests, by the names that these tools look for. */
-const TEST = /(?:^|\/)(?:tests?|__tests__)\/.*\.[cm]?[jt]sx?$|[._-](?:test|spec)\.[cm]?[jt]sx?$/;
+const TEST =
+  /(?:^|\/)(?:tests?|__tests__)\/.*\.[cm]?[jt]sx?$|[._-](?:test|spec|cy|e2e)\.[cm]?[jt]sx?$/;
 
 /** More folders than a repo has. A script of the repo can make as many as it likes. */
 const FOLDERS = 20_000;
