@@ -664,7 +664,7 @@ describe('discovery for repositories on autopilot', () => {
 
   it('releases a saved pause when only outside PRs, owner holds and a few worker PRs remain', () => {
     const root = projects();
-    enable(root, { content: true, draining: true });
+    enable(root, { content: true, pullsPaused: true });
     put(root, 'services', { github: true });
     put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
     const pulls = Array.from({ length: 24 }, (_, i) => ({
@@ -803,6 +803,28 @@ describe('discovery for repositories on autopilot', () => {
     expect(forge.got).toEqual([33, 34, 31]);
     fill(25);
     expect(known('thing', root, later()).discovery?.pullsPaused).toBeUndefined();
+  });
+
+  it('judges a pause that an earlier version recorded by the rule of today', async () => {
+    const root = projects();
+    put(root, 'services', { github: true });
+    put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
+    const forge = smith(root);
+    const io = { root, now, models: both, forge: forge.start, sentinel: async () => {} };
+    enable(root, { radar: false, beacon: false, draining: true });
+    putBoard(root, [...queued(22), ready(31)]);
+    expect(known('thing', root, noon).discovery?.pullsPaused).toBeUndefined();
+    await round('thing', io, false);
+    expect(forge.got).toEqual([31]);
+    expect(saved(root)).not.toHaveProperty('draining');
+    expect(saved(root)).not.toHaveProperty('pullsPaused');
+
+    enable(root, { radar: false, beacon: false, draining: true });
+    putBoard(root, [...queued(26), ready(31)]);
+    await round('thing', io, false);
+    expect(forge.got).toEqual([31]);
+    expect(saved(root)).toMatchObject({ pullsPaused: true });
+    expect(saved(root)).not.toHaveProperty('draining');
   });
 
   it('remembers a queue that first crossed 25 before the same pass merged three', async () => {
