@@ -136,6 +136,7 @@ import { fault, gitRefusal, list, newest, projectsRoot, shown, type Newest } fro
 import { inert, open, type Form } from './pull';
 import { altered, listed, pack, uses, type Shown } from './reading';
 import { redact } from './redact';
+import { pinnedPackages } from './resourcePackages';
 import { approvedPackages, approvedVersions, catalog, provide, resourceSchema } from './resources';
 import {
   canWorkOnce,
@@ -3641,6 +3642,11 @@ async function sight(
     : null;
   const owner = (task.notes ?? []).filter((one) => !one.by).map((one) => one.text);
   const found = leaks(touched);
+  const asks = unattended && touched.some(({ file }) => file === 'package.json');
+  const approved = asks ? approvedPackages(folder) : [];
+  // Git is asked about the lockfile only when there is a package to clear.
+  const names = approved.length ? await inWork(admin, work, ['ls-files', '-z']) : null;
+  const lock = 'package-lock.json';
   return {
     change: {
       experiment: managedExperiment(task),
@@ -3654,7 +3660,15 @@ async function sight(
       read: READ,
       made: (await stillMade(admin, work, change.commands, change)).map((one) => one.path),
       unattended,
-      approved: approvedPackages(folder),
+      approved:
+        names?.code === 0
+          ? pinnedPackages(
+              approved,
+              names.out.split('\0'),
+              await show(`${base}:${lock}`),
+              await show(`:${lock}`),
+            )
+          : [],
     },
     found,
   };

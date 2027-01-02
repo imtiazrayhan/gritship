@@ -40,9 +40,10 @@ export type InstallIo = Pick<Io, 'tools' | 'gate' | 'shut'>;
 
 const invalid =
   'The npm lockfile does not match the approved packages. Check their versions, license, integrity and any additional dependencies.';
+const MOST = 8_000_000;
 function plain(file: string) {
   const stat = fs.lstatSync(file);
-  if (!stat.isFile() || stat.nlink !== 1 || stat.size > 8_000_000)
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size > MOST)
     throw new Error('Expected a regular npm file.');
   return fs.readFileSync(file, 'utf8');
 }
@@ -59,6 +60,76 @@ function object(text: string) {
   return value;
 }
 
+/** True for the entry of a lockfile that installs exactly the package that the owner approved. */
+function exact(entry: unknown, { name, version, license, integrity }: ApprovedPackage): boolean {
+  const file = path.posix.basename(name) + '-' + version + '.tgz';
+  return (
+    isRecord(entry) &&
+    !entry.hasInstallScript &&
+    !entry.link &&
+    !entry.inBundle &&
+    entry.resolved === 'https://registry.npmjs.org/' + name + '/-/' + file &&
+    entry.version === version &&
+    entry.license === license &&
+    entry.integrity === integrity
+  );
+}
+
+/** The entries of a lockfile of version 3. Null when the text is none, or too long to be one. */
+function entriesOf(text: string | null): Record<string, unknown> | null {
+  if (!text || text.length > MOST) return null;
+  try {
+    const lock: unknown = JSON.parse(text);
+    return isRecord(lock) && lock.lockfileVersion === 3 && isRecord(lock.packages)
+      ? lock.packages
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The approved packages that a repo installs in exactly the approved form, by its package-lock.json
+ * before a change and after it. `files` names the files of the repo. An agent can type a lockfile,
+ * and nobody else compares it with what the owner approved.
+ */
+export function pinnedPackages(
+  approved: readonly ApprovedPackage[],
+  files: readonly string[],
+  was: string | null,
+  is: string | null,
+): ApprovedPackage[] {
+  const entries = entriesOf(is);
+  // npm takes npm-shrinkwrap.json first, and another tool takes its own lockfile.
+  const other = files.some(
+    (file) => file !== 'package-lock.json' && LOCKFILES.some((name) => name === file.toLowerCase()),
+  );
+  if (!entries || other) return [];
+  const old = entriesOf(was) ?? {};
+  return approved.filter((pkg) => {
+    const key = 'node_modules/' + pkg.name;
+    const root = entries[''];
+    const asked = isRecord(root) && root[pkg.dev ? 'devDependencies' : 'dependencies'];
+    return (
+      exact(entries[key], pkg) &&
+      isRecord(asked) &&
+      asked[pkg.name] === pkg.version &&
+      Object.entries(entries).every(
+        ([at, entry]) =>
+          at === key ||
+          !placeOf(at).endsWith('/' + key) ||
+          JSON.stringify(entry) === JSON.stringify(old[at]),
+      )
+    );
+  });
+}
+
+/**
+ * Where npm puts an entry. It reads the key as a path and does not tell large letters from small
+ * ones, so `node_modules/./left` and `node_modules/LEFT` take the place of `node_modules/left`.
+ */
+const placeOf = (key: string) => path.posix.resolve('/', key).normalize('NFKD').toLowerCase();
+
 function verify(resolved: Record<string, unknown>, packages: ApprovedPackage[]) {
   // A new transitive dependency needs its own approval and integrity pin.
   if (
@@ -67,29 +138,8 @@ function verify(resolved: Record<string, unknown>, packages: ApprovedPackage[]) 
     )
   )
     throw new Error(invalid);
-  for (const { name, version, license, integrity } of packages) {
-    const key = 'node_modules/' + name;
-    const entry = resolved[key];
-    const url =
-      'https://registry.npmjs.org/' +
-      name +
-      '/-/' +
-      path.posix.basename(name) +
-      '-' +
-      version +
-      '.tgz';
-    if (
-      !isRecord(entry) ||
-      entry.hasInstallScript ||
-      entry.link ||
-      entry.inBundle ||
-      entry.resolved !== url ||
-      entry.version !== version ||
-      entry.license !== license ||
-      entry.integrity !== integrity
-    )
-      throw new Error(invalid);
-  }
+  if (!packages.every((pkg) => exact(resolved['node_modules/' + pkg.name], pkg)))
+    throw new Error(invalid);
 }
 
 // Resolve only the approved specs. Repo files, settings, credentials and scripts

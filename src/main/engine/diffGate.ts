@@ -416,7 +416,10 @@ export interface Change {
   made?: readonly string[];
   /** True when the checks and the second reader alone judge what it does to the checks. */
   unattended?: boolean;
-  /** The packages that the owner approved for the project. They count only with `unattended`. */
+  /**
+   * The packages that the owner approved for the project, and that the lockfile in the root of the
+   * repo has in exactly that form. They count only with `unattended`.
+   */
   approved?: readonly ApprovedPackage[];
 }
 
@@ -575,7 +578,8 @@ export function weigh(change: Change): Held[] {
     // The task asks for this. The script still says less about the change that rewrote it.
     hold(release, mended, said);
     if (how !== 'A') {
-      packages.push(...brought(before, after, (change.unattended && change.approved) || []));
+      const cleared = file === 'package.json' && change.unattended && change.approved;
+      packages.push(...brought(before, after, cleared || []));
     }
     if (INLINE.some((one) => JSON.stringify(before[one]) !== JSON.stringify(after[one]))) {
       settings.push(file);
