@@ -5597,8 +5597,9 @@ describe('Sentinel in a fully autonomous project', () => {
   it('merges a PR recovered from the original worker push without asking for approval', async () => {
     const { put, remote, tick, get } = archived();
     put('autonomy', { mode: 'full' });
-    expect((await tick()).pulls[0]).toMatchObject({ recovered: true, next: 'review' });
+    expect((await tick()).pulls[0]).toMatchObject({ managed: 'existing', next: 'review' });
     expect(get().pulls[0]?.manual.join(' ')).not.toContain('Only you can merge');
+    expect(remote.merge).not.toHaveBeenCalled();
     await tick();
     expect(remote.merge).toHaveBeenCalledOnce();
     expect(
@@ -8030,4 +8031,292 @@ describe('a PR of GritShip that changes the database', () => {
       });
     }
   });
+});
+
+describe('a PR of GritShip whose task lost it', () => {
+  const byArea = { mode: 'custom', automatic: ['bugs', 'releases'] };
+  const added = '2020-01-01T00:00:00.000Z',
+    later = '2026-12-05T00:00:00.000Z';
+  const own = { ...task, area: 'bugs', added };
+  const pushedRef = 'refs/gritship/pushed/task-1',
+    baseRef = 'refs/gritship/base/task-1';
+  const line = 'Linked this PR to task #1 again. GritShip pushed exactly this commit.';
+  const passed = {
+    ran: true as const,
+    at: '2026-12-06T00:00:00.000Z',
+    steps: [{ name: 'test', ok: true, secs: 1, out: null }],
+    left: [],
+  };
+  const supported: Verdict = {
+    ...good,
+    criteria: [{ criterion: task.done, status: 'supported', evidence: 'ui.ts' }],
+  };
+  afterEach(() => void vi.restoreAllMocks());
+
+  /** `grant`: the record has the PR and nothing that says who opened it. `draft`: a newer local
+   * change took the place of the published one. `failed`: a newer attempt left no change. */
+  function lost(kind: string, autonomy: unknown = { mode: 'full' }, edit: object = {}) {
+    const p = archived();
+    const { git, folder, put, made, row } = p;
+    const work = path.join(folder, 'work', 'task-1');
+    const inWork = (...args: string[]) => git('-C', work, ...args);
+    let forged: object = {
+      ...made,
+      released: { ok: false, at, why: 'moved', detail: null, url: 'https://example.com/' },
+    };
+    git('switch', '-q', 'main');
+    if (kind === 'grant') git('worktree', 'add', '-q', work, pr.branch);
+    else git('branch', '-qD', pr.branch);
+    if (kind === 'draft') {
+      git('worktree', 'add', '-q', '-b', pr.branch, work, row.base);
+      fs.writeFileSync(path.join(work, 'ui.ts'), 'better link\nsecond line\n');
+      inWork('add', '.');
+      forged = {
+        ...made,
+        at: later,
+        files: [{ path: 'ui.ts', added: 2, removed: 0 }],
+        pushed: { ok: false, at: later, why: 'moved', detail: null, commit: null },
+        opened: undefined,
+      };
+    }
+    if (kind === 'failed')
+      forged = { ok: false, at: later, by: 'claude', why: 'empty', detail: 'Nothing changed.' };
+    put('autonomy', autonomy);
+    put('board', { tasks: [{ ...own, forged, ...edit }] });
+    p.recheck.mockResolvedValue(passed);
+    p.io.review.mockResolvedValue(supported);
+    const raw = () => fs.readFileSync(path.join(folder, 'board.json'), 'utf8');
+    const saved = () => board('demo', p.root).tasks[0]?.forged;
+    const said = () => p.get().history.filter((row) => row.what === line);
+    return { ...p, work, inWork, raw, saved, said };
+  }
+
+  it('links one again that GritShip opened after a direct push did not happen', async () => {
+    const p = lost('grant');
+    expect(p.get().pulls).toEqual([]);
+    await p.run();
+    expect(p.get().pulls[0]).toMatchObject({ managed: 'existing', task: { id: 1 } });
+    expect(p.saved()).toEqual({
+      ...p.made,
+      opened: { ...p.made.opened, existing: p.row.head },
+    });
+    expect(p.said()).toHaveLength(1);
+  });
+
+  it('puts the published version back beside a newer local change', async () => {
+    const p = lost('draft');
+    await p.run();
+    expect(p.get().pulls[0]).toMatchObject({
+      managed: 'existing',
+      task: { id: 1 },
+      blockers: expect.arrayContaining([
+        'A local correction is still pending. The published revision cannot be merged.',
+      ]),
+    });
+    const now = p.saved();
+    expect(now).toMatchObject({
+      at: later,
+      files: [{ path: 'ui.ts', added: 2 }],
+      repair: {
+        repo: 'https://github.com/owner/demo',
+        added,
+        existing: true,
+        base: p.row.base,
+        tree: p.inWork('write-tree'),
+      },
+    });
+    const sent = new Date(p.git('show', '-s', '--format=%cI', p.row.head)).toISOString();
+    expect(now?.ok && now.repair?.published).toEqual({
+      ok: true,
+      at: sent,
+      by: 'claude',
+      branch: pr.branch,
+      folder: 'work/task-1',
+      files: [{ path: 'ui.ts', added: 1, removed: 0 }],
+      more: 0,
+      pushed: { ok: true, at: sent, commit: p.row.head, base: 'main' },
+      opened: { ok: true, at: expect.any(String), number: 12, existing: p.row.head },
+    });
+    expect(p.said()).toHaveLength(1);
+  });
+
+  it.each(['failed', 'draft'])(
+    'takes the published version for the record when no local change stands in a folder (%s)',
+    async (kind) => {
+      const p = lost(kind);
+      if (kind === 'draft') fs.rmSync(p.work, { recursive: true });
+      await p.run();
+      expect(p.get().pulls[0]).toMatchObject({ managed: 'existing', task: { id: 1 } });
+      expect(p.saved()).toMatchObject({
+        ok: true,
+        by: 'claude',
+        branch: pr.branch,
+        files: [{ path: 'ui.ts', added: 1, removed: 0 }],
+        pushed: { commit: p.row.head, base: 'main' },
+        opened: { number: 12, existing: p.row.head },
+      });
+      // The recheck and a correction work in that folder.
+      expect(p.inWork('rev-parse', 'HEAD', baseRef)).toBe(p.row.head + '\n' + p.row.base);
+      expect(p.inWork('symbolic-ref', 'HEAD')).toBe('refs/heads/' + pr.branch);
+      expect(p.inWork('status', '--porcelain')).toBe('');
+      expect(p.said()).toHaveLength(1);
+    },
+  );
+
+  it.each(
+    ['grant', 'draft', 'failed'].flatMap((kind) =>
+      [
+        'the ref names another commit',
+        'the ref is gone',
+        'the branch has another name',
+        'the PR is from a fork',
+        'strangers had a part in the task',
+        'the owner put the PR on hold',
+        'an agent works on the task',
+        'the project has another mode',
+        'the task is closed',
+      ].map((why) => [kind, why] as const),
+    ),
+  )('leaves the record alone (%s) when %s', async (kind, why) => {
+    const p = lost(
+      kind,
+      why === 'the owner put the PR on hold' ? byArea : undefined,
+      why === 'strangers had a part in the task'
+        ? { auto: false, outside: { able: true } }
+        : why === 'the task is closed'
+          ? { closed: { as: 'done', at: later } }
+          : {},
+    );
+    if (why === 'the ref names another commit') p.git('update-ref', pushedRef, p.row.base);
+    if (why === 'the ref is gone') p.git('update-ref', '-d', pushedRef);
+    if (why === 'the branch has another name')
+      p.remote.list.mockResolvedValue([{ ...p.row, branch: 'gritship/task-1-again' }]);
+    if (why === 'the PR is from a fork')
+      p.remote.list.mockResolvedValue([{ ...p.row, fork: true }]);
+    if (why === 'the owner put the PR on hold') {
+      await p.run();
+      await act('demo', { ...revision(p.row), action: 'hold' }, p.io);
+      p.put('autonomy', { mode: 'full' });
+    }
+    if (why === 'an agent works on the task') vi.spyOn(forge, 'atWork').mockReturnValue(true);
+    if (why === 'the project has another mode') p.put('autonomy', byArea);
+    const before = p.raw();
+    await p.tick();
+    await p.tick();
+    expect(p.get().pulls).toHaveLength(1);
+    expect(p.get().pulls[0]?.managed).toBeUndefined();
+    expect(p.raw()).toBe(before);
+    expect(p.said()).toEqual([]);
+    expect(p.remote.merge).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'the owner discarded the change',
+    'the owner edited the folder',
+    'the number belonged to an earlier task',
+  ])('leaves a PR alone that the record does not name when %s', async (why) => {
+    const p = lost('draft', undefined, {
+      ...(why === 'the owner discarded the change' && { forged: undefined }),
+      ...(why === 'the number belonged to an earlier task' && {
+        added: '2099-01-01T00:00:00.000Z',
+      }),
+    });
+    if (why === 'the owner edited the folder')
+      fs.appendFileSync(path.join(p.work, 'ui.ts'), 'by hand\n');
+    const before = p.raw();
+    expect((await p.tick()).error).toBeNull();
+    expect(p.get().pulls[0]?.managed).toBeUndefined();
+    expect(p.raw()).toBe(before);
+    expect(p.remote.merge).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'the direct push had no clear answer',
+      { released: { ok: false, at, why: 'failed', detail: null, url: '' } },
+    ],
+    ['the record names another PR', { opened: { ok: true, at, number: 11 } }],
+    ['the record names another target', { pushed: { base: 'next' } }],
+    ['the PR was closed', { opened: { ok: true, at, number: 12, end: { as: 'closed', at } } }],
+  ])('leaves a PR alone that the record names when %s', async (_, edit: Record<string, object>) => {
+    const p = lost('grant');
+    const { tasks } = JSON.parse(p.raw());
+    const { forged } = tasks[0];
+    const pushed = { ...forged.pushed, ...edit.pushed };
+    p.put('board', { tasks: [{ ...tasks[0], forged: { ...forged, ...edit, pushed } }] });
+    const before = p.raw();
+    await p.tick();
+    expect(p.get().pulls[0]?.managed).toBeUndefined();
+    expect(p.raw()).toBe(before);
+    expect(p.remote.merge).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing when the task changes during the look', async () => {
+    const p = lost('grant');
+    const exec = command.exec;
+    let edited = false;
+    vi.spyOn(command, 'exec').mockImplementation(async (bin, args, ...rest) => {
+      if (args.includes(pushedRef) && !edited) {
+        edited = true;
+        const { tasks } = JSON.parse(p.raw());
+        p.put('board', { tasks: [{ ...tasks[0], title: 'New words' }] });
+      }
+      return exec(bin, args, ...rest);
+    });
+    await p.run();
+    expect(edited).toBe(true);
+    expect(board('demo', p.root).tasks[0]).toMatchObject({
+      title: 'New words',
+      forged: { released: { ok: false } },
+    });
+    expect(p.saved()).not.toHaveProperty('opened.existing');
+    expect(p.said()).toEqual([]);
+  });
+
+  it.each(['grant', 'draft', 'failed'])(
+    'links a PR once and then writes nothing (%s)',
+    async (kind) => {
+      const p = lost(kind);
+      await p.run();
+      const before = p.raw();
+      await p.run();
+      expect(p.raw()).toBe(before);
+      expect(p.said()).toHaveLength(1);
+    },
+  );
+
+  it('merges a linked PR only after checks and a review of this exact merge', async () => {
+    const p = lost('grant');
+    const order: string[] = [];
+    p.recheck.mockImplementation(async () => {
+      order.push('checks');
+      return passed;
+    });
+    p.io.review.mockImplementation(async (...args) => {
+      const checks = args[3]?.forged?.ok ? args[3].forged.checks : undefined;
+      order.push(checks?.ran && checks.against ? 'review after the checks' : 'review');
+      return supported;
+    });
+    p.remote.merge.mockImplementation(async () => {
+      order.push('merge');
+      return merged;
+    });
+    for (let n = 0; n < 6 && !order.includes('merge'); n++) await p.tick();
+    expect(order).toEqual(['review', 'checks', 'review after the checks', 'merge']);
+  });
+
+  it.each(['grant', 'draft', 'failed'])(
+    'never merges a linked PR whose checks do not pass (%s)',
+    async (kind) => {
+      const p = lost(kind);
+      p.recheck.mockResolvedValue({
+        ...passed,
+        steps: [{ ...passed.steps[0]!, ok: false }],
+      });
+      for (let n = 0; n < 4; n++) await p.tick();
+      expect(p.get().pulls[0]?.managed).toBe('existing');
+      expect(p.recheck).toHaveBeenCalledTimes(kind === 'draft' ? 0 : 1);
+      expect(p.remote.merge).not.toHaveBeenCalled();
+    },
+  );
 });
