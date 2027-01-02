@@ -132,6 +132,8 @@ function world() {
           return signalOf(name, root);
         }),
       agent: () => job('own', () => Promise.reject(new Error('There is none.'))),
+      // The real one asks GitHub, and a slow answer holds up the first round of a project.
+      sentinel: async () => {},
       forge: (name, id) =>
         job(`forge ${name}`, () => {
           const files = [{ path: 'a.ts', added: 1, removed: 0 }];
