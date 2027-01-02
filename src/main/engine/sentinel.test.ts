@@ -7196,28 +7196,41 @@ describe('Sentinel in a fully autonomous project', () => {
       },
     );
 
-    it.each<[string, object]>([
-      ['do not pass', { ...passed, steps: [{ ...step, ok: false }] }],
-      ['leave out the tests', { ...passed, steps: [{ ...step, name: 'lint' }] }],
-    ])('waits for its time before it checks again when the checks %s', async (_, result) => {
-      const p = await unchecked(undefined, billing, { checks: passed });
-      p.recheck.mockResolvedValue(result as typeof passed);
-      vi.useFakeTimers();
-      try {
-        for (let n = 1; n <= 3; n++) {
-          expect(p.next()).toBe('recheck');
-          await p.tick();
-          expect(p.recheck).toHaveBeenCalledTimes(n);
-          expect(p.next()).toBe('wait');
-          await p.tick();
-          expect(p.recheck).toHaveBeenCalledTimes(n);
-          vi.advanceTimersByTime(31 * 60_000);
+    const noTests =
+      'The checks of the proposed merge include no tests. Sentinel cannot merge this PR without GitHub CI.';
+    it.each<[string, object, number, string]>([
+      [
+        'do not pass',
+        { ...passed, steps: [{ ...step, ok: false }] },
+        30,
+        'Local recheck did not pass. The original checks still apply.',
+      ],
+      // Only a change of the project can help there, so a run each half an hour would be waste.
+      ['have no tests', { ...passed, steps: [{ ...step, name: 'lint' }] }, 1440, noTests],
+    ])(
+      'waits for its time before it checks again when the checks %s',
+      async (_, result, pause, reason) => {
+        const p = await unchecked(undefined, billing, { checks: passed });
+        p.recheck.mockResolvedValue(result as typeof passed);
+        vi.useFakeTimers();
+        try {
+          for (let n = 1; n <= 3; n++) {
+            expect(p.next()).toBe('recheck');
+            await p.tick();
+            expect(p.recheck).toHaveBeenCalledTimes(n);
+            vi.advanceTimersByTime((pause - 1) * 60_000);
+            expect(p.next()).toBe('wait');
+            await p.tick();
+            expect(p.recheck).toHaveBeenCalledTimes(n);
+            vi.advanceTimersByTime(2 * 60_000);
+          }
+        } finally {
+          vi.useRealTimers();
         }
-      } finally {
-        vi.useRealTimers();
-      }
-      expect(p.remote.merge).not.toHaveBeenCalled();
-    });
+        expect(p.said()).toContain(reason);
+        expect(p.remote.merge).not.toHaveBeenCalled();
+      },
+    );
 
     it.each<[string, Partial<Remote>]>([
       ['passed', { ci: 'passed', ciUnavailable: undefined }],
