@@ -5707,20 +5707,33 @@ describe('Sentinel in a fully autonomous project', () => {
       },
     );
 
-    it('takes a named check of the criterion from GitHub too', async () => {
-      const steps = [green, alone('typecheck')];
-      const p = routed(steps, { ...pr, ran: ['typecheck'] }, {});
+    /** Gives the task of the PR another criterion, and keeps the rest of the board. */
+    const asks = (p: ReturnType<typeof routed>, done: string) => {
       const [first, ...others] = board('demo', p.root).tasks;
-      const checks = { ran: true, at, steps, left: [], against: { head, base } };
-      p.put('board', {
-        tasks: [
-          { ...first, done: 'The typecheck passes.', forged: { ...first?.forged, checks } },
-          ...others,
-        ],
-      });
+      p.put('board', { tasks: [{ ...first, done }, ...others] });
+    };
+    const named = 'Run `pnpm --filter web test` and `pnpm typecheck`.';
+
+    it('takes a named check of the criterion from GitHub too', async () => {
+      const steps = [step('pnpm --filter web test'), alone('typecheck')];
+      const p = routed(
+        steps,
+        { ...pr, ran: ['typecheck'] },
+        { checks: { ran: true, at, steps, left: [], against: { head, base } } },
+      );
+      asks(p, named);
       await p.rounds();
       expect(p.recheck).not.toHaveBeenCalled();
       expect(p.remote.merge).toHaveBeenCalledOnce();
+    });
+
+    it('takes nothing from GitHub for a run of the focused tests alone', async () => {
+      const p = routed([alone('lint'), green], { ...pr, ran: ['typecheck'] });
+      asks(p, named);
+      p.recheck.mockResolvedValue(null);
+      await p.rounds(1);
+      expect(p.recheck).toHaveBeenCalledOnce();
+      expect(p.recheck.mock.lastCall?.slice(6)).toEqual([true, true, []]);
     });
 
     const incomplete = 'Local checks are incomplete or failing.';
@@ -5741,6 +5754,19 @@ describe('Sentinel in a fully autonomous project', () => {
       [
         'another hold stops the release',
         [offline, onGitHub, { held: [sharedHold, leavesOut] }],
+        leavesOut.said,
+        { next: 'owner' },
+      ],
+      [
+        'another hold stops the release and the base moved',
+        [
+          offline,
+          onGitHub,
+          {
+            held: [sharedHold, leavesOut],
+            checks: { ran: true, at, steps: offline, left: [], against: { head, base: merged } },
+          },
+        ],
         leavesOut.said,
         { next: 'owner' },
       ],
@@ -5835,10 +5861,12 @@ describe('Sentinel in a fully autonomous project', () => {
     });
 
     it('leaves a PR that GritShip does not manage as it is', async () => {
-      const { rounds, remote, get } = routed(offline, onGitHub, {
+      const { rounds, remote, recheck, get } = routed(offline, onGitHub, {
         opened: { ok: true, number: 12, at },
+        checks: { ran: true, at, steps: offline, left: [], against: { head, base: merged } },
       });
       await rounds();
+      expect(recheck).not.toHaveBeenCalled();
       expect(get().pulls[0]?.managed).toBeUndefined();
       expect(get().pulls[0]?.blockers).toContain(said);
       expect(remote.merge).not.toHaveBeenCalled();
@@ -5988,14 +6016,49 @@ describe('Sentinel in a fully autonomous project', () => {
         expect(p.remote.merge).not.toHaveBeenCalled();
       });
 
-      it('discards the result when GitHub no longer names the check after it', async () => {
+      it('does not count a check without the change that ran nothing', async () => {
         const p = routed(offline, onGitHub, older());
+        const none = step('build', { ok: false, alone: true, empty: true });
+        p.recheck.mockResolvedValue({ ...ended, steps: [green, none] });
+        await p.rounds();
+        expect(change(p)).toMatchObject(older());
+        expect(p.said()).toContain('Local recheck did not pass. The original checks still apply.');
+        expect(p.remote.merge).not.toHaveBeenCalled();
+      });
+
+      it('says that GitHub ran the check also while the regression test needs proof', async () => {
+        const p = routed(offline, onGitHub);
+        const proof = {
+          stops: 'release',
+          said: 'The fix needs one new regression test with a passing result from the test reporter.',
+        };
+        const [first, ...others] = board('demo', p.root).tasks;
+        const files = [{ path: 'gritship-regression-1.test.ts', added: 1, removed: 0 }];
+        const forged = { ...first?.forged, files, held: [proof, sharedHold] };
+        p.put('board', { tasks: [{ ...first, kind: 'code', defect: true, forged }, ...others] });
+        p.recheck.mockResolvedValue(ended);
+        await p.rounds();
+        expect(p.recheck).toHaveBeenCalledOnce();
+        expect(change(p)?.held).toEqual([proof, sharedHold]);
+        expect(p.said()).toContain(
+          'Local checks passed, but the regression test still needs proof. GitHub ran the check build, which this Mac cannot judge.',
+        );
+        expect(p.remote.merge).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['failed before', offline],
+        ['passed before', [green, step('build')]],
+      ])('discards the result when GitHub no longer names a check that %s', async (_, steps) => {
+        const held = steps === offline ? [sharedHold] : [];
+        const p = routed(offline, onGitHub, { ...older(steps), held });
         p.recheck.mockImplementation(async () => {
           p.show({ ...onGitHub, ran: ['test'] });
           return ended;
         });
-        await p.rounds();
-        expect(change(p)).toMatchObject(older());
+        await p.rounds(1);
+        expect(p.recheck).toHaveBeenCalledOnce();
+        expect(change(p)).toMatchObject(older(steps));
         expect(p.said()).not.toContain(noted);
         expect(p.remote.merge).not.toHaveBeenCalled();
       });
