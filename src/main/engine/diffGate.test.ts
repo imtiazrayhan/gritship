@@ -446,6 +446,32 @@ describe('weigh', () => {
     ).toEqual([]);
   });
 
+  it('holds the settings of a check only outside full autonomy, and everything else in both', () => {
+    const scripts = (test: string) => json({ scripts: { test } });
+    for (const files of [
+      { 'vitest.config.ts': ['a', 'b'] },
+      { 'turbo.json': ['{}', '{ "a": 1 }'] },
+      { 'package.json': [json({ jest: {} }), json({ jest: { testMatch: [] } })] },
+    ] as Files[]) {
+      expect(stops(files), json(files)).toEqual(['release']);
+      expect(stops(files, { unattended: true }), json(files)).toEqual([]);
+    }
+    for (const [stop, files] of [
+      ['push', { '.github/workflows/ci.yml': ['a', 'b'] }],
+      ['push', { '.circleci/config.yml': ['a', 'b'] }],
+      ['push', { 'package.json': [scripts('vitest run'), scripts('true')] }],
+      ['push', { '.npmrc': [null, 'script-shell=/usr/bin/true'] }],
+      ['release', { 'supabase/a.sql': [null, 'drop table users;'] }],
+      ['release', { 'package.json': ['{}', json({ dependencies: { b: '1.0.0' } })] }],
+      ['release', { 'src/a.test.ts': ["it('is a', () => {});\nx", 'x'] }],
+      ['release', { 'src/a.test.ts': ["it('is a', () => {", "it.skip('is a', () => {"] }],
+      ['release', { 'src/a.ts': ['a', '// eslint-disable-next-line\na'] }],
+    ] as [string, Files][]) {
+      expect(stops(files), json(files)).toEqual([stop]);
+      expect(stops(files, { unattended: true }), json(files)).toEqual([stop]);
+    }
+  });
+
   it('releases no change by itself that no check proves', () => {
     const empty: Step = { ...ok, empty: true };
     const lint: Step = { ...ok, name: 'lint' };

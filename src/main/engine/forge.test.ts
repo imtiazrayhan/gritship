@@ -3938,6 +3938,37 @@ describe('the push', () => {
       expect(there(at)).toBeNull();
     });
 
+    it.each([
+      ['vitest.config.ts', 'It changes the settings of a check, in vitest.config.ts.'],
+      [
+        'schema.sql',
+        'It changes the database, in schema.sql. An undo of the release does not undo that.',
+      ],
+    ])(
+      'is held for %s, and with full autonomy it is not held for the settings of a check',
+      async (file, said) => {
+        for (const full of [true, false]) {
+          const at = projects();
+          signed();
+          if (full)
+            fs.writeFileSync(path.join(at.root, 'thing', 'autonomy.json'), '{ "mode": "full" }');
+
+          await sound(at, (dir) => fs.writeFileSync(path.join(dir, file), 'x\n'));
+
+          const made = at.task(1)?.forged;
+          if (full && file === 'vitest.config.ts') {
+            expect(made).not.toHaveProperty('held');
+            expect(made).toMatchObject({ pushed: { ok: true } });
+            expect(there(at)).toBe(local(at));
+          } else {
+            expect(made).toMatchObject({ held: [{ stops: 'release', said }] });
+            // With full autonomy a change that is held stays here.
+            expect(there(at)).toBe(full ? null : local(at));
+          }
+        }
+      },
+    );
+
     it('is pushed by itself when the repo had no package.json before', async () => {
       const at = projects();
       signed();
@@ -4670,6 +4701,46 @@ describe('the push', () => {
       expect(supply.mock.calls[0]?.[1]).not.toBe(at.folder(1));
       expect(run.copies[0]).toContain('notice.txt');
     });
+    it.each([
+      ['only with full autonomy', { mode: 'full' }, true],
+      ['never by area', { mode: 'custom', automatic: ['bugs'] }, false],
+    ])(
+      'corrects a pull request that is held for the settings of a check %s',
+      async (_, autonomy, corrects) => {
+        const at = projects();
+        signed();
+        on(at, 'merge');
+        route(at);
+        await releasing(at, live(true));
+        const head = there(at)!;
+        const put = (file: string, data: unknown) =>
+          fs.writeFileSync(path.join(at.root, 'thing', file), JSON.stringify(data));
+        const board = JSON.parse(at.board());
+        const said = 'It changes the settings of a check, in vitest.config.ts.';
+        board.tasks[0].forged.held = [{ stops: 'release', said }];
+        put('board.json', board);
+        put('autonomy.json', autonomy);
+        const ai = acts({ edit: mend }, { value: fine });
+
+        const result = await repairPull(
+          'thing',
+          1,
+          { head, found: ['Use the local file.'], allowed: () => true },
+          {
+            root: at.root,
+            ...roomy,
+            models: readers,
+            ask: ai.ask,
+            check: checks().check,
+            open: gh().open,
+          },
+        );
+
+        expect(result.ok).toBe(corrects);
+        expect(ai.jobs).toHaveLength(corrects ? 2 : 0);
+        expect(there(at) === head).toBe(!corrects);
+      },
+    );
     it('lets a Sentinel worker investigate in a disposable copy before the full checks and independent review', async () => {
       const at = projects();
       signed();
@@ -11960,11 +12031,21 @@ describe('regression protection', () => {
       stops: 'release',
       said: `A previously released test is missing, changed or did not report a pass. Review ${name}.`,
     });
+    const altered = (name: string) => ({
+      stops: 'release',
+      said: `An existing regression test changed. Review ${name} before release.`,
+    });
     /** Writes on the change of a task what the board knows of it. */
     const put = (at: ReturnType<typeof projects>, id: number, more: object) => {
       const board = JSON.parse(at.board());
       const task = board.tasks.find((one: Task) => one.id === id);
       task.forged = { ...task.forged, ...more };
+      fs.writeFileSync(path.join(at.root, 'thing', 'board.json'), JSON.stringify(board));
+    };
+    /** Has strangers take part in the words of the second task, so it is not GritShip's own. */
+    const strangers = (at: ReturnType<typeof projects>) => {
+      const board = JSON.parse(at.board());
+      Object.assign(board.tasks[1], { auto: false, outside: { able: true } });
       fs.writeFileSync(path.join(at.root, 'thing', 'board.json'), JSON.stringify(board));
     };
     /** Puts the test of the first task on the main branch, as its release does. */
@@ -11987,10 +12068,15 @@ describe('regression protection', () => {
         released: { ok: true, at: passed.at, commit, base: 'main', url: '', test: 'unmonitored' },
       });
     };
-    /** A project in which a change with a hold stays on this Mac. */
-    const autonomous = () => {
+    /** A project in which a change with such a hold still gets its pull request. */
+    const standard = () => {
       const at = projects();
       signed();
+      return at;
+    };
+    /** A project in which a change with a hold stays on this Mac. */
+    const autonomous = () => {
+      const at = standard();
       fs.writeFileSync(
         path.join(at.root, 'thing', 'autonomy.json'),
         JSON.stringify({ mode: 'full' }),
@@ -12008,6 +12094,18 @@ describe('regression protection', () => {
     };
     const pushedTo = (at: ReturnType<typeof projects>) =>
       gitIn(at.from, 'branch', '--list', branchOf(2));
+    /** Has Forge make this change, with a second reader that finds nothing. */
+    const sound = (
+      at: ReturnType<typeof projects>,
+      edit: (dir: string) => void,
+      ran: Checks = green,
+    ) =>
+      work('thing', 2, {
+        root: at.root,
+        models: readers,
+        ask: acts({ edit }, { value: fine }).ask,
+        check: checks(ran).check,
+      });
 
     it('pushes a change that began before the test was released', async () => {
       const at = autonomous();
@@ -12029,91 +12127,152 @@ describe('regression protection', () => {
       fixLink(dir);
       fs.writeFileSync(path.join(dir, file), words);
     };
+    /** The same test with other words. It counts as one test, as the released one does. */
+    const edited = write("it('checks the new link', () => {});\n");
+    /** Without the file, and with its test in another one, so that no test is gone. */
+    const moved = (dir: string) => {
+      fs.rmSync(path.join(dir, file));
+      fs.writeFileSync(path.join(dir, 'link.test.ts'), text);
+    };
     it.each([
-      ['adds another file under its name', false, write('another test\n'), green],
-      ['adds it and reports no pass for it', false, write(text), passed],
-      ['removes it', true, (dir: string) => fs.rmSync(path.join(dir, file)), green],
-      ['changes it', true, write('another test\n'), green],
-      ['reports no pass for it', true, fixLink, passed],
-    ])('keeps a change on this Mac that %s', async (_, had, edit, ran) => {
+      ['adds it and reports no pass for it', false, write(text)],
+      ['changes it and reports no pass for it', true, edited],
+      ['reports no pass for it', true, fixLink],
+    ])('keeps a change on this Mac that %s', async (_, had, edit) => {
       const at = autonomous();
       if (had) ship(at);
-      const ai = acts(
-        {
-          edit: (dir) => {
-            edit(dir);
-            if (!had) ship(at);
-          },
+
+      await sound(
+        at,
+        (dir) => {
+          edit(dir);
+          if (!had) ship(at);
         },
-        { value: fine },
+        passed,
       );
 
-      await work('thing', 2, {
-        root: at.root,
-        models: readers,
-        ask: ai.ask,
-        check: checks(ran).check,
-      });
-
-      expect(at.task(2)?.forged).toMatchObject({ held: expect.arrayContaining([lost(file)]) });
+      expect(at.task(2)?.forged).toMatchObject({ ok: true, held: [lost(file)] });
       expect(at.task(2)?.forged).not.toHaveProperty('pushed');
       expect(pushedTo(at)).toBe('');
-    });
-
-    it('pushes a change that adds the test as it was released and passes it', async () => {
-      const at = autonomous();
-      const edit = (dir: string) => {
-        write(text)(dir);
-        ship(at);
-      };
-
-      await work('thing', 2, {
-        root: at.root,
-        models: readers,
-        ask: acts({ edit }, { value: fine }).ask,
-        check: checks(green).check,
-      });
-
-      expect(at.task(2)?.forged).not.toHaveProperty('held');
-      expect(pushedTo(at)).not.toBe('');
-    });
-
-    it('pushes a change that keeps the test as a commit outside GritShip left it', async () => {
-      const at = autonomous();
-      ship(at);
-      reword(at);
-
-      await work('thing', 2, {
-        root: at.root,
-        models: readers,
-        ask: acts({ edit: fixLink }, { value: fine }).ask,
-        check: checks(green).check,
-      });
-
-      expect(at.task(2)?.forged).not.toHaveProperty('held');
-      expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true }, opened: there12 });
-      expect(pushedTo(at)).not.toBe('');
     });
 
     it.each([
-      ['changes it again', write('another test\n'), green],
-      ['removes it', (dir: string) => fs.rmSync(path.join(dir, file)), green],
-      ['reports no pass for it', fixLink, passed],
-    ])('keeps a change on this Mac that after such a commit %s', async (_, edit, ran) => {
+      ['adds another version of it', false, edited],
+      ['changes it', true, edited],
+      ['removes it and tests the same elsewhere', true, moved],
+    ])('holds a change that %s, unless the project has full autonomy', async (_, had, edit) => {
+      for (const full of [true, false]) {
+        const at = full ? autonomous() : standard();
+        if (had) ship(at);
+
+        await sound(at, (dir) => {
+          edit(dir);
+          if (!had) ship(at);
+        });
+
+        expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true }, opened: there12 });
+        if (full) expect(at.task(2)?.forged).not.toHaveProperty('held');
+        else
+          expect(at.task(2)?.forged).toMatchObject({
+            held: [...(had ? [altered(file)] : []), lost(file)],
+          });
+        expect(pushedTo(at)).not.toBe('');
+      }
+    });
+
+    it('holds a change of a regression test that no release protects, unless the project has full autonomy', async () => {
+      for (const full of [true, false]) {
+        const at = full ? autonomous() : standard();
+        fs.writeFileSync(path.join(at.from, file), text);
+        gitIn(at.from, 'add', file);
+        gitIn(at.from, 'commit', '--quiet', '-m', 'test: keep the link');
+
+        await sound(at, edited);
+
+        expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true }, opened: there12 });
+        if (full) expect(at.task(2)?.forged).not.toHaveProperty('held');
+        else expect(at.task(2)?.forged).toMatchObject({ held: [altered(file)] });
+      }
+    });
+
+    // The reader of the change is not told of it, so the number of the tests stays a rule of its own.
+    it('keeps a change on this Mac that removes the test and leaves the repo with fewer', async () => {
       const at = autonomous();
       ship(at);
-      reword(at);
 
-      await work('thing', 2, {
-        root: at.root,
-        models: readers,
-        ask: acts({ edit }, { value: fine }).ask,
-        check: checks(ran).check,
+      await sound(at, (dir) => {
+        fixLink(dir);
+        fs.rmSync(path.join(dir, file));
       });
 
-      expect(at.task(2)?.forged).toMatchObject({ held: expect.arrayContaining([lost(file)]) });
-      expect(at.task(2)?.forged).not.toHaveProperty('pushed');
+      expect(at.task(2)?.forged).toMatchObject({
+        held: [{ stops: 'release', said: `It takes a test away, in ${file}.` }],
+      });
       expect(pushedTo(at)).toBe('');
+    });
+
+    it('keeps a change to the checks on this Mac for a task that strangers had a part in', async () => {
+      const at = autonomous();
+      strangers(at);
+      ship(at);
+
+      await sound(at, (dir) => {
+        edited(dir);
+        fs.writeFileSync(path.join(dir, 'vitest.config.ts'), 'export default {};\n');
+      });
+
+      expect(at.task(2)?.forged).toMatchObject({
+        held: [
+          { stops: 'release', said: 'It changes the settings of a check, in vitest.config.ts.' },
+          altered(file),
+          lost(file),
+        ],
+      });
+      expect(pushedTo(at)).toBe('');
+    });
+
+    it('holds no change that adds the test as it was released and passes it', async () => {
+      for (const at of [autonomous(), standard()]) {
+        await sound(at, (dir) => {
+          write(text)(dir);
+          ship(at);
+        });
+
+        expect(at.task(2)?.forged).not.toHaveProperty('held');
+        expect(pushedTo(at)).not.toBe('');
+      }
+    });
+
+    it('holds no change that keeps the test as a commit outside GritShip left it', async () => {
+      for (const at of [autonomous(), standard()]) {
+        ship(at);
+        reword(at);
+
+        await sound(at, fixLink);
+
+        expect(at.task(2)?.forged).not.toHaveProperty('held');
+        expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true }, opened: there12 });
+        expect(pushedTo(at)).not.toBe('');
+      }
+    });
+
+    it.each([
+      ['changes it again', edited, green, [altered(file), lost(file)], true],
+      ['removes it and tests the same elsewhere', moved, green, [altered(file), lost(file)], true],
+      ['reports no pass for it', fixLink, passed, [lost(file)], false],
+    ])('holds a change that after such a commit %s', async (_, edit, ran, held, waived) => {
+      for (const full of [true, false]) {
+        const at = full ? autonomous() : standard();
+        ship(at);
+        reword(at);
+
+        await sound(at, edit, ran);
+
+        if (full && waived) expect(at.task(2)?.forged).not.toHaveProperty('held');
+        else expect(at.task(2)?.forged).toMatchObject({ held });
+        // With full autonomy a change that is held stays here.
+        expect(pushedTo(at) === '').toBe(full && !waived);
+      }
     });
 
     it('asks for no correction of a waiting change that keeps the test as such a commit left it', async () => {
@@ -12189,14 +12348,25 @@ describe('regression protection', () => {
       expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true } });
     });
 
+    /** Two holds that an earlier version also made in a project with full autonomy. */
+    const settings = {
+      stops: 'release',
+      said: 'It changes the settings of a check, in vitest.config.ts.',
+    };
+    const earlier = [settings, altered('gritship-regression-9.test.ts')];
+
     it('asks for a correction with the hold as it stands now, and hands on every other one', async () => {
       const at = autonomous();
       ship(at);
-      const began = tools(write('another test\n'));
-      await work('thing', 2, { root: at.root, models, ask: began.ask, check: checks(green).check });
-      const other = { stops: 'release', said: 'An existing regression test changed.' };
+      await work('thing', 2, {
+        root: at.root,
+        models,
+        ask: tools(edited).ask,
+        check: checks().check,
+      });
+      const other = { stops: 'release', said: 'It changes package.json.' };
       const gone = 'gritship-regression-9.test.ts';
-      put(at, 2, { held: [lost(gone), other] });
+      put(at, 2, { held: [lost(gone), ...earlier, other] });
       const ai = acts({ edit: write(text) }, { value: fine });
 
       await goOn('thing', 2, {
@@ -12210,8 +12380,26 @@ describe('regression protection', () => {
       expect(ai.jobs[0]?.prompt).toContain(lost(file).said);
       expect(ai.jobs[0]?.prompt).toContain(other.said);
       expect(ai.jobs[0]?.prompt).not.toContain(gone);
+      expect(ai.jobs[0]?.prompt).not.toContain(settings.said);
       expect(at.task(2)?.forged).not.toHaveProperty('held');
       expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true } });
+    });
+
+    it('asks for no correction for a hold that full autonomy no longer makes', async () => {
+      const at = autonomous();
+      ship(at);
+      const run = checks(green);
+      await work('thing', 2, { root: at.root, models, ask: tools(edited).ask, check: run.check });
+      put(at, 2, { held: [...earlier, lost(file)] });
+      const ai = acts({ value: fine });
+
+      await goOn('thing', 2, { root: at.root, models: readers, ask: ai.ask, check: run.check });
+
+      // The second reader alone.
+      expect(ai.jobs.map((job) => job.skill)).toEqual(['review']);
+      expect(at.task(2)?.forged).not.toHaveProperty('held');
+      expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true }, opened: there12 });
+      expect(pushedTo(at)).not.toBe('');
     });
 
     it('adds no such hold to a change that waits for another reason', async () => {
@@ -12235,41 +12423,48 @@ describe('regression protection', () => {
       expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true } });
     });
 
-    it('demands the test when nothing says where the work began', async () => {
-      const at = autonomous();
-      const began = tools(late(at));
-      await work('thing', 2, { root: at.root, models, ask: began.ask, check: checks().check });
-      put(at, 2, { held: [lost(file)] });
-      gitIn(at.clone, 'update-ref', '-d', 'refs/gritship/base/task-2');
-      const ai = acts({ value: fine });
+    it('demands the test of a task of strangers when nothing says where the work began', async () => {
+      for (const own of [true, false]) {
+        const at = autonomous();
+        if (!own) strangers(at);
+        const began = tools(late(at));
+        await work('thing', 2, { root: at.root, models, ask: began.ask, check: checks().check });
+        put(at, 2, { held: [lost(file)] });
+        gitIn(at.clone, 'update-ref', '-d', 'refs/gritship/base/task-2');
+        const ai = acts({ value: fine });
 
-      await goOn('thing', 2, {
-        root: at.root,
-        models: readers,
-        ask: ai.ask,
-        check: checks().check,
-      });
+        await goOn('thing', 2, {
+          root: at.root,
+          models: readers,
+          ask: ai.ask,
+          check: checks().check,
+        });
 
-      expect(ai.jobs[0]?.skill).toBe('forge');
-      expect(ai.jobs[0]?.prompt).toContain(lost(file).said);
-      expect(pushedTo(at)).toBe('');
+        // GritShip's own change may lack it, so there is nothing to correct.
+        expect(ai.jobs[0]?.skill).toBe(own ? 'review' : 'forge');
+        if (!own) expect(ai.jobs[0]?.prompt).toContain(lost(file).said);
+        expect(pushedTo(at)).toBe('');
+      }
     });
 
-    it('takes no other version of the test when nothing says where the work began', async () => {
-      const at = autonomous();
-      ship(at);
-      reword(at);
-      const run = checks(green);
-      await work('thing', 2, { root: at.root, models, ask: tools().ask, check: run.check });
-      put(at, 2, { held: [lost(file)] });
-      gitIn(at.clone, 'update-ref', '-d', 'refs/gritship/base/task-2');
-      const ai = acts({ value: fine });
+    it('takes no other version of the test for a task of strangers when nothing says where the work began', async () => {
+      for (const own of [true, false]) {
+        const at = autonomous();
+        if (!own) strangers(at);
+        ship(at);
+        reword(at);
+        const run = checks(green);
+        await work('thing', 2, { root: at.root, models, ask: tools().ask, check: run.check });
+        put(at, 2, { held: [lost(file)] });
+        gitIn(at.clone, 'update-ref', '-d', 'refs/gritship/base/task-2');
+        const ai = acts({ value: fine });
 
-      await goOn('thing', 2, { root: at.root, models: readers, ask: ai.ask, check: run.check });
+        await goOn('thing', 2, { root: at.root, models: readers, ask: ai.ask, check: run.check });
 
-      expect(ai.jobs[0]?.skill).toBe('forge');
-      expect(ai.jobs[0]?.prompt).toContain(lost(file).said);
-      expect(pushedTo(at)).toBe('');
+        expect(ai.jobs[0]?.skill).toBe(own ? 'review' : 'forge');
+        if (!own) expect(ai.jobs[0]?.prompt).toContain(lost(file).said);
+        expect(pushedTo(at)).toBe('');
+      }
     });
   });
 });

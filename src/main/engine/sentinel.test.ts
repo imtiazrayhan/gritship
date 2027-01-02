@@ -572,6 +572,80 @@ describe('verified repair merges', () => {
     }
   });
 
+  const config = 'vitest.config.ts';
+  const test = 'gritship-regression-9.test.ts';
+  const settings = `It changes the settings of a check, in ${config}.`;
+  const edited = `An existing regression test changed. Review ${test} before release.`;
+  const lost = `A previously released test is missing, changed or did not report a pass. Review ${test}.`;
+  const selection = 'export default { test: { include: ["a.test.ts"] } };\n';
+  it.each([
+    ['settings that it cannot prove harmless', config, selection, [settings], 'routed', true],
+    ['an edited regression test', test, "it('opens', () => {});\n", [edited], 'routed', true],
+    ['an edited released test', test, "it('opens', () => {});\n", [edited, lost], 'routed', true],
+    ['the same in an older PR', test, "it('opens', () => {});\n", [edited, lost], 'older', true],
+    ['the same by area', test, "it('opens', () => {});\n", [edited, lost], 'by area', false],
+    [
+      'the database as well',
+      test,
+      "it('opens', () => {});\n",
+      [
+        edited,
+        'It changes the database, in schema.sql. An undo of the release does not undo that.',
+      ],
+      'routed',
+      false,
+    ],
+  ])(
+    'verifies a complete repair with a hold on %s only without other holds and with full autonomy',
+    async (_, file, after, said, kind, clears) => {
+      const p = archived({ file, before: after.replace(/opens|a\.test/, 'b'), after });
+      const { root, put, made, row, io, remote, recheck } = p;
+      const older = kind === 'older';
+      put(
+        'autonomy',
+        kind === 'by area' ? { mode: 'custom', automatic: ['bugs'] } : { mode: 'full' },
+      );
+      put('board', {
+        tasks: [
+          {
+            ...task,
+            area: 'bugs',
+            repairs: {
+              script: 'test',
+              out: 'Test timed out in runner.test.ts',
+              base: { at, commit: row.base, passed: false },
+            },
+            forged: {
+              ...made,
+              held: said.map((text) => ({ stops: 'release', said: text })),
+              files: [{ path: file, added: 1, removed: 1 }],
+              opened: older ? made.opened : { ...made.opened, routed: row.head },
+            },
+          },
+        ],
+      });
+      if (older)
+        put('activity', {
+          entries: [
+            { did: 'ended', who: 'forge', at, task: task.id, end: 'pushed', pull: row.number },
+          ],
+        });
+      configure('demo', options, root);
+      io.review.mockResolvedValue(reviewed);
+      if (!made.checks?.ran) throw new Error();
+      const check = vi.fn<typeof checkRepair>().mockResolvedValue(made.checks);
+      const run = { ...io, recheck, automatic: () => true, workerStarted, checkRepair: check };
+      for (let n = 0; n < 3 && !remote.merge.mock.calls.length; n++) await refresh('demo', run);
+      const told = p.get().history.map(({ what }) => what);
+      const proven =
+        'Fresh checks and independent review passed for the complete repair on task #1.';
+      expect(told.includes(proven)).toBe(clears);
+      expect(remote.merge).toHaveBeenCalledTimes(clears ? 1 : 0);
+      // No proof about the settings, so the reader judges them as a part of any other change.
+      if (clears) expect(io.review.mock.calls.at(-1)?.[7]).not.toHaveProperty('settings');
+    },
+  );
+
   it.each([
     'billing',
     'absent',
@@ -5680,6 +5754,123 @@ describe('Sentinel in a fully autonomous project', () => {
     expect(get().pulls[0]?.next).toBe('owner');
     expect(get().pulls[0]?.manual).toEqual(
       expect.arrayContaining([flagged, expect.stringContaining('Only you can merge this PR')]),
+    );
+  });
+
+  describe('with a recorded hold', () => {
+    const file = 'gritship-regression-9.test.ts';
+    const settings = 'It changes the settings of a check, in vitest.config.ts.';
+    const altered = `An existing regression test changed. Review ${file} before release.`;
+    const lost = `A previously released test is missing, changed or did not report a pass. Review ${file}.`;
+    const database =
+      'It changes the database, in schema.sql. An undo of the release does not undo that.';
+    /** The complete diff and a new verdict can clear this one, with or without full autonomy. */
+    const long = 'It is too long for the second reader, who was given a part of it.';
+    const current = { ...passed, against: { head, base } };
+    const broken = [{ name: 'test', ok: false, alone: true as const, secs: 1, out: null }];
+    const repairs = { script: 'test', out: null, base: { at, commit: base, passed: false } };
+    const verified = { ...grant, finishRepairs: true, finishVerified: true };
+    /** Each place where the gate reads the holds, and what it decides there without one. */
+    const places: [string, string, object, object, Verdict?][] = [
+      ['it can merge', 'merge', { checks: current }, {}],
+      ['the checks are not of the proposed merge', 'recheck', { checks: undefined }, {}],
+      ['CI is pending', 'wait', { checks: current }, { pr: { ...pr, ci: 'pending' } }],
+      ['a finding is open', 'fix', {}, {}, { ...good, findings: ['Broken URL.'] }],
+      [
+        'the check fails on the default branch too',
+        'wait',
+        { checks: { ...passed, steps: broken } },
+        {},
+      ],
+      ['a correction was made', 'verify', { checks: current }, { attempts: 1 }],
+    ];
+    /** What the gate decides on the PR with these holds. */
+    const decided = async (
+      autonomy: object | undefined,
+      held: string[],
+      [, , edit, flags, verdict = good]: (typeof places)[number],
+    ) => {
+      const p = setup(autonomy);
+      configure('demo', verified, p.root);
+      const change = {
+        ...made,
+        ...edit,
+        ...(held.length && { held: held.map((said) => ({ stops: 'release', said })) }),
+      };
+      const repair = { ...own, id: 2, key: 'check-test', forged: undefined, repairs };
+      p.put('board', { tasks: [{ ...own, forged: change }, repair] });
+      p.io.review.mockResolvedValue(verdict);
+      await p.run();
+      p.mark(flags);
+      return p.get().pulls[0]!;
+    };
+
+    it.each(places)('does not count one on a change to the checks when %s', async (...place) => {
+      const [, next] = place;
+      const free = await decided(undefined, [], place);
+      expect(free.next).toBe(next);
+      for (const held of [[settings], [altered], [lost], [settings, altered, lost]]) {
+        expect(await decided(undefined, held, place), held.join(' ')).toEqual(free);
+        const asked = await decided(byArea, held, place);
+        expect(asked, held.join(' ')).toMatchObject({ next: 'owner', canFix: false });
+        expect(asked.blockers).toEqual(expect.arrayContaining(held));
+      }
+      for (const autonomy of [undefined, byArea]) {
+        const asked = await decided(autonomy, [settings, database], place);
+        expect(asked).toMatchObject({ next: 'owner', canFix: false });
+        expect(asked.blockers).toContain(database);
+        expect(asked.blockers.includes(settings)).toBe(autonomy === byArea);
+      }
+    });
+
+    it('verifies a correction that waits for the complete diff as if it held nothing else', async () => {
+      const place = places.find(([, next]) => next === 'verify')!;
+      const free = await decided(undefined, [long], place);
+      expect(free).toMatchObject({ next: 'verify', blockers: [long] });
+      expect(await decided(undefined, [settings, long], place)).toEqual(free);
+      expect(await decided(byArea, [settings, long], place)).toMatchObject({ next: 'owner' });
+    });
+
+    it.each(['full', 'by area'])(
+      'merges a change to the checks without the owner only in %s',
+      async (kind) => {
+        const { put, remote, recheck, tick } = setup(kind === 'full' ? undefined : byArea);
+        const held = [settings, altered, lost].map((said) => ({ stops: 'release', said }));
+        put('board', { tasks: [{ ...own, forged: { ...made, checks: undefined, held } }] });
+        for (let n = 0; n < 3 && !remote.merge.mock.calls.length; n++) await tick();
+        expect(recheck).toHaveBeenCalledTimes(kind === 'full' ? 1 : 0);
+        expect(remote.merge).toHaveBeenCalledTimes(kind === 'full' ? 1 : 0);
+      },
+    );
+
+    it.each([
+      ['full', [settings], grant],
+      ['full', [settings, long], verified],
+      ['by area', [settings], grant],
+    ])(
+      'gives a held change to the checks its own turn in the queue only in full (%s, %j)',
+      async (kind, said, rules) => {
+        const p = setup(kind === 'full' ? undefined : byArea);
+        configure('demo', rules, p.root);
+        const later: Remote = { ...pr, number: 13, branch: 'gritship/task-2', head: merged };
+        const second = {
+          ...own,
+          id: 2,
+          key: 'second',
+          forged: {
+            ...made,
+            branch: later.branch,
+            pushed: { ok: true, at, commit: later.head, base: 'main' },
+            opened: { ok: true, at, number: later.number, routed: later.head },
+          },
+        };
+        const held = said.map((text) => ({ stops: 'release', said: text }));
+        p.put('board', { tasks: [{ ...own, forged: { ...made, held } }, second] });
+        p.remote.list.mockResolvedValue([pr, later]);
+        p.remote.view.mockImplementation(async (n?: number) => (n === 13 ? later : pr));
+        await p.tick();
+        expect(p.remote.diff.mock.calls[0]?.[0].number).toBe(kind === 'full' ? 12 : 13);
+      },
     );
   });
 
