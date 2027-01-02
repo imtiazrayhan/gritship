@@ -71,19 +71,24 @@ export function App() {
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
-  const ask = useCallback(async (what: ToolRequest) => {
-    setAsking(what);
+  const latest = useRef(0);
+  const ask = useCallback(async (what: ToolRequest | 'refresh') => {
+    const turn = ++latest.current;
+    // A background refresh leaves the controls available. A later request takes its place.
+    setAsking(what === 'refresh' ? null : what);
     setFault(null);
     try {
       const tools = window.gritship.ai;
       if (what === 'enableCodex' || what === 'disableCodex') {
         await tools.codex(what === 'enableCodex');
+        if (turn !== latest.current) return;
       }
-      setFresh(await (what === 'test' ? tools.testAgy() : tools.state()));
+      const now = await (what === 'test' ? tools.testAgy() : tools.state());
+      if (turn === latest.current) setFresh(now);
     } catch (error) {
-      setFault(`The tools could not be checked: ${words(error)}`);
+      if (turn === latest.current) setFault(`The tools could not be checked: ${words(error)}`);
     } finally {
-      setAsking(null);
+      if (turn === latest.current) setAsking(null);
     }
   }, []);
   const load = useCallback(async () => {
@@ -140,13 +145,10 @@ export function App() {
       .known()
       .then(setUsage)
       .catch(() => {});
-    // What a tool says of its weekly limit changes with each job, so each look at the screen
-    // asks again. Without an answer, the screen keeps what it had.
-    void window.gritship.ai
-      .state()
-      .then(setFresh)
-      .catch(() => {});
-  }, [answered, route?.at]);
+    // Weekly limits can change with each job. On entry, refresh only if a check or test
+    // isn't already bringing back a new answer.
+    if (asking === null) void ask('refresh');
+  }, [answered, route?.at, ask]);
   useArrival(route && screenOf(route));
 
   const activeProject =
