@@ -2,8 +2,14 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { initiativeOf } from '../../shared/initiative';
 import { criteriaOf } from '../../shared/verification';
-import { passedScripts, publication, repairsCheck } from '../../shared/repairs';
-import type { Task, Worker } from '../../shared/board';
+import {
+  few,
+  judgedByGitHub,
+  passedScripts,
+  publication,
+  repairsCheck,
+} from '../../shared/repairs';
+import type { Step, Task, Worker } from '../../shared/board';
 import type { Request, Sentinel, Verdict } from '../../shared/sentinel';
 import { isRecord } from './ask';
 import { checkedBase, followed, forged, known as board, mending, rechecked } from './board';
@@ -34,6 +40,7 @@ import {
   blockedByCheck,
   due,
   entry,
+  fromGitHub,
   linked,
   mayRepair,
   preview,
@@ -112,6 +119,13 @@ export function configure(value: unknown, next: unknown, root = projectsRoot) {
   const { folder } = locate(value, root);
   savePolicy(folder, next);
   return known(value, root);
+}
+
+/** Names the checks that count because GitHub ran them, as the end of a line in the history. */
+function credit(steps: readonly Step[], taken: readonly string[]) {
+  const names = steps.filter((s) => judgedByGitHub(s, taken)).map((s) => s.name);
+  if (!names.length) return '';
+  return ` GitHub ran the check${names.length > 1 ? 's' : ''} ${few(names)}, which this Mac cannot judge.`;
 }
 
 // Store neither the PR body nor the patch. A change in intent also invalidates a
@@ -1169,6 +1183,9 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
 
   async function merge(item: RecordOfPull, pr: Remote, origin: string, finishing = false) {
     const linkedTask = linked(pr, tasks());
+    const checks = linkedTask && publication(linkedTask)?.checks;
+    const credited =
+      linkedTask && checks?.ran ? credit(checks.steps, fromGitHub(pr, linkedTask, tasks())) : '';
     // A crash or lost response cannot repeat an unattended write. Leave the
     // hold in place until the PR disappears or the owner explicitly resumes it.
     item.held = true;
@@ -1178,7 +1195,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       pr,
       finishing
         ? 'Sentinel verified a low-risk repair and requested a merge into ' + pr.target + '.'
-        : origin + ' requested a merge into ' + pr.target + '.',
+        : origin + ' requested a merge into ' + pr.target + '.' + credited,
     );
     checkpoint();
     check();
@@ -1382,7 +1399,17 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
   const landed = new Set<number>();
   async function scan(after?: string): Promise<void> {
     busy.set(folder, 'Checking GitHub');
-    const rows = await remote.list();
+    const unjudged = tasks().flatMap((task) => {
+      const made = publication(task);
+      return !task.closed &&
+        made?.opened?.ok &&
+        !made.opened.end &&
+        made.checks?.ran &&
+        made.checks.steps.some((s) => !s.ok && s.alone)
+        ? [made.opened.number]
+        : [];
+    });
+    const rows = await remote.list(new Set(unjudged));
     check();
     // Wait for GitHub to show the merge. Never keep writing on a stale or unexpected base.
     if (after && rows.some((pr) => landed.has(pr.number) || (pr.main && pr.base !== after))) {

@@ -4,6 +4,7 @@ import { waitingForStep } from '../../shared/initiative';
 import {
   affectedByCheck,
   apart,
+  judgedByGitHub,
   publication,
   repairCauses,
   repairedAt,
@@ -68,11 +69,20 @@ export function mayRepair(folder: string, policy: Policy, managed: Entry['manage
   );
 }
 
+/** The checks for which GitHub's own run on the exact head of a PR counts. Green CI also means
+ * that no checks of this Mac stand in for it. A repair has to pass its check on this Mac. */
+export function fromGitHub(pr: PullRequest, task: Task, tasks: readonly Task[]) {
+  return pr.ci === 'passed'
+    ? (pr.ran ?? []).filter((name) => !repairsCheck(task, name, pr.base, tasks))
+    : [];
+}
+
 function missingEvidence(
   saved: RecordOfPull,
   task: Task,
   managed: Entry['managed'],
   alone: boolean,
+  taken: readonly string[],
 ) {
   if (!managed || !task.forged?.ok) return false;
   const checks = publication(task)?.checks;
@@ -84,7 +94,11 @@ function missingEvidence(
     (!current &&
       (managed === 'existing' || !!review?.owner || (alone && !!saved.unverifiedRepair))) ||
     focusedSteps(task.done).some(
-      (name) => !current || !checks.steps.some((s) => s.name === name && s.ok && !s.empty),
+      (name) =>
+        !current ||
+        !checks.steps.some(
+          (s) => s.name === name && ((s.ok && !s.empty) || judgedByGitHub(s, taken)),
+        ),
     )
   );
 }
@@ -145,9 +159,16 @@ export function blockedByCheck(
   return affectedByCheck(tasks, previews);
 }
 
-function baseline(saved: RecordOfPull, failed: Step[], tasks: readonly Task[], task: Task) {
+function baseline(
+  saved: RecordOfPull,
+  failed: Step[],
+  tasks: readonly Task[],
+  task: Task,
+  taken: readonly string[],
+) {
   const { pr } = saved;
-  const affected = [...failed, ...sharedChecks(saved).map((name) => ({ name }))];
+  const shared = sharedChecks(saved).filter((name) => !taken.includes(name));
+  const affected = [...failed, ...shared.map((name) => ({ name }))];
   if (!affected.length || !task.forged?.ok) return;
   const broken = tasks.some(
     ({ repairs, closed }) =>
@@ -203,13 +224,15 @@ export function preview(
   const checks = made.checks;
   if (checks?.marks || (checks?.ran && checks.workflow)) return;
   const alone = unattended(folder, policyOf(folder), managed);
-  const missing = missingEvidence(saved, task, managed, alone);
+  const taken = managed ? fromGitHub(pr, task, tasks) : [];
+  const missing = missingEvidence(saved, task, managed, alone, taken);
   const steps = checks?.ran ? checks.steps : [];
   if (steps.some((s) => s.empty || (!s.ok && !s.alone))) return;
-  const failed = steps.filter((s) => !s.ok);
+  const judged = steps.filter((s) => judgedByGitHub(s, taken));
+  const failed = steps.filter((s) => !s.ok && !judged.includes(s));
   const extra = focusedSteps(task.done);
   let focused = false;
-  const base = baseline(saved, failed, tasks, task);
+  const base = baseline(saved, failed, tasks, task, taken);
   if (base) {
     const { broken, repaired } = base;
     // Don't spend a sandbox run per PR rediscovering a known failure on this exact base.
@@ -225,12 +248,14 @@ export function preview(
   const against = checks?.ran && checks.against;
   const stale = against && (against.head !== pr.head || against.base !== pr.base);
   // A new base invalidates the old pass, but cannot lift an independent release hold.
-  const recoverable = missingRegression(task) && made.held?.every(regressionHold);
+  const said = apart(judged);
+  const holds = made.held?.filter((h) => !said || h.stops !== 'release' || h.said !== said);
+  const recoverable = missingRegression(task) && holds?.every(regressionHold);
   if (
     !failed.length &&
     ((!stale && !missing && !recoverable && !reviewing && !saved.failure && !saved.pendingChecks) ||
       (saved.sensitive && !repairForReview) ||
-      (made.held?.length && !recoverable))
+      (holds?.length && !recoverable))
   )
     return;
   const required = focused
@@ -240,7 +265,7 @@ export function preview(
         ...(checks?.ran ? checks.left : []),
         ...extra,
         ...sharedChecks(saved),
-      ];
+      ].filter((name) => !judged.some((s) => s.name === name));
   return {
     id: task.id,
     at: made.at,
@@ -248,6 +273,7 @@ export function preview(
     steps,
     broken: !!base?.broken && !focused,
     required,
+    taken: focused ? [] : taken,
     focused,
     previous: checks?.at,
     key: base?.repaired ?? checks?.at ?? made.at,
@@ -396,7 +422,6 @@ export function entry(
     against || (made?.ok && made.checks?.ran && made.checks.steps.some((s) => !s.ok && s.alone));
   const managed = task && manages(folder, task, saved);
   const alone = unattended(folder, policy, managed);
-  const needsChecks = task && missingEvidence(saved, task, managed, alone);
   const repairForReview = mayRepair(folder, policy, managed);
   const retry =
     task && preview(folder, saved, tasks, false, task, release, managed, repairForReview);
@@ -445,6 +470,16 @@ export function entry(
     review &&
     !review.findings.length &&
     (!review.owner || saved.behindOnly || repairForReview);
+  const correction =
+    review &&
+    (review.findings.length ||
+      (pr.ci === 'failed' && !pr.ciUnavailable) ||
+      pr.merge === 'conflicts' ||
+      needsEdits);
+  // GitHub ran nothing on the commit that an edit would make. Forge cannot publish that commit
+  // while a check fails here, so a PR that needs an edit still waits for the shared repair.
+  const taken = managed && !correction && !update ? fromGitHub(pr, task, tasks) : [];
+  const needsChecks = task && missingEvidence(saved, task, managed, alone, taken);
   let mayCorrect = false;
   let repairable = false;
   let owner = false;
@@ -509,8 +544,13 @@ export function entry(
           ? 'The local correction is waiting for a shared check to pass on the default branch.'
           : 'A local correction is still pending. The published revision cannot be merged.',
       );
-    for (const hold of made.held ?? []) blockers.push(hold.said);
     const checks = made.checks;
+    const steps = checks?.ran ? checks.steps : [];
+    const failed = steps.filter((s) => !s.ok && !judgedByGitHub(s, taken));
+    const shared = steps.some((s) => !s.ok && s.alone) && apart(steps);
+    for (const hold of made.held ?? [])
+      if (failed.length || hold.stops !== 'release' || hold.said !== shared)
+        blockers.push(hold.said);
     if (saved.failure)
       blockers.push(
         failedRepair
@@ -534,7 +574,8 @@ export function entry(
       checks.marks ||
       checks.left.length ||
       !checks.steps.length ||
-      checks.steps.some((s) => !s.ok || s.empty) ||
+      failed.length ||
+      checks.steps.some((s) => s.empty) ||
       (checks.workflow && checks.workflow.status !== 'passed')
     )
       blockers.push('Local checks are incomplete or failing.');
@@ -550,10 +591,7 @@ export function entry(
       !!reviewed &&
       !reread &&
       (repairForReview || (!manual.length && !saved.sensitive));
-    const shared = checks?.ran && checks.steps.some((s) => !s.ok && s.alone) && apart(checks.steps);
-    const steps = checks?.ran ? checks.steps : [];
-    const failed = steps.filter((s) => !s.ok);
-    const base = baseline(saved, failed, tasks, task);
+    const base = baseline(saved, failed, tasks, task, taken);
     sharedWait = !!(
       policy.mode === 'autonomous' &&
       managed &&
@@ -629,12 +667,6 @@ export function entry(
       manual.push('Automatic merges require PR routing and auto-deploy without a live script.');
     }
   }
-  const correction =
-    review &&
-    (review.findings.length ||
-      (pr.ci === 'failed' && !pr.ciUnavailable) ||
-      pr.merge === 'conflicts' ||
-      needsEdits);
   const full = autonomyOf(folder)?.mode === 'full';
   const temporary = !!(
     saved.interruptions &&
