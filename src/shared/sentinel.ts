@@ -192,6 +192,8 @@ export interface Entry extends PullRequest {
   managed?: 'routed' | 'existing';
   recovered?: true;
   automaticFix?: boolean;
+  /** Failed CI on GitHub is the only reason for a correction. */
+  ciOnly?: true;
   resuming?: true;
   shared?: true;
   retrying?: true;

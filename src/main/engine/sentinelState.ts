@@ -48,6 +48,10 @@ export interface RecordOfPull {
   baseChanged?: true;
   /** The base moved and neither the diff checks nor the reader found any other reason to stop. */
   behindOnly?: true;
+  /** The branch does not have the whole default branch, whatever else the review says. */
+  behind?: true;
+  /** The head with failed CI for which the worker found nothing to correct. */
+  nothingToFix?: string;
   sensitive?: true;
   reviewedChecks?: string;
   focused?: 'attempted' | 'passed' | 'reviewed';
@@ -173,6 +177,8 @@ function record(v: unknown) {
     (v.retried !== undefined && !isDate(v.retried)) ||
     (v.baseChanged !== undefined && v.baseChanged !== true) ||
     (v.behindOnly !== undefined && (v.behindOnly !== true || !verdict(v.review))) ||
+    (v.behind !== undefined && v.behind !== true) ||
+    (v.nothingToFix !== undefined && !oid(v.nothingToFix)) ||
     (v.sensitive !== undefined && v.sensitive !== true) ||
     (v.reviewedChecks !== undefined && !isDate(v.reviewedChecks)) ||
     (v.focused !== undefined &&

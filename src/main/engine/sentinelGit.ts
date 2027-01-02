@@ -732,6 +732,7 @@ function comparison(
   return {
     patch: safe,
     owner: result.behind_by !== 0 || inspect,
+    ...(count(result.behind_by) && result.behind_by > 0 && { behind: true as const }),
     ...(!inspect &&
       count(result.behind_by) &&
       result.behind_by > 0 && { behindOnly: true as const }),

@@ -188,6 +188,9 @@ function current(remote: Remote, tasks: Task[], old?: RecordOfPull): RecordOfPul
     // A new base leaves the worker's branch as it was. A change in intent is new
     // input for the worker, so it still goes on without the delay.
     ...(sameHead && old.context === context && old.retryAfter && { retryAfter: old.retryAfter }),
+    ...(sameHead &&
+      old.context === context &&
+      old.nothingToFix && { nothingToFix: old.nothingToFix }),
     ...(sameHead && old.confirmedBase && { confirmedBase: old.confirmedBase }),
     ...(sameHead && old.publishedFix && { publishedFix: old.publishedFix }),
     ...(sameHead && old.pr.base !== pr.base && { baseChanged: true as const }),
@@ -371,6 +374,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     delete item.review;
     delete item.problem;
     delete item.behindOnly;
+    delete item.behind;
     delete item.sensitive;
     delete item.unverifiedRepair;
     delete item.revalidated;
@@ -478,6 +482,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       if (proof && proof.ran && proof.against?.head === pr.head && proof.against.base === pr.base)
         item.reviewedChecks = proof.at;
       if (diff.behindOnly && !owner && !unseen) item.behindOnly = true;
+      if (diff.behind) item.behind = true;
       const verdict = item.behindOnly ? describe(item).review! : item.review;
       const next = scheduled && verdict.owner && !item.sensitive && candidate(item);
       log(
@@ -993,7 +998,10 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
             ? 'Retrying the correction.'
             : 'The shared checks passed. Retrying the correction on the repaired base.'
           : update
-            ? origin + ' requested an update to the repaired base.'
+            ? origin +
+              (item.nothingToFix
+                ? ' requested an update from the default branch.'
+                : ' requested an update to the repaired base.')
             : origin +
               ' requested a correction from ' +
               (task.worker === 'forge' ? 'Forge.' : 'Beacon.')) + credited,
@@ -1155,6 +1163,10 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
           if (resume) delete item.resumedBase;
           retryLater(item);
         } else resumed(item);
+        // Asking again would get the same answer. A limit of the AI or a failed run is none.
+        const stop = changed && changed.ok && !changed.repair && changed.unrevised?.stop;
+        if (now.ciOnly && !update && (stop === 'same' || stop === 'blocked') && alone(item))
+          item.nothingToFix = pr.head;
         item.stopped = new Date().toISOString();
         stopped = pr.number;
         log(

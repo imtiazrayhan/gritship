@@ -496,21 +496,31 @@ export function entry(
     saved.failure?.shared && repairsCheck(task, saved.failure.script, pr.base, tasks);
   const failedOnMerge = saved.failure && (!saved.failure.shared || failedRepair);
   const needsEdits = fixRegression || needsEvidence || failedOnMerge || !!pending;
+  const ciOnly =
+    pr.ci === 'failed' &&
+    !pr.ciUnavailable &&
+    review &&
+    !review.findings.length &&
+    pr.merge !== 'conflicts' &&
+    !needsEdits;
+  // The worker saw what failed on this head, so only another head or base can change its answer.
+  const unchanged = alone && ciOnly && saved.nothingToFix === pr.head;
   // What GitHub failed can be the check that this Mac cannot judge. An update has nobody look for it.
   const unseen =
     pr.ci === 'failed' &&
     made?.ok &&
     made.checks?.ran &&
     made.checks.steps.some((s) => judgedByGitHub(s, left));
-  const update =
-    rechecked &&
-    !independent &&
-    !needsEdits &&
-    !unseen &&
-    (insteadOfCi ? saved.behindOnly : outdated(saved)) &&
-    review &&
-    !review.findings.length &&
-    (!review.owner || saved.behindOnly || repairForReview);
+  const update = unchanged
+    ? saved.behind || saved.behindOnly || pr.merge === 'behind'
+    : rechecked &&
+      !independent &&
+      !needsEdits &&
+      !unseen &&
+      (insteadOfCi ? saved.behindOnly : outdated(saved)) &&
+      review &&
+      !review.findings.length &&
+      (!review.owner || saved.behindOnly || repairForReview);
   let mayCorrect = false;
   let repairable = false;
   let owner = false;
@@ -743,9 +753,16 @@ export function entry(
     pr.approval !== 'changes' &&
     pr.approval !== 'unknown'
   );
-  const canUpdate = update && editable && !blockers.length;
+  const canUpdate = update && editable && (unchanged || !blockers.length);
   const canFix = !!(correction && editable && !update && !reread);
-  if (update) blockers.push('Update the branch with the repaired base before merging.');
+  if (unchanged)
+    blockers.push(
+      'The worker found nothing to correct. ' +
+        (update
+          ? 'Update the branch from the default branch.'
+          : 'Sentinel waits until the branch or the default branch changes.'),
+    );
+  else if (update) blockers.push('Update the branch with the repaired base before merging.');
   if ((correction || update) && exhausted && !waitingForBase)
     blockers.push(
       attempts > 2
@@ -777,7 +794,8 @@ export function entry(
       }[pr.merge],
     );
   if (!pr.method) blockers.push('No supported merge method is enabled.');
-  const automaticFix = mayCorrect && (canFix || canUpdate);
+  const correctable = mayCorrect && (canFix || canUpdate);
+  const automaticFix = correctable && (!unchanged || canUpdate);
   const changeStrategy =
     !resume && additional && automaticFix && Date.parse(saved.stopped!) + 30 * 60_000 > Date.now();
   const delayed = changeStrategy || (temporary && waiting(saved, true));
@@ -840,6 +858,7 @@ export function entry(
       )
         return 'wait';
       if (automaticFix) return waiting(saved, full) ? 'wait' : canUpdate ? 'update' : 'fix';
+      if (correctable) return 'wait';
       if (retry && due(saved, retry, full || temporary)) return 'recheck';
       if (sharedWait && !exhausted) return 'wait';
       if (!manual.length && !blockers.length) return 'merge';
@@ -967,6 +986,7 @@ export function entry(
     ...(managed && { managed }),
     ...(managed && saved.recovered && { recovered: true as const }),
     ...(automaticFix && { automaticFix: true }),
+    ...(ciOnly && { ciOnly: true as const }),
     ...(resume && automaticFix && { resuming: true as const }),
     ...(needsChecks && retry && { needsChecks: true }),
     ...(retry?.focused
