@@ -1066,6 +1066,24 @@ describe('openDesk', () => {
     });
   });
 
+  it('says where to verify a page that would restart automatic releases', async () => {
+    const services = { github: false, gmail: false, speed: false };
+    const release = { on: false, url: null, script: 'test:live' };
+    const speed = async () => ({ ok: false, why: 'verify', services, release });
+    const desk = openDesk(project, app({ services: { speed } }));
+    desk.listen(() => {});
+
+    desk.acts.speed(true, 'https://thing.example/');
+    await settle();
+
+    const said = desk.now().said.services;
+    expect(said?.at).toBe('speed');
+    expect(said?.text).toContain('automatic releases');
+    expect(said?.text).toContain('Settings → Project');
+    expect(said?.text).toContain('"Live website URL"');
+    expect(said?.text).toContain('"Save URL"');
+  });
+
   it('keeps a refusal that comes after its screen was left, until the user saw it', async () => {
     const presses: [keyof Said, Place, (desk: Desk) => void][] = [
       ['task', { on: 'task', id: 1 }, ({ acts }) => acts.forge(1, 'code')],

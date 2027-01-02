@@ -39,6 +39,7 @@ import { refusal as unkept } from './owning';
 import { makerOf, refusal } from './planning';
 import { trouble } from './reading';
 import type { Place } from './route';
+import { VERIFY } from './serving';
 import { refusal as unmarked, unopened, unsent } from './signaling';
 import { idle, timed, type Timer } from './steering';
 import { forget } from './typed';
@@ -1001,7 +1002,10 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
           const did = await app.services.speed(name, on, url);
           // It can save the address of the live page, which the release uses too.
           take({ services: did.services, release: did.release });
-          if (!did.ok) say('services', { at: 'speed', text: unturned(did.why) });
+          if (!did.ok) {
+            const message = did.why === 'verify' ? VERIFY : unturned(did.why);
+            say('services', { at: 'speed', text: message });
+          }
         },
       ),
     // The numbers of the agents only grow, and the newest one stands last.

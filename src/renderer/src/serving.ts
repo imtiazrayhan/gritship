@@ -65,9 +65,13 @@ export function sameAddress(closed: boolean): string {
 /** The same, said in the part "Release". */
 export const SAME_AS_SPEED = 'The part "Page speed" uses the same address.';
 
+const SAVE_URL =
+  'In Settings → Project, enter the address in "Live website URL" and click "Save URL".';
+
 /** Said when the address at the page speed switch is locked and empty. */
-export const LOST =
-  'Radar needs a live page to measure. In Settings → Project, enter the address in "Live website URL" and click "Save URL".';
+export const LOST = `Radar needs a live page to measure. ${SAVE_URL}`;
+
+export const VERIFY = `GritShip must verify this page to resume automatic releases. ${SAVE_URL}`;
 
 /** Said above the agents of the user while a service is on: what the choice for each of them means. */
 export const READS: Record<Source, string> = {

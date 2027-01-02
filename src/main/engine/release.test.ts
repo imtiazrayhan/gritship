@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { saveAutonomy } from './autonomy';
+import { autonomyOf, saveAutonomy } from './autonomy';
 import { stopScope, withScope } from './exec';
 import { only } from './outer';
 import {
@@ -139,10 +139,16 @@ describe('the release switch', () => {
     saveAutonomy(folder, { mode: 'full' });
     fs.writeFileSync(file, JSON.stringify({ on: false, url: null, script: 'test:live' }));
     expect(known('thing', root).on).toBe(false);
-    expect(namePage(folder, url)).toBe(false);
-    expect((await setUrl('thing', url, { root })).release.on).toBe(false);
+    expect(namePage(folder, url)).toBe('verify');
+    const failed = await setUrl('thing', url, { root, look: page(false).look });
+    expect(failed).toMatchObject({ ok: false, why: 'down', release: { on: false, url: null } });
     expect(choose('thing', '', root).release.on).toBe(false);
     expect(known('thing', root).on).toBe(false);
+
+    // Removing the script suspended releases. A URL alone cannot lift that hold.
+    const saved = await setUrl('thing', url, { root, look: page().look });
+    expect(saved).toEqual({ ok: true, release: { on: false, url } });
+    expect(known('thing', root)).toEqual(saved.release);
   });
 
   it('does not restore a revoked grant when an earlier URL check completes', async () => {
@@ -806,6 +812,50 @@ describe('online', () => {
 });
 
 describe('setUrl', () => {
+  it('checks the page before a live script can resume automatic releases', async () => {
+    const { root, file, saved } = projects();
+    const folder = path.dirname(file);
+    saveAutonomy(folder, { mode: 'full' });
+    choose('thing', 'test:live', root);
+    const before = saved();
+    const held = { on: false, url: null, script: 'test:live' };
+    expect(known('thing', root)).toEqual(held);
+
+    const down = page(false);
+    const failed = await setUrl('thing', ' thing.example ', { root, look: down.look });
+    expect(down.asked).toEqual(['https://thing.example/']);
+    expect(failed).toEqual({ ok: false, why: 'down', release: held });
+    expect(saved()).toEqual(before);
+    expect(known('thing', root)).toEqual(held);
+    expect(autonomyOf(folder)).toEqual({ mode: 'full' });
+
+    const live = page();
+    const retry = await setUrl('thing', ' thing.example ', { root, look: live.look });
+    expect(live.asked).toEqual(['https://thing.example/']);
+    // The URL restores the owner's existing permission without granting releases in Standard.
+    expect(saved()).toEqual({ ...held, url: 'https://thing.example/' });
+    expect(retry).toEqual({
+      ok: true,
+      release: { on: true, url: 'https://thing.example/', script: 'test:live' },
+    });
+    expect(retry.release).toEqual(known('thing', root));
+    expect(autonomyOf(folder)).toEqual({ mode: 'full' });
+  });
+
+  it('saves a page without a check when the policy keeps releases off', async () => {
+    const { root, file } = projects();
+    saveAutonomy(path.dirname(file), { mode: 'custom', automatic: [] });
+    choose('thing', 'test:live', root);
+    const down = page(false);
+
+    const did = await setUrl('thing', 'thing.example', { root, look: down.look });
+    expect(down.asked).toEqual([]);
+    expect(did).toEqual({
+      ok: true,
+      release: { on: false, url: 'https://thing.example/', script: 'test:live' },
+    });
+  });
+
   it('saves or clears the live website URL without toggling auto-deploy, and verifies when on', async () => {
     const { root } = projects();
 
