@@ -194,7 +194,8 @@ export function TaskScreen({
   const who = worker === 'beacon' ? 'Beacon' : 'Forge';
   // Beacon content work and Forge code work run in independent slots so neither blocks the other.
   // A change stays with the agent that made it, also when its task became one for the other.
-  const atWork = beacon?.work?.task === id ? 'beacon' : forge.task === id ? 'forge' : makerOf(task);
+  const maker = task.forged?.ok ? makerOf(task) : worker;
+  const atWork = beacon?.work?.task === id ? 'beacon' : forge.task === id ? 'forge' : maker;
   const active = atWork === 'beacon' ? (beacon?.work ?? { task: null, step: null }) : forge;
   // A change of the user is quick, and one goes on at a time.
   const locked = doing.task !== undefined;
@@ -209,6 +210,7 @@ export function TaskScreen({
     worker,
     one: investigation,
     at: active.task,
+    workerAt: worker === 'beacon' ? busy.beaconWork : busy.forge,
     stop: dependency ?? stopped(ai, busy.reading, worker),
     locked: locked || !!dependency || (approval && edit !== null),
     start: () => (worker === 'beacon' ? acts.beaconWork(id) : acts.forge(id, 'code')),
@@ -218,7 +220,7 @@ export function TaskScreen({
     if (locked) return 'Saving changes to the board…';
     if (edit) return 'Save or cancel your edits before approving.';
     if (smith.stop) return smith.stop;
-    if (active.task !== null) return refusal('busy', String(active.task), worker);
+    if (smith.workerAt !== null) return refusal('busy', String(smith.workerAt), worker);
     return (
       `Review the proposal first. Approval starts ${who} on this task only. ` +
       (release?.on
