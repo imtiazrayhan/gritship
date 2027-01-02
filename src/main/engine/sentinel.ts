@@ -1026,6 +1026,8 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
               (task.worker === 'forge' ? 'Forge.' : 'Beacon.')) + credited,
       );
       checkpoint();
+      const [line] = state.history;
+      let nobody: string | undefined;
       // The worker cannot ask GitHub. What a check printed is for this job alone and never saved.
       const ci = !update && pr.ci === 'failed' && !pr.ciUnavailable ? await remote.failed(pr) : [];
       const result = await (io.repair ?? repairPull)(
@@ -1035,6 +1037,19 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
           head: pr.head,
           ...(now.managed === 'existing' && { existing: true as const }),
           ...(taken.length && { taken }),
+          // Only the worker finds out whether anything is left to ask an AI.
+          unasked: (why) => {
+            nobody = why;
+            if (!why) busy.set(folder, 'Continuing the correction of #' + pr.number);
+            if (!line || (resume && !why)) return;
+            line.what =
+              why ??
+              origin +
+                (automatic ? ' continues' : ' continued') +
+                ' the finished correction that waited on this Mac.' +
+                credited;
+            checkpoint();
+          },
           verify: async (used) => {
             if (!active(task.worker)) return false;
             const latest = await remote.view(pr.number);
@@ -1160,7 +1175,8 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
           changed.checks?.ran &&
           changed.checks.steps.filter((s) => !s.ok && !judgedByGitHub(s, taken)).map((s) => s.name);
         const why =
-          failed && failed.length
+          nobody ??
+          (failed && failed.length
             ? 'The local correction for task #' +
               task.id +
               ' did not pass ' +
@@ -1173,7 +1189,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
                 changed.unrevised.detail === incompleteCorrection
                 ? 'Correction incomplete on task #' + task.id + '. The published PR is unchanged.'
                 : 'No new revision was confirmed for task #' + task.id + '.'
-              : 'Correction could not start. ' + (result.detail ?? result.why);
+              : 'Correction could not start. ' + (result.detail ?? result.why));
         if (!automatic) throw new Error(why);
         check();
         if (!result.ok && result.why === 'busy' && repairs) {
@@ -1188,11 +1204,12 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
           item.nothingToFix = pr.head;
         item.stopped = new Date().toISOString();
         stopped = pr.number;
-        log(
-          state,
-          pr,
-          item.interruptions ? 'The worker is busy. Sentinel will retry automatically.' : why,
-        );
+        if (!nobody)
+          log(
+            state,
+            pr,
+            item.interruptions ? 'The worker is busy. Sentinel will retry automatically.' : why,
+          );
         advanced = true;
         checkpoint();
         return;

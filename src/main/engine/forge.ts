@@ -2344,10 +2344,11 @@ const localObjects = {
   env: { GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
 };
 
-async function mergeTree(clone: string, base: string, head: string) {
+/** `from` is what both sides began from. git finds that by itself only between two commits. */
+async function mergeTree(clone: string, base: string, head: string, from?: string) {
   const merge = await inClone(
     clone,
-    ['merge-tree', '--write-tree', base, head],
+    ['merge-tree', '--write-tree', ...(from ? ['--merge-base=' + from] : []), base, head],
     120_000,
     localObjects,
   );
@@ -2373,8 +2374,14 @@ interface Correction {
   found: readonly string[];
   /** The checks that failed on GitHub for `head`. They are for the jobs alone, and nothing keeps them. */
   ci?: readonly FailedCheck[];
+  /** Called when no AI is asked for a correction: with the reason, or without one when a finished
+   * correction that stayed on this Mac goes on. */
+  unasked?: (why?: string) => void;
   allowed: () => boolean;
 }
+
+/** A correction that did not get to its push. */
+type Unsent = Made & { repair: NonNullable<Made['repair']> };
 
 /** True when no owner looks at what a change does to the checks. With words of strangers in the
  * request each hold on the change counts also with full autonomy: there the worker gets the holds to
@@ -2416,6 +2423,88 @@ export function verifiedCorrection(task: Task, taken: readonly string[] = [], un
     settled(candidate.review, candidate.repair.tree) &&
     passedScripts(checks, [...required, ...focusedSteps(task.done)], taken)
   );
+}
+
+/** The recorded holds on a change that still count, with what the project and the owner say now. */
+async function standingHolds(
+  folder: string,
+  work: string,
+  task: Task,
+  change: Made,
+  tasks: readonly Task[],
+): Promise<Held[]> {
+  const unattended = selfJudged(folder, task);
+  const old = stillHeld(change.held, unattended).filter(
+    (h) => !releasedHold(h) && !(unattended && changesDatabase(h)),
+  );
+  // The owner can have approved a package since, and then no worker is asked to take it out.
+  const seen =
+    unattended && old.some(bringsPackages) && (await sight(folder, work, task, change, unattended));
+  const holds = seen
+    ? [...old.filter((h) => !bringsPackages(h)), ...weigh(seen.change).filter(bringsPackages)]
+    : old;
+  // The recorded one can name a test that the change never had, and no correction brings that back.
+  if (change.held?.some(releasedHold)) {
+    const admin = adminOf(cloneOf(folder), task.id);
+    const lost = await unkept(admin, work, task.id, change.checks, tasks, unattended);
+    if (lost) holds.push(notKept(lost.file));
+  }
+  return holds;
+}
+
+/**
+ * What is known against a correction that stayed on this Mac, or nothing: then only its checks, its
+ * reading or its push are missing. `found` is what a worker can do better the next time. `waits` is
+ * what neither an AI nor another run of the checks changes.
+ */
+async function against(
+  folder: string,
+  work: string,
+  task: Task,
+  kept: Unsent,
+  base: string,
+): Promise<{ found: string[]; waits?: string } | undefined> {
+  const { checks, pushed, review } = kept;
+  const last = lastReading(review);
+  const failed = failedOf(checks);
+  const found: string[] = [];
+  if (failed)
+    found.push(`The check ${failed.name} failed on it.\n${lines(redact(failed.out ?? ''), 4000)}`);
+  if (last?.read)
+    found.push(
+      ...last.found,
+      ...(last.criteria ?? [])
+        .filter((row) => row.status !== 'supported')
+        .map((row) => `${row.criterion} ${row.evidence}`),
+    );
+  else if (review?.read) found.push(...(review.left ?? []).map((n) => review.found[n - 1] ?? ''));
+  if (pushed?.ok === false && pushed.why === 'secret')
+    found.push(`It has ${pushed.detail}, which must not leave this Mac.`);
+  const shared = checks?.ran && apart(checks.steps);
+  const holds = (await standingHolds(folder, work, task, kept, tasksIn(folder))).filter(
+    (h) => h.said !== shared,
+  );
+  // As with a change that has no pull request yet: no owner looks at it in full autonomy, so the
+  // worker does without what holds it.
+  if (autonomyOf(folder)?.mode === 'full')
+    found.push(...holds.map((h) => finding(h, task, kept, work)));
+  if (found.length) return { found };
+  if (holds[0]) return { found, waits: holds[0].said };
+  // The same files on the same base give the same end. A check that fails without the change too is
+  // no such end: Sentinel asks again when that one is repaired.
+  const clean = { ...task, forged: { ...kept, held: [] } };
+  if (
+    kept.repair.base === base &&
+    settled(review, kept.repair.tree) &&
+    supported(task, last?.read ? last.criteria : undefined) &&
+    !verifiedCorrection(clean, KNOWN)
+  )
+    return {
+      found,
+      waits:
+        'Its checks did not show everything that has to pass. It goes on when the default branch changes.',
+    };
+  return;
 }
 
 /** A failed correction can leave an intentional staged diff. Match both the
@@ -2836,6 +2925,7 @@ async function correctPull(
     const target = base ?? original;
     const found = [...correction.found];
     let start = head;
+    let source: Made | undefined = sent;
     if ((correction.update || correction.integrate) && !base)
       return stop('Missing the repaired base commit.');
     if (base) {
@@ -2843,7 +2933,16 @@ async function correctPull(
       if (!latest.ok || latest.commit !== base || !allowed())
         return stop('The default branch changed. Refresh the pull request.');
     }
-    if (base && (correction.update || correction.integrate)) {
+    const local = task.forged?.ok && !correction.update ? task.forged : undefined;
+    const kept = local?.repair && { ...local, repair: local.repair };
+    const known = kept && (await against(folder, work, task, kept, target));
+    const finished =
+      kept && !known && (await mergeTree(clone, target, kept.repair.tree, kept.repair.base));
+    if (finished) {
+      start = finished;
+      source = kept;
+      scratch.commands = kept.commands;
+    } else if (base && (correction.update || correction.integrate)) {
       if (correction.update) {
         const behind = await inClone(clone, ['merge-base', '--is-ancestor', base, head]);
         if (behind.code !== 1) return stop('Could not confirm the branch needs updating.');
@@ -2916,6 +3015,26 @@ async function correctPull(
           '. The first side is the current default branch, the second is your change. Resolve every marker or leave the files unchanged.',
       );
     }
+    if (!finished && !correction.update && !found.length && !correction.ci?.length) {
+      const why = known?.waits
+        ? 'The finished correction waits on this Mac. ' + known.waits
+        : !kept && 'There is nothing to correct.';
+      if (why) {
+        correction.unasked?.(why);
+        return stop(why);
+      }
+      found.push(
+        ...(
+          known?.found ?? [
+            'It does not merge with the newest default branch. Check your change against what that branch has now, and correct what does not fit.',
+          ]
+        ).map(
+          (one) =>
+            'An earlier correction of this pull request stayed on this Mac, and is not in this folder. Correct the cause of this where your change has it too, and do not bring it in again. ' +
+            one,
+        ),
+      );
+    }
     const made = await withCloneLock(clone, () =>
       inClone(
         clone,
@@ -2928,21 +3047,25 @@ async function correctPull(
     const stage = async (files: string) => (await run(['read-tree', files])).code === 0;
     const unready = 'Could not prepare a clean copy for correction.';
     if (!mark) return stop(unready);
-    const end = sent?.commands?.end;
-    if (sent?.commands && end?.ok && start !== head) {
-      if (!(await stage(head))) return stop(unready);
-      const files = (await stillMade(scratch.admin, dir, sent.commands, sent)).map((f) => f.path);
+    const began = finished ? kept.repair.tree : head;
+    const end = source?.commands?.end;
+    if (source?.commands && end?.ok && start !== began) {
+      if (!(await stage(began))) return stop(unready);
+      const files = (await stillMade(scratch.admin, dir, source.commands, source)).map(
+        (f) => f.path,
+      );
       if (!(await stage(start))) return stop(unready);
       // A clean merge gives a text that many pages share other bytes than the command did. Taken for
       // an edit of Beacon, it would stay when the change no longer causes it.
       const merged = await stagedAt(scratch.admin, dir, files);
-      scratch.commands = { ...sent.commands, end: { ...end, files: merged } };
+      scratch.commands = { ...source.commands, end: { ...end, files: merged } };
     } else if (!(await stage(start))) return stop(unready);
     await copy(scratch.admin, dir, dir + path.sep);
     if (!allowed() || halted()) return stop('Sentinel paused.');
     let result: Mended;
-    if (correction.update) {
+    if (correction.update || finished) {
       if (!task.forged?.ok) return stop('The original change is missing.');
+      if (finished) correction.unasked?.();
       const files = await changed(scratch.admin, dir, true);
       // What a command of the site made of the change is none without it.
       const made = await stillMade(scratch.admin, dir, scratch.commands, files);
@@ -2958,8 +3081,10 @@ async function correctPull(
           folder: shown(work),
           ...files,
           ...(scratch.commands && { commands: scratch.commands }),
+          // On the same base these are the same files, and the second model read them there.
+          ...(finished && target === original && source?.review && { review: source.review }),
         },
-        words: 'Updated the change against the repaired default branch.',
+        words: finished ? '' : 'Updated the change against the repaired default branch.',
         left: [],
       };
     } else {
@@ -2969,7 +3094,8 @@ async function correctPull(
     if ('stop' in result) return result;
     if (!result.did.ok) return stop(incompleteCorrection);
     const inspect = () => run(['diff', '--cached', '--no-color', ...PLAIN, '--check', target]);
-    const remaining = base && (await inspect());
+    // A finished correction had this look already, and a clean merge leaves no marker.
+    const remaining = base && !finished && (await inspect());
     // Give both kinds of unfinished work a single follow-up in scratch. A
     // partial edit must still pass the same checks and independent review.
     if (result.left.length || (remaining && remaining.code !== 0)) {
@@ -3313,24 +3439,7 @@ async function once(
     const board = boardOf(project.name, io.root);
     const task = board.tasks.find((t) => t.id === id);
     if (!task) return no('gone');
-    const unattended = selfJudged(folder, task);
-    const old = stillHeld(from.change.held, unattended).filter(
-      (h) => !releasedHold(h) && !(unattended && changesDatabase(h)),
-    );
-    // The owner can have approved a package since, and then no worker is asked to take it out.
-    const seen =
-      unattended &&
-      old.some(bringsPackages) &&
-      (await sight(folder, work, task, from.change, unattended));
-    const holds = seen
-      ? [...old.filter((h) => !bringsPackages(h)), ...weigh(seen.change).filter(bringsPackages)]
-      : old;
-    // The recorded one can name a test that the change never had, and no correction brings that back.
-    if (from.change.held.some(releasedHold)) {
-      const { checks } = from.change;
-      const lost = await unkept(adminOf(clone, id), work, id, checks, board.tasks, unattended);
-      if (lost) holds.push(notKept(lost.file));
-    }
+    const holds = await standingHolds(folder, work, task, from.change, board.tasks);
     if (holds.length) {
       const found = [
         'Keep the task small. Resolve these findings without weakening, skipping or changing any checks.',
