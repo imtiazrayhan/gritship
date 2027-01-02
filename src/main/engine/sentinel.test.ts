@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Task } from '../../shared/board';
 import type { Mode, Revision, Verdict } from '../../shared/sentinel';
 import { known as activity } from './activity';
@@ -7456,6 +7456,162 @@ describe('Sentinel in a fully autonomous project', () => {
       expect((await read(one, [], broken, pr)).next()).toBe('owner');
       const free = { ...own, forged: { ...made, checks: apart } };
       expect((await read(free, [], broken, { ...pr, approval: 'changes' })).next()).toBe('owner');
+    });
+  });
+
+  describe('failed CI for which the worker finds nothing to correct', () => {
+    const red: Remote = { ...pr, ci: 'failed', merge: 'blocked' };
+    const behind = { owner: true, patch: 'billing', behind: true as const };
+    /** A PR with failed CI. Each correction ends as `stop` says, and nothing is pushed. */
+    const failing = (diff: object = behind, stop = 'same', autonomy?: object) => {
+      const p = setup(autonomy);
+      configure('demo', grant, p.root);
+      const show = (row: Remote, diff: object) => {
+        p.remote.list.mockResolvedValue([row]);
+        p.remote.view.mockResolvedValue(row);
+        p.remote.diff.mockResolvedValue({ owner: false, patch: 'patch', ...diff });
+      };
+      show(red, diff);
+      p.io.repair.mockImplementation(async () => {
+        const unrevised = { at, stop, detail: null };
+        p.put('board', { tasks: [{ ...own, forged: { ...made, unrevised } }] });
+        return { ok: true, board: board('demo', p.root) };
+      });
+      const asked = () => p.io.repair.mock.calls.map((call) => !!call[2].update);
+      // A day is the longest pause between two attempts.
+      const day = async () => {
+        vi.advanceTimersByTime(86_400_000);
+        await p.tick();
+        await p.tick();
+      };
+      return { ...p, show, asked, day, next: () => p.get().pulls[0]?.next };
+    };
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it.each(['same', 'blocked'])(
+      'updates a branch that is behind in place of asking again (%s)',
+      async (stop) => {
+        const p = failing(behind, stop);
+        await p.tick();
+        expect(p.asked()).toEqual([false]);
+        expect(p.saved()).toMatchObject({ nothingToFix: head, behind: true });
+        // The update has to wait for its time too, also after one that the worker cannot finish.
+        for (let n = 1; n <= 3; n++) {
+          expect(p.next()).toBe('wait');
+          await p.tick();
+          expect(p.asked()).toHaveLength(n);
+          vi.advanceTimersByTime(86_400_000);
+          expect(p.get().pulls[0]).toMatchObject({ next: 'update', canUpdate: true });
+          await p.tick();
+          expect(p.asked()).toHaveLength(n + 1);
+        }
+        expect(p.asked()).toEqual([false, true, true, true]);
+        expect(p.io.repair.mock.calls[1]?.[2]).toMatchObject({ head, base, update: true });
+        expect(p.get().history.map(({ what }) => what)).toContain(
+          'Sentinel requested an update from the default branch.',
+        );
+        expect(p.remote.merge).not.toHaveBeenCalled();
+      },
+    );
+
+    it('waits while the branch has the whole default branch, and updates it when that moves', async () => {
+      const p = failing({});
+      for (let n = 0; n < 4; n++) await p.day();
+      expect(p.asked()).toEqual([false]);
+      expect(p.get().pulls[0]).toMatchObject({ next: 'wait', canFix: true });
+      expect(p.get().pulls[0]?.automaticFix).toBeUndefined();
+      expect(p.get().pulls[0]?.blockers.join(' ')).toContain('found nothing to correct');
+      p.show({ ...red, base: merged }, behind);
+      await p.day();
+      expect(p.asked()).toEqual([false, true]);
+      expect(p.io.repair.mock.calls[1]?.[2]).toMatchObject({ head, base: merged, update: true });
+    });
+
+    it('starts afresh on a new head', async () => {
+      const p = failing();
+      await p.tick();
+      expect(p.saved()).toMatchObject({ nothingToFix: head });
+      const forged = { ...made, pushed: { ...made?.pushed, commit: merged } };
+      const opened = { ok: true, at, number: 12, routed: merged };
+      p.put('board', { tasks: [{ ...own, forged: { ...forged, opened } }] });
+      p.show({ ...red, head: merged }, behind);
+      await p.run();
+      expect(p.saved()).not.toHaveProperty('nothingToFix');
+      expect(p.next()).toBe('fix');
+    });
+
+    it('asks again when the task changed, since that can be a reason for a correction', async () => {
+      const p = failing();
+      await p.tick();
+      expect(p.saved()).toMatchObject({ nothingToFix: head });
+      p.put('board', { tasks: [{ ...own, done: 'The link opens in a new tab.' }] });
+      await p.run();
+      expect(p.saved()).not.toHaveProperty('nothingToFix');
+    });
+
+    it.each<[string, object, object, Remote]>([
+      ['a finding', { findings: ['Broken URL.'] }, {}, red],
+      ['a conflict', {}, {}, { ...red, merge: 'conflicts' }],
+      ['a check that fails on the merge', {}, { failure: { script: 'test', shared: false } }, red],
+    ])('corrects %s as before', async (_, verdict, flags, row) => {
+      const p = failing();
+      p.show(row, behind);
+      p.io.review.mockResolvedValue({ ...good, ...verdict });
+      await p.run();
+      p.mark({ ...flags, nothingToFix: head });
+      expect(p.next()).toBe('fix');
+      p.mark({ nothingToFix: undefined });
+      await p.tick();
+      expect(p.asked()).toEqual([false]);
+      expect(p.saved()).not.toHaveProperty('nothingToFix');
+      vi.advanceTimersByTime(86_400_000);
+      expect(p.next()).toBe('fix');
+    });
+
+    it.each(['later', 'failed'])(
+      'asks for the correction again when it did not run (%s)',
+      async (stop) => {
+        const p = failing(behind, stop);
+        await p.tick();
+        await p.day();
+        expect(p.asked()).toEqual([false, false]);
+        expect(p.saved()).not.toHaveProperty('nothingToFix');
+      },
+    );
+
+    it('leaves the PR to the owner for a reason of its own', async () => {
+      const said =
+        'It changes the database, in schema.sql. An undo of the release does not undo that.';
+      const p = failing();
+      await p.run();
+      p.mark({ nothingToFix: head });
+      expect(p.next()).toBe('update');
+      const held = [{ stops: 'release', said }];
+      p.put('board', { tasks: [{ ...own, forged: { ...made, held } }] });
+      expect(p.next()).toBe('owner');
+    });
+
+    it('changes nothing outside full autonomy', async () => {
+      const p = failing(behind, 'same', byArea);
+      await p.tick();
+      expect(p.saved()).not.toHaveProperty('nothingToFix');
+      const before = p.next();
+      p.mark({ nothingToFix: head });
+      expect(p.next()).toBe(before);
+      await p.day();
+      expect(p.asked()).toEqual([false, false]);
+    });
+
+    it('rejects a saved state in which the two marks are broken', async () => {
+      const p = failing();
+      await p.run();
+      for (const broken of [{ nothingToFix: 'x' }, { nothingToFix: true }, { behind: 'yes' }]) {
+        p.mark({ nothingToFix: head, behind: true });
+        expect(p.get().error).toBeNull();
+        p.mark(broken);
+        expect(p.get().error).toContain('sentinel.json');
+      }
     });
   });
 

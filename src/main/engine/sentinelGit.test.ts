@@ -1931,6 +1931,21 @@ describe('the GitHub requests of Sentinel', () => {
     expect(await api.diff(pr)).not.toHaveProperty('behindOnly');
     expect(await api.diff(pr)).not.toHaveProperty('behindOnly');
   });
+  it('says that a branch is behind also when the change needs a human reader', async () => {
+    const billing = [{ ...diff.files[0], filename: 'billing.ts' }];
+    response(
+      graph({ pullRequest: row }),
+      { ...diff, behind_by: 1, files: billing },
+      { ...diff, behind_by: 1 },
+      { ...diff, files: billing },
+      { ...diff, behind_by: '1' },
+    );
+    const pr = await api.view(5);
+    expect(await api.diff(pr)).toMatchObject({ owner: true, behind: true });
+    expect(await api.diff(pr)).toMatchObject({ owner: true, behind: true });
+    expect(await api.diff(pr)).not.toHaveProperty('behind');
+    expect(await api.diff(pr)).not.toHaveProperty('behind');
+  });
   it('sends only a validated SHA and strategy, never treats an ambiguous merge as success', async () => {
     const calls = response({ merged: false }, { merged: true, sha: base });
     const pr = { number: 5, head, base, target: 'main' };
