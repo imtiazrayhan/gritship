@@ -59,7 +59,7 @@ const fields = (more?: Detail) => `
         ... on CheckRun {
           status conclusion${more.billing ? ` isRequired(pullRequestNumber: ${more.number})` : ''}
           checkSuite { app { databaseId slug } commit { oid }${
-            more.steps ? ' workflowRun { file { path } }' : ''
+            more.steps ? ' workflowRun { event file { path } }' : ''
           } }${
             more.billing
               ? `
@@ -142,7 +142,9 @@ interface Step {
 // a step passes only beside the plain line in that file, and a change of it waits for the owner.
 function workflowOf(suite: unknown) {
   const run = isRecord(suite) && suite.workflowRun;
-  const file = isRecord(run) && run.file;
+  // Only these two check out the change by default, so a run for another event cannot vouch for it.
+  if (!isRecord(run) || (run.event !== 'pull_request' && run.event !== 'push')) return undefined;
+  const { file } = run;
   return isRecord(file) && typeof file.path === 'string'
     ? /^\.github\/workflows\/([^/]+\.ya?ml)$/.exec(file.path)?.[1]
     : undefined;
