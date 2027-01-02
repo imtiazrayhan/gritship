@@ -1,4 +1,5 @@
 import type { Task } from '../../shared/board';
+import { judgedByGitHub } from '../../shared/repairs';
 import type { Verdict } from '../../shared/sentinel';
 import { fits, isRecord, type Job } from './ask';
 import { object, text } from './board';
@@ -79,6 +80,7 @@ function evidence(pr: Remote, task?: Task, focused?: readonly string[]) {
   const allowed = new Set(['lint', 'typecheck', 'test', 'build', ...requested]);
   const steps = checks.steps.filter((s) => allowed.has(s.name));
   const names = steps.filter((s) => s.ok && !s.empty).map((s) => s.name);
+  const github = steps.filter((s) => judgedByGitHub(s, pr.ran ?? [])).map((s) => s.name);
   const empty = steps.filter((s) => s.empty).map((s) => s.name);
   const file = made.regression?.file;
   return [
@@ -87,6 +89,10 @@ function evidence(pr: Remote, task?: Task, focused?: readonly string[]) {
         names.join(', ') +
         '. This evidence supersedes earlier reports only for the listed checks.'
       : missing,
+    ...github.map(
+      (name) =>
+        `GitHub ran the check ${name} on this exact PR head and it passed. On this Mac it fails without the change too.`,
+    ),
     ...(task.defect &&
     file &&
     regressionId(file) === task.id &&
