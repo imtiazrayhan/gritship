@@ -1141,6 +1141,139 @@ describe('the GitHub requests of Sentinel', () => {
         expect(Math.max(...asked.map((some) => some.length))).toBe(10);
       });
     });
+    describe('and the ones that it judges on a head whose checks failed', () => {
+      const failed = (nodes: unknown[], edit: object = {}) =>
+        passed(nodes, { state: 'FAILURE', ...edit });
+      const red = (...steps: unknown[]) => job(steps, { conclusion: 'FAILURE' });
+      const ended = (conclusion: unknown, name = 'Run npm run build') => step(name, { conclusion });
+      const audit = ended('FAILURE', 'Run pnpm content:audit');
+      const skipped = ended('SKIPPED');
+
+      it('names the scripts of a real failed job, also the one after the step that failed', async () => {
+        const pr = await read(
+          failed([
+            red(
+              step('Set up job'),
+              step('Run actions/checkout@v4'),
+              step('Run pnpm install --frozen-lockfile'),
+              step('Run pnpm lint'),
+              audit,
+              ended('SKIPPED', 'Run pnpm test'),
+              step('Post Run actions/checkout@v4'),
+              step('Complete job'),
+            ),
+          ]),
+        );
+        expect(pr).toMatchObject({ ci: 'failed', runs: ['lint', 'test'] });
+        expect(pr).not.toHaveProperty('ran');
+      });
+      it('names the scripts in `ran` alone when the checks passed', async () => {
+        const pr = await read(passed([job([lint, build])]));
+        expect(pr).toMatchObject({ ci: 'passed', ran: ['lint', 'build'] });
+        expect(pr).not.toHaveProperty('runs');
+      });
+      it('names none of them while the checks are pending', async () => {
+        const pr = await read(passed([red(lint, audit, skipped)], { state: 'PENDING' }));
+        expect(pr.ci).toBe('pending');
+        expect(pr).not.toHaveProperty('runs');
+        expect(pr).not.toHaveProperty('ran');
+      });
+      it.each(['SUCCESS', 'FAILURE', 'TIMED_OUT'])(
+        'counts a step that ended with %s',
+        async (how) => {
+          expect((await read(failed([red(ended(how))]))).runs).toEqual(['build']);
+        },
+      );
+      it.each(['FAILURE', 'TIMED_OUT', 'CANCELLED'])(
+        'counts a step that did not run after one that ended with %s',
+        async (how) => {
+          const before = ended(how, 'Run npm ci');
+          expect((await read(failed([red(before, lint, skipped)]))).runs).toEqual([
+            'lint',
+            'build',
+          ]);
+        },
+      );
+      it.each([
+        ['was skipped and nothing failed before it', [skipped]],
+        ['was skipped before the step that failed', [skipped, audit]],
+        ['was skipped after a step that was skipped', [ended('SKIPPED', 'Run npm ci'), skipped]],
+        [
+          'was skipped after a step without an end',
+          [step('Run npm ci', { status: 'IN_PROGRESS', conclusion: 'FAILURE' }), skipped],
+        ],
+        ['was cancelled', [audit, ended('CANCELLED')]],
+        ['has no result', [audit, ended(null)]],
+        ['still runs', [audit, { ...build, status: 'IN_PROGRESS' }]],
+        ['waits', [audit, { ...skipped, status: 'QUEUED' }]],
+        ['has a flag', [audit, ended('FAILURE', 'Run npm run build --if-present')]],
+        ['is empty', [audit, null]],
+      ])('does not count a step that %s', async (_, steps) => {
+        expect((await read(failed([red(lint), red(...steps)]))).runs).toEqual(['lint']);
+      });
+      it('takes no failure of another job for the reason of a skipped step', async () => {
+        const jobs = [red(lint, audit), job([skipped], { conclusion: 'SUCCESS' })];
+        expect((await read(failed(jobs))).runs).toEqual(['lint']);
+      });
+      it.each([
+        [
+          'another app',
+          { checkSuite: suite({ app: { databaseId: 999, slug: 'github-actions' } }) },
+        ],
+        ['another commit', { checkSuite: suite({ commit: { oid: base } }) }],
+        ['another event', at('.github/workflows/ci.yml', 'pull_request_target')],
+        ['a file that is no workflow', at('ci.yml')],
+        ['a status without steps', { __typename: 'StatusContext', state: 'FAILURE' }],
+      ])('does not count a job of %s', async (_, edit) => {
+        const other = { ...red(ended('FAILURE')), ...edit };
+        expect((await read(failed([red(lint), other]))).runs).toEqual(['lint']);
+      });
+      it('names no script when the result is of another commit', async () => {
+        const of = (oid: string) => read(failed([red(ended('FAILURE'))], { commit: { oid } }));
+        expect((await of(head)).runs).toEqual(['build']);
+        expect(await of(base)).not.toHaveProperty('runs');
+      });
+      it.each([
+        ['ignores a failure', ['- run: npm run build', '  continue-on-error: true']],
+        ['names another folder', ['- run: npm run build', '  working-directory: app']],
+        ['does not hold the plain line', ['- run: npm run build --if-present']],
+      ])('does not count a script when the workflow file %s', async (_, lines) => {
+        const jobs = [from('lint.yaml', lint), from('build.yml', ended('FAILURE'))];
+        const other = { ...fine, 'build.yml': workflow(...lines) };
+        for (const commit of [head, base]) {
+          const files = (query: string) =>
+            graph(folders(query, (one) => (one === commit ? other : fine)));
+          expect((await read(failed(jobs), files)).runs).toEqual(['lint']);
+        }
+        expect((await read(failed(jobs))).runs).toEqual(['lint', 'build']);
+      });
+      it('names no script when GitHub could not start the jobs', async () => {
+        const stopped = unavailable([job([lint]), billing]);
+        const asked = async (localChecks: boolean) => {
+          answer(stopped);
+          const pr = await github('https://github.com/owner/site', '/test/gh', localChecks).view(5);
+          vi.restoreAllMocks();
+          return pr;
+        };
+        // Without the evidence of the billing, GritShip knows only that the checks failed.
+        expect(await asked(false)).toMatchObject({ ci: 'failed', runs: ['lint'] });
+        const pr = await asked(true);
+        expect(pr.ciUnavailable).toBe('billing');
+        expect(pr).not.toHaveProperty('runs');
+      });
+      it('asks for the steps of a failed pull request in a list only when it is wanted', async () => {
+        const rows = [5, 6, 7].map((number) => ({ ...failed([red(audit, skipped)]), number }));
+        const sent = answer(...rows, { ...passed([job([build])]), number: 8 });
+        const pulls = await api.list(new Set([6, 8]));
+        expect(pulls.map((pr) => [pr.number, pr.ran, pr.runs])).toEqual([
+          [5, undefined, undefined],
+          [6, undefined, ['build']],
+          [7, undefined, undefined],
+          [8, ['build'], undefined],
+        ]);
+        expect(sent.map(numbers)).toEqual([[], [6, 8], []]);
+      });
+    });
   });
   it('never authorizes local fixes for a truncated branch name or sends a GitHub mutation', async () => {
     const tip = {
