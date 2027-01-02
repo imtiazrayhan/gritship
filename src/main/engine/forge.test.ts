@@ -11282,15 +11282,10 @@ describe('regression protection', () => {
       test: 'held',
     };
     fs.writeFileSync(path.join(at.root, 'thing', 'board.json'), JSON.stringify(board));
-    await work('thing', 2, { root: at.root, models, ask: tools().ask, check: checks(green).check });
-    expect(at.task(2)?.forged).toMatchObject({
-      held: expect.arrayContaining([
-        expect.objectContaining({
-          stops: 'release',
-          said: expect.stringContaining('previously released'),
-        }),
-      ]),
-    });
+    // The main branch does not have the test yet, so a change that begins from it cannot keep it.
+    await work('thing', 2, { root: at.root, models, ask: tools().ask, check: checks().check });
+    expect(at.task(2)?.forged).toMatchObject({ ok: true });
+    expect(at.task(2)?.forged).not.toHaveProperty('held');
     fs.copyFileSync(path.join(at.folder(1), file), path.join(at.from, file));
     gitIn(at.from, 'add', file);
     gitIn(
@@ -11323,6 +11318,176 @@ describe('regression protection', () => {
           said: expect.stringContaining('regression test'),
         }),
       ]),
+    });
+  });
+
+  describe('of a test that another task released', () => {
+    const text = "it('checks the link', () => {});\n";
+    /** As the boards of users hold it: a change can wait with it since an earlier version. */
+    const lost = (name: string) => ({
+      stops: 'release',
+      said: `A previously released test is missing, changed or did not report a pass. Review ${name}.`,
+    });
+    /** Writes on the change of a task what the board knows of it. */
+    const put = (at: ReturnType<typeof projects>, id: number, more: object) => {
+      const board = JSON.parse(at.board());
+      const task = board.tasks.find((one: Task) => one.id === id);
+      task.forged = { ...task.forged, ...more };
+      fs.writeFileSync(path.join(at.root, 'thing', 'board.json'), JSON.stringify(board));
+    };
+    /** Puts the test of the first task on the main branch, as its release does. */
+    const ship = (at: ReturnType<typeof projects>) => {
+      fs.writeFileSync(path.join(at.from, file), text);
+      gitIn(at.from, 'add', file);
+      gitIn(at.from, 'commit', '--quiet', '-m', 'test: keep the link');
+      const commit = gitIn(at.from, 'rev-parse', 'HEAD');
+      put(at, 1, {
+        ok: true,
+        at: passed.at,
+        by: 'claude',
+        branch: branchOf(1),
+        folder: 'work/task-1',
+        files: [{ path: file, added: 1, removed: 0 }],
+        more: 0,
+        checks: green,
+        regression: { file, blob: gitIn(at.from, 'rev-parse', 'HEAD:' + file) },
+        pushed: { ok: true, at: passed.at, commit, base: 'main' },
+        released: { ok: true, at: passed.at, commit, base: 'main', url: '', test: 'unmonitored' },
+      });
+    };
+    /** A project in which a change with a hold stays on this Mac. */
+    const autonomous = () => {
+      const at = projects();
+      signed();
+      fs.writeFileSync(
+        path.join(at.root, 'thing', 'autonomy.json'),
+        JSON.stringify({ mode: 'full' }),
+      );
+      return at;
+    };
+    const late = (at: ReturnType<typeof projects>) => (dir: string) => {
+      fixLink(dir);
+      ship(at);
+    };
+    const pushedTo = (at: ReturnType<typeof projects>) =>
+      gitIn(at.from, 'branch', '--list', branchOf(2));
+
+    it('pushes a change that began before the test was released', async () => {
+      const at = autonomous();
+      const ai = acts({ edit: late(at) }, { value: fine });
+
+      await work('thing', 2, {
+        root: at.root,
+        models: readers,
+        ask: ai.ask,
+        check: checks().check,
+      });
+
+      expect(at.task(2)?.forged).not.toHaveProperty('held');
+      expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true }, opened: there12 });
+      expect(pushedTo(at)).not.toBe('');
+    });
+
+    const write = (words: string) => (dir: string) => {
+      fixLink(dir);
+      fs.writeFileSync(path.join(dir, file), words);
+    };
+    it.each([
+      ['adds another file under its name', false, write('another test\n'), green],
+      ['adds it and reports no pass for it', false, write(text), passed],
+      ['removes it', true, (dir: string) => fs.rmSync(path.join(dir, file)), green],
+      ['changes it', true, write('another test\n'), green],
+      ['reports no pass for it', true, fixLink, passed],
+    ])('keeps a change on this Mac that %s', async (_, had, edit, ran) => {
+      const at = autonomous();
+      if (had) ship(at);
+      const ai = acts(
+        {
+          edit: (dir) => {
+            edit(dir);
+            if (!had) ship(at);
+          },
+        },
+        { value: fine },
+      );
+
+      await work('thing', 2, {
+        root: at.root,
+        models: readers,
+        ask: ai.ask,
+        check: checks(ran).check,
+      });
+
+      expect(at.task(2)?.forged).toMatchObject({ held: expect.arrayContaining([lost(file)]) });
+      expect(at.task(2)?.forged).not.toHaveProperty('pushed');
+      expect(pushedTo(at)).toBe('');
+    });
+
+    it('pushes a waiting change whose hold no longer stands without asking for a correction', async () => {
+      const at = autonomous();
+      const began = tools(late(at));
+      await work('thing', 2, { root: at.root, models, ask: began.ask, check: checks().check });
+      put(at, 2, { held: [lost(file)] });
+      expect(pushedTo(at)).toBe('');
+      const ai = acts({ value: fine });
+
+      await goOn('thing', 2, {
+        root: at.root,
+        models: readers,
+        ask: ai.ask,
+        check: checks().check,
+      });
+
+      // The second reader alone.
+      expect(ai.jobs.map((job) => job.skill)).toEqual(['review']);
+      expect(at.task(2)?.forged).not.toHaveProperty('held');
+      expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true }, opened: there12 });
+      expect(pushedTo(at)).not.toBe('');
+    });
+
+    it('asks for a correction with the hold as it stands now, and hands on every other one', async () => {
+      const at = autonomous();
+      ship(at);
+      const began = tools(write('another test\n'));
+      await work('thing', 2, { root: at.root, models, ask: began.ask, check: checks(green).check });
+      const other = { stops: 'release', said: 'An existing regression test changed.' };
+      const gone = 'gritship-regression-9.test.ts';
+      put(at, 2, { held: [lost(gone), other] });
+      const ai = acts({ edit: write(text) }, { value: fine });
+
+      await goOn('thing', 2, {
+        root: at.root,
+        models: readers,
+        ask: ai.ask,
+        check: checks(green).check,
+      });
+
+      expect(ai.jobs.map((job) => job.skill)).toEqual(['forge', 'review']);
+      expect(ai.jobs[0]?.prompt).toContain(lost(file).said);
+      expect(ai.jobs[0]?.prompt).toContain(other.said);
+      expect(ai.jobs[0]?.prompt).not.toContain(gone);
+      expect(at.task(2)?.forged).not.toHaveProperty('held');
+      expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true } });
+    });
+
+    it('demands the test when nothing says where the work began', async () => {
+      const at = autonomous();
+      const began = tools(late(at));
+      await work('thing', 2, { root: at.root, models, ask: began.ask, check: checks().check });
+      put(at, 2, { held: [lost(file)] });
+      gitIn(at.clone, 'update-ref', '-d', 'refs/gritship/base/task-2');
+      const ai = acts({ value: fine });
+
+      await goOn('thing', 2, {
+        root: at.root,
+        models: readers,
+        ask: ai.ask,
+        check: checks().check,
+      });
+
+      expect(ai.jobs[0]?.skill).toBe('forge');
+      expect(ai.jobs[0]?.prompt).toContain(lost(file).said);
+      expect(pushedTo(at)).toBe('');
     });
   });
 });
