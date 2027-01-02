@@ -55,6 +55,12 @@ describe('the screen of Beacon', () => {
     expect(drawn({ profile })).toContain('approved topic');
     expect(drawn()).not.toContain('Editorial calendar');
   });
+  it('says what Beacon does with new pages in the mode of the project', () => {
+    const inMode = (autonomy: Helm['autonomy']) => drawn({ helm: { ...helm, autonomy } });
+    expect(inMode({ mode: 'full' })).toContain('write them without your approval');
+    expect(inMode({ mode: 'custom', automatic: ['seo'] })).toContain('skips the web search');
+    expect(inMode(undefined)).toContain('You approve each page');
+  });
   it('searches paths, titles and files, and separates overlapping paths from pages to check for missing links', () => {
     const pages = [
       { title: 'Home', route: '/', file: 'site/index.html', incoming: [], outgoing: [] },

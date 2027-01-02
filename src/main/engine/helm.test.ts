@@ -7057,6 +7057,93 @@ describe('the new pages of one week in full autonomy', () => {
     await round('thing', { ...io, beacon: async () => beaconOf('thing', root) });
     expect(beacon.got).toEqual([]);
   });
+
+  describe('that Beacon proposed from a search', () => {
+    /** As the board has it: Beacon may begin on it only when the owner says so. */
+    const searched = (id: number, more: Partial<Task> = {}) =>
+      old(id, { agent: 'growth', kind: 'content', outside: { able: true }, ...more });
+    const rounds = async (root: string, beacon: ReturnType<typeof smith>, times: number) => {
+      const ask = tools(new Error('No AI is asked here.')).ask;
+      const io = { root, models: both, ask, beaconWork: beacon.start, now };
+      for (let n = 0; n < times; n++) await round('thing', io, false);
+    };
+
+    it('begin alone, also those that waited for the owner before, and three in one week', async () => {
+      const root = projects();
+      // The second one is from a version that gave its tasks no kind.
+      const waited = searched(2, { kind: undefined });
+      running(root, [searched(1), waited, searched(3, { page: true }), searched(4)], []);
+      const beacon = smith(root, change({ worker: 'beacon' }));
+
+      await rounds(root, beacon, 4);
+
+      expect(beacon.got).toEqual([1, 2, 3]);
+      const { contentStarts } = saved(root) as { contentStarts: object[] };
+      expect(contentStarts).toMatchObject([1, 2, 3].map((task) => ({ task, page: true })));
+      expect(known('thing', root, noon).discovery?.pagesPaused?.tasks).toEqual([4]);
+    });
+
+    it('get another attempt when the first one left no change', async () => {
+      const root = projects();
+      const failed = { ok: false, at: ago(29), why: 'failed', detail: null } as const;
+      running(root, [searched(1, { forged: failed })], [{ ...began(1), ended: true }]);
+      const beacon = smith(root, change({ worker: 'beacon' }));
+
+      await rounds(root, beacon, 1);
+
+      expect(beacon.got).toEqual([1]);
+    });
+
+    it('are kept back by a comment of the owner, since Helm knows that Beacon begins by itself', async () => {
+      const told = async (mode: object, more: Partial<Task> = {}) => {
+        const root = projects();
+        const notes = [{ at: ago(1), text: 'Not now.' }];
+        running(root, [searched(1, { notes, ...more })], []);
+        put(root, 'autonomy', mode);
+        const beacon = smith(root, change({ worker: 'beacon' }));
+        const ai = tools({ tasks: [entry(1, { auto: 'no' })] });
+        const io = { root, models: both, ask: ai.ask, beaconWork: beacon.start, now };
+        for (let n = 0; n < 2; n++) await round('thing', io, false);
+        expect(beacon.got).toEqual([]);
+        expect(boardOf('thing', root).tasks[0]).toMatchObject({
+          auto: false,
+          outside: { able: false },
+        });
+        return ai.jobs[0]?.prompt ?? '';
+      };
+      const itself = 'GritShip also gives Beacon open content tasks with a yes for auto by itself';
+      const keeps = 'When the owner wants Beacon to leave this page alone for now, set auto to no.';
+
+      const full = await told({ mode: 'full' });
+      expect(full).toContain(itself);
+      expect(full).toContain(keeps);
+      for (const other of [
+        await told({ mode: 'custom', automatic: ['seo'] }),
+        await told({ mode: 'full' }, { agent: undefined }),
+      ]) {
+        expect(other).not.toContain(itself);
+        expect(other).not.toContain(keeps);
+      }
+    });
+
+    it.each<[string, Partial<Task>, object?]>([
+      ['in another mode', {}, { mode: 'custom', automatic: ['seo', 'documentation', 'growth'] }],
+      ['when it needs the owner', { outside: { able: false } }],
+      ['when issues had a part in the task', { agent: undefined, page: true }],
+      ['when an agent of the owner filed the task', { agent: { id: 1, name: 'Triage' } }],
+      ['when the task came by mail', { agent: undefined, by: 'you' }],
+      ['when the owner wrote under the task', { notes: [{ at: ago(1), text: 'Wait with it.' }] }],
+    ])('wait for the owner %s', async (_, more, mode = { mode: 'full' }) => {
+      const root = projects();
+      running(root, [searched(1, more)], []);
+      put(root, 'autonomy', mode);
+      const beacon = smith(root, change({ worker: 'beacon' }));
+
+      await rounds(root, beacon, 2);
+
+      expect(beacon.got).toEqual([]);
+    });
+  });
 });
 
 describe('content task routing and concurrent dispatch in Helm', () => {

@@ -273,6 +273,14 @@ describe('doer', () => {
       'This one needs you. The agent that filed it had read texts that anybody can write, such as issues or mail.',
     );
   });
+
+  it('says of a page from a search that Helm starts Beacon on it, where GritShip decides alone', () => {
+    expect(
+      doer({ auto: true, by: 'claude', agent: 'growth', kind: 'content', outside: { able: true } }),
+    ).toBe(
+      'Beacon proposed this page after a search of the web. Helm starts Beacon on it without asking you, and begins at most three new pages in one week.',
+    );
+  });
 });
 
 describe('fresh', () => {

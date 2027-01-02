@@ -128,6 +128,11 @@ describe('waits', () => {
   it('counts a proposal, and an important task that no agent can do', () => {
     expect(waits(task({}))).toBe(false);
     expect(waits(task({ auto: false, outside: { able: true } }))).toBe(true);
+    // In full autonomy Helm begins on a page that Beacon found by a search.
+    const page = { agent: 'growth', auto: true, outside: { able: true } } as const;
+    expect(waits(task(page))).toBe(false);
+    const later = { ok: false as const, at, why: 'later' as const, detail: null };
+    expect(waits(task({ ...page, forged: later }))).toBe(false);
     expect(waits(task({ auto: false, outside: { able: false } }))).toBe(false);
     expect(waits(task({ auto: false, priority: 'p1' }))).toBe(true);
     expect(waits(task({ auto: false, priority: 'p1', by: 'you' }))).toBe(false);

@@ -109,6 +109,16 @@ describe('standing', () => {
         ?.kind,
     ).toBe('question');
     expect(standing({ ...one, approval: true }, now)?.kind).not.toBe('works');
+    // In full autonomy Sentinel works on the PR of a page that Beacon found by a search, and on no
+    // other one that strangers had a part in.
+    const page = { ...one, agent: 'growth', kind: 'content', outside: { able: true } } as const;
+    expect(standing(page, now)).toMatchObject({ kind: 'works', text: 'PR repair queued' });
+    for (const more of [
+      { agent: undefined },
+      { kind: 'code' },
+      { outside: { able: false } },
+    ] as const)
+      expect(standing({ ...page, ...more }, now)?.kind).not.toBe('works');
     work[0]!.head = 'b'.repeat(40);
     expect(totalWaiting(now)).toBe(1);
     expect(standing(one, none)?.kind).toBe('change');
@@ -207,6 +217,10 @@ describe('standing', () => {
       text: 'Needs approval',
       tone: 'blue',
     });
+    // In full autonomy Helm begins on a page that Beacon found by a search.
+    const page = { agent: 'growth', outside: { able: true }, auto: true } as const;
+    expect(of(page)).toBeNull();
+    expect(of({ ...page, forged: stopped('later') })).toBeNull();
     expect(of({ priority: 'p1', auto: false })).toEqual({
       kind: 'owner',
       text: 'Needs you',

@@ -3561,6 +3561,50 @@ describe('settle', () => {
     ]);
   });
 
+  it('gives the mark of a new page to the part that writes it, when the first part is code', () => {
+    const root = projects();
+    const source = {
+      source: 'https://city-office.org/rent',
+      passage: 'A room of ten square metres is the smallest one allowed.',
+      claim: 'A room needs ten square metres.',
+      sourceDate: '2026-03-04',
+      limits: 'None.',
+      checked: '2026-12-20',
+    };
+    const page = { agent: 'growth', kind: 'content', page: true, auto: true } as const;
+    const asked = [
+      old(1, { ...page, sources: [source], notes: [mine('Split this.')] }),
+      old(2, { ...page, notes: [mine('Split this too.')] }),
+    ];
+    putBoard(root, { tasks: asked, last: null });
+    const text = (title: string) => ({ ...part(title, true), kind: 'content' as const });
+    const code = (title: string) => ({ ...part(title, true), kind: 'code' as const });
+
+    settle(
+      'thing',
+      [
+        decision(1, {
+          title: 'Add the route for guides',
+          kind: 'code',
+          split: [code('Add the menu'), text('Write the rent guide'), text('Link the guide')],
+        }),
+        // Here the task itself still writes the page, and it keeps the mark.
+        decision(2, { split: [text('Name the new guide on the home page')] }),
+      ],
+      asked,
+      'claude',
+      root,
+    );
+
+    const tasks = known('thing', root).tasks;
+    expect(tasks.filter(newPage).map(({ title }) => title)).toEqual([
+      'Old matter number 2',
+      'Write the rent guide',
+    ]);
+    // Sources are found by the title of a page, and this title is a new one.
+    expect(tasks.some((task) => task.sources)).toBe(false);
+  });
+
   it('takes three parts of a split at most, also onto a full board', () => {
     const root = projects();
     const asked = [old(1, { notes: [mine('Split this.')] })];
@@ -3736,6 +3780,83 @@ describe('add', () => {
 
     expect(board.tasks).toHaveLength(OPEN + 1);
     expect(board.room).toBe(0);
+  });
+});
+
+describe('a page that Beacon proposed from a search', () => {
+  const searched = (id: number, more: Partial<Task> = {}) =>
+    old(id, { agent: 'growth', kind: 'content', outside: { able: true }, ...more });
+  const mode = (root: string, choice: object) =>
+    fs.writeFileSync(path.join(root, 'thing', 'autonomy.json'), JSON.stringify(choice));
+  const begins = (root: string) => known('thing', root).tasks.map(({ id, auto }) => [id, auto]);
+
+  it('may begin alone in full autonomy, and the file says nothing of that', () => {
+    const root = projects();
+    // The second one is from a version that gave its tasks no kind.
+    putBoard(root, { tasks: [searched(1, { page: true }), searched(2, { kind: undefined })] });
+    const raw = () =>
+      JSON.parse(fs.readFileSync(path.join(root, 'thing', 'board.json'), 'utf8')) as {
+        tasks: Task[];
+      };
+
+    expect(begins(root)).toEqual([
+      [1, false],
+      [2, false],
+    ]);
+    mode(root, { mode: 'custom', automatic: ['seo', 'documentation'] });
+    expect(begins(root)).toEqual([
+      [1, false],
+      [2, false],
+    ]);
+
+    mode(root, { mode: 'full' });
+    expect(begins(root)).toEqual([
+      [1, true],
+      [2, true],
+    ]);
+    // Strangers still had a part in its words, so each rule for such a task holds.
+    expect(known('thing', root).tasks[0]?.outside).toEqual({ able: true });
+    comment('thing', 1, 'Fine.', root);
+    expect(raw().tasks.map(({ auto }) => auto)).toEqual([false, false]);
+
+    mode(root, { mode: 'custom', automatic: ['seo'] });
+    expect(begins(root)[0]).toEqual([1, false]);
+  });
+
+  it.each<[string, Partial<Task>]>([
+    ['it needs something that only the owner has', { outside: { able: false } }],
+    ['it is work on code', { kind: 'code' }],
+    ['issues had a part in it', { agent: undefined, page: true }],
+    ['an agent of the owner filed it', { agent: { id: 1, name: 'growth' }, page: true }],
+    ['it came by mail', { agent: 'growth', by: 'you', page: true }],
+  ])('waits for the owner also in full autonomy when %s', (_, more) => {
+    const root = projects();
+    putBoard(root, { tasks: [searched(1, more)], last: null });
+    mode(root, { mode: 'full' });
+
+    expect(begins(root)).toEqual([[1, false]]);
+  });
+
+  it('cannot be made by what an agent answers after it read words of strangers', async () => {
+    const root = projects();
+    mode(root, { mode: 'full' });
+    const claims = { agent: 'growth', by: 'claude', outside: { able: true }, page: true };
+    const ai = tools(found([{ ...link(), ...claims, kind: 'content', auto: true }]));
+    const issues = look({ ...ADVISORIES, strangers: true }, () =>
+      Promise.resolve({ ok: true, list: [fault()], more: 0 }),
+    );
+
+    const board = await run('thing', {
+      root,
+      models: both,
+      ask: ai.ask,
+      refresh: git().refresh,
+      looks: [issues],
+    });
+
+    expect(board.tasks).toMatchObject([{ auto: false, outside: { able: true } }]);
+    expect(board.tasks[0]).not.toHaveProperty('agent');
+    expect(board.tasks[0]).not.toHaveProperty('page');
   });
 });
 

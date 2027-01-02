@@ -77,6 +77,11 @@ describe('offer', () => {
   it('names the button by what a press does', () => {
     expect(offer({ id: 4 }, null)).toBe('Run Forge on this');
     expect(offer({ id: 4, forged: change() }, null)).toBe('Re-run Forge');
+    // The board says with `auto` that Helm may begin: then there is nothing to approve.
+    const outside = { able: true };
+    const page = (auto: boolean) => ({ id: 4, agent: 'growth' as const, outside, auto });
+    expect(offer(page(false), null, 'beacon')).toBe('Approve and run Beacon');
+    expect(offer(page(true), null, 'beacon')).toBe('Run Beacon on this');
     // After work that left no change there is nothing to start again from.
     expect(offer({ id: 4, forged: left('empty') }, null)).toBe('Run Forge on this');
     expect(offer({ id: 4, forged: change() }, 4)).toBe('Forge is at work…');

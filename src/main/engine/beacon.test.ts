@@ -433,6 +433,36 @@ describe('new pages in full autonomy', () => {
     ]);
   });
 
+  it('researches the topic of the owner for the pages that the week has room for', async () => {
+    const root = projects();
+    full(root);
+    publishing(root, publicTopic);
+    fs.writeFileSync(path.join(root, 'thing', 'autonomy.json'), JSON.stringify({ mode: 'full' }));
+    putBoard(root, { tasks: [waits(1), waits(2)], last: null });
+    const jobs: Job[] = [];
+    const ask = async (job: Job) => {
+      jobs.push(job);
+      const web = job.tools?.includes('WebSearch');
+      return { by: 'claude' as const, value: found(web ? [proposal] : []) };
+    };
+    const body = `<p>${proposal.passage}</p>`;
+    const publisher = async () =>
+      ({ status: 200, whole: true, headers: { 'content-type': 'text/html' }, body }) as const;
+    const io = { root, models: both, ask, refresh: git().refresh, suggest, publisher };
+    await run('thing', io);
+
+    expect(jobs[1]?.prompt).toContain('Return at most 1 distinct article proposals');
+    expect(jobs[1]?.prompt).toContain('Nobody decides on a task before the writer begins');
+    expect(jobs[1]?.prompt).not.toContain('after owner approval');
+    expect(boardOf('thing', root).tasks.slice(2)).toMatchObject([
+      { title: proposal.title, auto: true, outside: { able: true } },
+    ]);
+
+    // Now three wait, so the next run looks for none.
+    await run('thing', io);
+    expect(jobs).toHaveLength(3);
+  });
+
   const today = new Date();
   const earlier = new Date(today.getTime() - 8 * 86_400_000);
   const made: Task['forged'] = {
@@ -459,6 +489,25 @@ describe('new pages in full autonomy', () => {
     expect(job?.prompt).not.toContain('content plan');
     const added = boardOf('thing', root).tasks.slice(tasks.length);
     expect(added.map(({ key }) => key)).toEqual(['prices-title']);
+  });
+
+  it('counts no page that waits for the owner, and none that Helm gave up', async () => {
+    const root = projects();
+    full(root);
+    const at = '2026-12-21T08:00:00.000Z';
+    putBoard(root, {
+      tasks: [
+        waits(1, { auto: false, outside: { able: false } }),
+        waits(2, { auto: false }),
+        waits(3, { stuck: { at, said: 'It failed.', aside: true } }),
+      ],
+      last: null,
+    });
+
+    await check(root, [guide()]);
+
+    // Nobody would ever write these three, so no other page could come.
+    expect(boardOf('thing', root).tasks.at(-1)).toMatchObject({ key: 'guide-counting-visits' });
   });
 
   it('counts no page that is written or closed, and no start of an earlier week or of another task', async () => {

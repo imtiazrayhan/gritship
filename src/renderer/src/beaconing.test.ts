@@ -98,6 +98,27 @@ it('explains the active research permission independently of automatic SEO', () 
   expect(seeks(now({ automaticSEO: true, research: true }))).toContain('approved topic');
   expect(seeks(now({ ai: ai(false, true), research: true }))).toContain('needs Claude Code');
 });
+it('tells that a project in full autonomy gets new pages without an approval', () => {
+  const full = { automaticSEO: true, full: true };
+  const alone =
+    'Helm has Beacon write them without your approval, and begins at most three new pages in one week.';
+  for (const research of [false, true]) {
+    const said = seeks(now({ ...full, research }));
+    expect(said).toContain('proposes up to 3 pages, and fewer when others wait');
+    expect(said).toContain(alone);
+    expect(said).not.toMatch(/You (?:approve|review)|skips the web search/);
+  }
+  expect(seeks(now({ ...full, research: true }))).toContain('approved topic');
+
+  // Pages that Helm begins are no reason to stop. Pages that need the owner are.
+  const open = (auto: boolean) =>
+    board(
+      [1, 2, 3].map((id) => proposal(id, { auto })),
+      5,
+    );
+  expect(seeks(now({ ...full, board: open(true) }))).toContain(alone);
+  expect(seeks(now({ ...full, board: open(false) }))).toContain('3 pages awaiting review');
+});
 const NEVER = 'Beacon has not run for this project yet.';
 const FOR_RADAR = 'Beacon waits while Radar is at work: one run at a time spares your AI plan.';
 const FOR_SIGNAL = 'Beacon waits while Signal is at work: one run at a time spares your AI plan.';

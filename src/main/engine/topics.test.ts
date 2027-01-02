@@ -867,3 +867,154 @@ describe('a run of Beacon that looks for new pages', () => {
     ]);
   });
 });
+
+describe('the look for new pages in a project that decides alone', () => {
+  const now = new Date();
+  const before = new Date(now.getTime() - 8 * 86_400_000);
+  const put = (root: string, what: string, value: object) =>
+    fs.writeFileSync(path.join(root, 'thing', what + '.json'), JSON.stringify(value));
+  /** A page that waits for its turn. Helm may begin it. */
+  const waits = (id: number, more: Partial<Task> = {}) =>
+    proposal(id, { kind: 'content', ...more });
+  const written: Task['forged'] = {
+    ok: true,
+    at: now.toISOString(),
+    by: 'claude',
+    branch: 'gritship/task-1',
+    folder: '~/x',
+    files: [{ path: 'docs/guide.md', added: 20, removed: 0 }],
+    more: 0,
+  };
+  const aside = { at: now.toISOString(), said: 'It failed.', aside: true } as const;
+  /** Has Beacon run once. `begun` are the new pages that Helm began, and when. */
+  const look = async (
+    tasks: Task[],
+    begun: [task: number, at: Date][] = [],
+    says: Says = {},
+    mode: object = { mode: 'full' },
+  ) => {
+    const root = projects();
+    put(root, 'autonomy', mode);
+    put(root, 'board', { tasks, last: null });
+    const contentStarts = begun.map(([task, at]) => ({ task, at: at.toISOString(), page: true }));
+    put(root, 'helm', { on: true, contentStarts });
+    const ai = tools({
+      check: checked([]),
+      look: pages([1, 2, 3, 4, 5].map((n) => page(n))),
+      ...says,
+    });
+    const web = engine();
+    const io = { root, models: both, ask: ai.ask, refresh: git().refresh, suggest: web.suggest };
+    const beacon = await run('thing', io);
+    const added = boardOf('thing', root).tasks.slice(tasks.length);
+    return { root, kinds: ai.kinds(), prompt: ai.jobs[2]?.prompt ?? '', added, beacon };
+  };
+
+  it('begins without a topic, and its pages begin without the owner', async () => {
+    const { kinds, prompt, added, beacon, root } = await look([]);
+
+    expect(kinds).toEqual(['beacon', 'seeds', 'topics']);
+    expect(beacon.topics).toMatchObject({ ok: true, added: 3 });
+    expect(added).toMatchObject(
+      [1, 2, 3].map(() => ({ kind: 'content', auto: true, outside: { able: true } })),
+    );
+    // What GritShip keeps is as careful as before.
+    expect(saved(root, 'board')['tasks']).toMatchObject([1, 2, 3].map(() => ({ auto: false })));
+    // Nobody decides on a page between this job and the writer, so the job has to be careful itself.
+    expect(prompt).not.toContain('The owner of the product reads each task and decides.');
+    expect(prompt).toContain('Nobody decides on a task before the writer begins');
+    expect(prompt).toContain('Propose no page that needs something that only the owner has');
+  });
+
+  it.each<[string, number, Task[], [number, Date][]]>([
+    ['three pages when nothing waits', 3, [], []],
+    ['two beside a page that waits', 2, [waits(1)], []],
+    // Beacon began on it, and it still has no change. It is one page.
+    ['two beside a page that waits for its next attempt', 2, [waits(1)], [[1, now]]],
+    ['one when a page waits and another one was begun', 1, [waits(1)], [[11, now]]],
+    [
+      'three when the pages of before are written',
+      3,
+      [waits(1, { forged: written })],
+      [[1, before]],
+    ],
+    [
+      'two beside a page that the check of the pages proposed',
+      2,
+      [old(1, { agent: 'growth', kind: 'content', page: true, auto: true })],
+      [],
+    ],
+    ['three beside a page that Helm gave up', 3, [waits(1, { stuck: aside })], []],
+    ['three beside a page that needs the owner', 3, [waits(1, { outside: { able: false } })], []],
+    [
+      'three beside a page about which Helm asked the owner',
+      3,
+      [
+        waits(1, {
+          notes: [{ by: 'helm', asks: true, at: now.toISOString(), text: 'Which one?' }],
+        }),
+      ],
+      [],
+    ],
+  ])('proposes %s', async (_, room, tasks, begun) => {
+    const { prompt, added, kinds } = await look(tasks, begun);
+
+    expect(kinds).toEqual(['beacon', 'seeds', 'topics']);
+    expect(prompt).toContain(room === 1 ? '- At most one task' : `- At most ${room} tasks`);
+    expect(added).toHaveLength(room);
+  });
+
+  it.each<[string, Task[], [number, Date][], Says?]>([
+    ['three pages wait', [waits(1), waits(2), waits(3)], []],
+    [
+      'three pages were begun in this week',
+      [],
+      [
+        [11, now],
+        [12, now],
+        [13, now],
+      ],
+    ],
+    ['two wait and one was begun', [waits(1), waits(2)], [[13, now]]],
+    // The plan of the site comes first.
+    [
+      'the check of the pages just proposed the last one',
+      [waits(1), waits(2)],
+      [],
+      { check: checked([{ ...title(), kind: 'content', page: true }]) },
+    ],
+    // More of them would only make a longer list for the owner.
+    [
+      'three pages need the owner',
+      [1, 2, 3].map((id) => waits(id, { outside: { able: false } })),
+      [],
+    ],
+  ])('does not begin when %s', async (_, tasks, begun, says) => {
+    const { kinds, beacon } = await look(tasks, begun, says);
+
+    expect(kinds).toEqual(['beacon']);
+    expect(beacon.last?.ok).toBe(true);
+    expect(beacon.topics).toBeNull();
+  });
+
+  it('never begins without a topic where the owner chose the areas', async () => {
+    const mode = { mode: 'custom', automatic: ['seo', 'documentation'] };
+
+    expect((await look([], [], {}, mode)).kinds).toEqual(['beacon']);
+  });
+
+  it('does not begin when the project left full autonomy during the check of the pages', async () => {
+    const root = projects();
+    put(root, 'autonomy', { mode: 'full' });
+    const ai = tools({ check: checked([]) });
+    const refresh = (clone: string) => {
+      put(root, 'autonomy', { mode: 'custom', automatic: ['seo'] });
+      return git().refresh(clone);
+    };
+    const { suggest } = engine();
+    const beacon = await run('thing', { root, models: both, ask: ai.ask, refresh, suggest });
+
+    expect(ai.kinds()).toEqual(['beacon']);
+    expect(beacon.last?.ok).toBe(true);
+  });
+});

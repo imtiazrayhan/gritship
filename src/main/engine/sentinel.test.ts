@@ -91,6 +91,29 @@ const task: Task = {
   },
 };
 const good: Verdict = { by: 'codex', summary: 'Fixes the link.', findings: [], owner: false, at };
+/** What a page has that Beacon proposed from a search, as the board keeps it. */
+const searched: Partial<Task> = {
+  agent: 'growth',
+  kind: 'content',
+  auto: false,
+  outside: { able: true },
+};
+/** What a new page has for which GritShip looked up sources. */
+const sourced: Partial<Task> = {
+  agent: 'growth',
+  kind: 'content',
+  page: true,
+  sources: [
+    {
+      source: 'https://city-office.org/rent',
+      passage: 'A room of ten square metres is the smallest one allowed.',
+      claim: 'A room needs ten square metres.',
+      sourceDate: '2026-03-04',
+      limits: '',
+      checked: '2026-12-01',
+    },
+  ],
+};
 const approval = { ...revision(pr), action: 'merge' };
 const roots: string[] = [];
 afterEach(() => {
@@ -5878,6 +5901,7 @@ describe('Sentinel in a fully autonomous project', () => {
       autonomy: object | undefined,
       held: string[],
       [, , edit, flags, verdict = good]: (typeof places)[number],
+      more: Partial<Task> = {},
     ) => {
       const p = setup(autonomy);
       configure('demo', verified, p.root);
@@ -5887,7 +5911,7 @@ describe('Sentinel in a fully autonomous project', () => {
         ...(held.length && { held: held.map((said) => ({ stops: 'release', said })) }),
       };
       const repair = { ...own, id: 2, key: 'check-test', forged: undefined, repairs };
-      p.put('board', { tasks: [{ ...own, forged: change }, repair] });
+      p.put('board', { tasks: [{ ...own, ...more, forged: change }, repair] });
       p.io.review.mockResolvedValue(verdict);
       await p.run();
       p.mark(flags);
@@ -5912,6 +5936,44 @@ describe('Sentinel in a fully autonomous project', () => {
       }
     });
 
+    // Words of strangers are in the request of such a page, so Forge counts each hold on it too.
+    describe.each([
+      ['a page with sources', sourced],
+      ['a page that Beacon proposed from a search', searched],
+    ])('of %s', (_, more) => {
+      it.each(places)('counts one on a change to the checks when %s', async (...place) => {
+        // Without a hold nothing waits for the owner.
+        const free = await decided(undefined, [], place, more);
+        expect(free).toMatchObject({ next: place[1], managed: 'routed' });
+        for (const held of [[settings], [altered], [lost]]) {
+          const asked = await decided(undefined, held, place, more);
+          expect(asked, held.join(' ')).toMatchObject({ next: 'owner', canFix: false });
+          expect(asked.blockers, held.join(' ')).toEqual(expect.arrayContaining(held));
+        }
+      });
+
+      it('verifies no correction that changes the checks', async () => {
+        const place = places.find(([, next]) => next === 'verify')!;
+        expect(await decided(undefined, [long], place, more)).toMatchObject({ next: 'verify' });
+        expect(await decided(undefined, [settings, long], place, more)).toMatchObject({
+          next: 'owner',
+        });
+      });
+
+      it('merges it without the owner only when nothing holds it', async () => {
+        for (const said of [undefined, settings]) {
+          const { put, remote, tick, get } = setup();
+          const held = said && [{ stops: 'release', said }];
+          const forged = { ...made, checks: undefined, held };
+          put('board', { tasks: [{ ...own, ...more, forged }] });
+          for (let n = 0; n < 3 && !remote.merge.mock.calls.length; n++) await tick();
+          expect(remote.merge, String(said)).toHaveBeenCalledTimes(said ? 0 : 1);
+          if (said) expect(get().pulls[0]?.next).toBe('owner');
+          if (said) expect(get().pulls[0]?.blockers).toContain(said);
+        }
+      });
+    });
+
     it('verifies a correction that waits for the complete diff as if it held nothing else', async () => {
       const place = places.find(([, next]) => next === 'verify')!;
       const free = await decided(undefined, [long], place);
@@ -5932,14 +5994,16 @@ describe('Sentinel in a fully autonomous project', () => {
       },
     );
 
-    it.each([
+    it.each<[string, string[], object, Partial<Task>?]>([
       ['full', [settings], grant],
       ['full', [settings, long], verified],
       ['by area', [settings], grant],
+      ['full for a page with sources', [settings], grant, sourced],
+      ['full for a page with sources', [settings, long], verified, sourced],
     ])(
       'gives a held change to the checks its own turn in the queue only in full (%s, %j)',
-      async (kind, said, rules) => {
-        const p = setup(kind === 'full' ? undefined : byArea);
+      async (kind, said, rules, more = {}) => {
+        const p = setup(kind === 'by area' ? byArea : undefined);
         configure('demo', rules, p.root);
         const later: Remote = { ...pr, number: 13, branch: 'gritship/task-2', head: merged };
         const second = {
@@ -5954,13 +6018,31 @@ describe('Sentinel in a fully autonomous project', () => {
           },
         };
         const held = said.map((text) => ({ stops: 'release', said: text }));
-        p.put('board', { tasks: [{ ...own, forged: { ...made, held } }, second] });
+        p.put('board', { tasks: [{ ...own, ...more, forged: { ...made, held } }, second] });
         p.remote.list.mockResolvedValue([pr, later]);
         p.remote.view.mockImplementation(async (n?: number) => (n === 13 ? later : pr));
         await p.tick();
         expect(p.remote.diff.mock.calls[0]?.[0].number).toBe(kind === 'full' ? 12 : 13);
       },
     );
+  });
+
+  describe('with a task that strangers had a part in', () => {
+    it.each<[string, Partial<Task>, object?]>([
+      ['it is a page of a search in another mode', searched, { ...byArea, automatic: ['seo'] }],
+      ['it is a page that needs the owner', { ...searched, outside: { able: false } }],
+      ['issues had a part in it', { ...searched, agent: undefined }],
+      ['an agent of the owner filed it', { ...searched, agent: { id: 1, name: 'Triage' } }],
+      ['it came by mail', { ...searched, agent: undefined, by: 'you' }],
+      ['it changes code', { ...searched, kind: 'code' }],
+    ])('leaves the PR to the owner when %s', async (_, more, autonomy) => {
+      const { put, remote, tick, get } = setup(autonomy);
+      put('board', { tasks: [{ ...own, ...more }] });
+      for (let n = 0; n < 3; n++) await tick();
+      expect(get().pulls[0]?.managed).toBeUndefined();
+      expect(get().pulls[0]?.next).toBe('owner');
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
   });
 
   describe('with a check that only GitHub can run', () => {
@@ -8189,6 +8271,17 @@ describe('a PR of GritShip whose task lost it', () => {
       opened: { ...p.made.opened, existing: p.row.head },
     });
     expect(p.said()).toHaveLength(1);
+  });
+
+  it('links and merges a page again that Beacon proposed from a search', async () => {
+    const p = lost('grant', undefined, searched);
+    await p.run();
+    expect(p.get().pulls[0]).toMatchObject({ managed: 'existing', task: { id: 1 } });
+    expect(p.said()).toHaveLength(1);
+    // The file still says that strangers had a part in the task.
+    expect(JSON.parse(p.raw()).tasks[0]).toMatchObject({ auto: false, outside: { able: true } });
+    for (let n = 0; n < 6 && !p.remote.merge.mock.calls.length; n++) await p.tick();
+    expect(p.remote.merge).toHaveBeenCalledExactlyOnceWith(p.row, 'merge');
   });
 
   it('puts the published version back beside a newer local change', async () => {

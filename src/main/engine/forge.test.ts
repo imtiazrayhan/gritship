@@ -10423,6 +10423,29 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
       expect(held(at)).toBeUndefined();
     });
 
+    it('has the writer judge a page first that only a search speaks for, and sends it out', async () => {
+      const searched = { page: undefined, auto: false, outside: { able: true } };
+      const judges = 'Nobody decided on this page.';
+      const at = setUp(searched);
+
+      const more = (dir: string) => fs.appendFileSync(path.join(dir, 'docs', 'guide.md'), 'More.');
+      const turns = [{ edit: cites }, { edit: more }, { value: fine }];
+      const { jobs } = await write(at, [source], turns, inTurn(failed, passed));
+
+      const prompt = jobs[0]?.prompt ?? '';
+      expect(prompt).toContain(judges);
+      expect(prompt).toContain('whether a page of the site answers this need already');
+      expect(prompt).toContain('change nothing and say in blocked what speaks against it');
+      expect(prompt).toContain(block);
+      expect(jobs[1]?.skill).toBe('content');
+      expect(jobs[1]?.prompt).not.toContain(judges);
+      expect(at.task(2)?.forged).toMatchObject({ pushed: { ok: true }, opened: there12 });
+
+      // The check of the pages read the site before it proposed one, and elsewhere the owner decides.
+      for (const other of [setUp(), setUp(searched, 'custom')])
+        expect((await write(other, [source])).jobs[0]?.prompt).not.toContain(judges);
+    });
+
     it('writes without the sources of before when the project left full autonomy', async () => {
       const at = setUp({ sources: [source] }, 'custom');
 
