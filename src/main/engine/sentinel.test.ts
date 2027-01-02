@@ -5194,6 +5194,32 @@ describe('Sentinel', () => {
     expect(remote.merge).not.toHaveBeenCalled();
     expect((await ask('review')).pulls[0]!.review).toMatchObject(good);
   });
+  it('keeps the checks that GitHub ran and rejects a value that GritShip never writes', async () => {
+    const { run, put, get, folder } = project();
+    await run();
+    const state = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+    const [item] = state.pulls;
+    const save = (edit: object) =>
+      put('sentinel', { ...state, pulls: [{ ...item, pr: { ...item.pr, ...edit } }] });
+    for (const ran of [['build'], ['lint', 'typecheck', 'test', 'build']]) {
+      save({ ran });
+      expect(get()).toMatchObject({ error: null, pulls: [{ ran }] });
+    }
+    for (const edit of [
+      { ran: ['deploy'] },
+      { ran: [] },
+      { ran: 'build' },
+      { ran: ['build', 'build'] },
+      { ran: ['build', 'lint'] },
+      { ran: ['build', null] },
+      { ran: [''] },
+      { ran: null },
+      { ran: ['build'], ci: 'pending' },
+    ]) {
+      save(edit);
+      expect(get().error, JSON.stringify(edit)).toContain('sentinel.json');
+    }
+  });
   it('does not overwrite a corrupt hold or history', async () => {
     const { run, put, get, remote } = project('autonomous');
     put('sentinel', { pulls: [{}] });

@@ -147,6 +147,250 @@ describe('the GitHub requests of Sentinel', () => {
       expect((await client.view(5)).ciUnavailable).toBeUndefined();
     expect(await client.view(5)).toMatchObject({ ci: 'missing', ciUnavailable: 'absent' });
   });
+  describe('the checks of a project that GitHub ran', () => {
+    const step = (name: unknown, edit: object = {}) => ({
+      name,
+      status: 'COMPLETED',
+      conclusion: 'SUCCESS',
+      ...edit,
+    });
+    const job = (steps: unknown, edit: object = {}) => ({
+      __typename: 'CheckRun',
+      status: 'COMPLETED',
+      conclusion: 'SUCCESS',
+      checkSuite: billing.checkSuite,
+      named: { nodes: steps },
+      ...edit,
+    });
+    const passed = (nodes: unknown[], edit: object = {}) => ({
+      ...row,
+      statusCheckRollup: {
+        state: 'SUCCESS',
+        commit: { oid: head },
+        contexts: { totalCount: nodes.length, nodes },
+        ...edit,
+      },
+    });
+    const lint = step('Run npm run lint'),
+      build = step('Run npm run build');
+    const read = async (pullRequest: object) => {
+      response(graph({ pullRequest }));
+      const pr = await api.view(5);
+      vi.restoreAllMocks();
+      return pr;
+    };
+    // Answers as GitHub does, with the fields that the request names and no others.
+    const answer = (...rows: ReturnType<typeof passed>[]) => {
+      const one = (number: number, asked: string) => {
+        const pr = rows.find((r) => r.number === number)!;
+        const { totalCount, nodes } = pr.statusCheckRollup.contexts;
+        const shown = nodes.map((node) =>
+          Object.fromEntries(
+            Object.entries(node as object).filter(([key]) =>
+              new RegExp(`(?<!: )\\b${key}\\b`).test(asked),
+            ),
+          ),
+        );
+        const contexts = { totalCount, ...(asked.includes('contexts(') && { nodes: shown }) };
+        return { ...pr, statusCheckRollup: { ...pr.statusCheckRollup, contexts } };
+      };
+      const sent: string[] = [];
+      vi.spyOn(command, 'exec').mockImplementation(async (_bin, _args, options) => {
+        const { query, variables } = JSON.parse(options!.input!) as {
+          query: string;
+          variables: { number?: number };
+        };
+        sent.push(query);
+        const some = query.split(/\bpr(?=\d+:pullRequest)/).slice(1);
+        const out = variables.number
+          ? graph({ pullRequest: one(variables.number, query) })
+          : some.length
+            ? graph(Object.fromEntries(some.map((q) => ['pr' + parseInt(q), one(parseInt(q), q)])))
+            : page(rows.map((r) => one(r.number, query)));
+        return { code: 0, err: '', out: JSON.stringify(out) };
+      });
+      return sent;
+    };
+    const numbers = (query: string) =>
+      [...query.matchAll(/pullRequest\(number:(\d+)\)/g)].map((found) => Number(found[1]));
+
+    it('names the scripts of a real run and leaves out the one that it did not run', async () => {
+      const names = [
+        'Set up job',
+        'Run actions/checkout@v4',
+        'Run actions/setup-node@v4',
+        'Run npm ci',
+        'Run npm run validate',
+        'Run npm run lint',
+        'Run npm run typecheck',
+        'Run npm run build',
+        'Post Run actions/setup-node@v4',
+        'Post Run actions/checkout@v4',
+        'Complete job',
+      ];
+      const vercel = { app: { databaseId: 8329, slug: 'vercel' }, commit: { oid: head } };
+      const pr = await read(
+        passed([
+          job(names.map((name) => step(name))),
+          { __typename: 'StatusContext', state: 'SUCCESS' },
+          job([], { checkSuite: vercel }),
+        ]),
+      );
+      expect(pr).toMatchObject({ ci: 'passed', ran: ['lint', 'typecheck', 'build'] });
+    });
+    it('names each script once and in the order of the checks, from all jobs together', async () => {
+      const pnpm = ['Run pnpm build', 'Run pnpm test', 'Run pnpm typecheck'];
+      const jobs = [job(pnpm.map((name) => step(name))), job([step('Run pnpm run build'), lint])];
+      expect((await read(passed(jobs))).ran).toEqual(['lint', 'typecheck', 'test', 'build']);
+    });
+    it.each([
+      ['Run npm test', 'test'],
+      ['Run npm run test', 'test'],
+      ['Run pnpm run build', 'build'],
+      ['Run pnpm lint', 'lint'],
+      ['Run yarn run typecheck', 'typecheck'],
+      ['Run yarn build', 'build'],
+      ['Run bun run test', 'test'],
+    ])('takes the step %j for %s', async (name, script) => {
+      expect((await read(passed([job([step(name)])]))).ran).toEqual([script]);
+    });
+    it.each([
+      'Run npm test -- --maxWorkers=100% --exclude src/main/engine/forge.test.ts',
+      'Run npm run build --if-present',
+      'Run npm run build && npm test',
+      'Run npm run build:docs',
+      'Run npm build',
+      'Run npm run deploy',
+      'Run npm ci',
+      'Run pnpm install',
+      'Run pnpm install --frozen-lockfile',
+      'Run pnpm content:audit',
+      'Run bun test',
+      'Run bun build',
+      'Run npx npm run build',
+      'Run  npm run build',
+      'Run npm run build ',
+      'Run npm run build\n',
+      'Run npm run Build',
+      'Post Run npm run build',
+      'npm run build',
+      'Lint and build',
+      'build',
+      '',
+      null,
+      7,
+      ['Run npm run build'],
+      { name: 'Run npm run build' },
+    ])('does not take the step %j for a script', async (name) => {
+      expect((await read(passed([job([lint, step(name)])]))).ran).toEqual(['lint']);
+      expect(await read(passed([job([step(name)])]))).not.toHaveProperty('ran');
+    });
+    it.each([
+      ['failed', { ...build, conclusion: 'FAILURE' }],
+      ['was skipped', { ...build, conclusion: 'SKIPPED' }],
+      ['has no result', { ...build, conclusion: null }],
+      ['still runs', { ...build, status: 'IN_PROGRESS' }],
+      ['has no state', { name: build.name, conclusion: 'SUCCESS' }],
+      ['is only a name', build.name],
+      ['is empty', null],
+    ])('does not count a step that %s', async (_, other) => {
+      expect((await read(passed([job([lint, other])]))).ran).toEqual(['lint']);
+    });
+    const { app } = billing.checkSuite;
+    it.each([
+      ['failed', { conclusion: 'FAILURE' }],
+      ['was skipped', { conclusion: 'SKIPPED' }],
+      ['still runs', { status: 'IN_PROGRESS' }],
+      ['has no result', { conclusion: null }],
+      ['is not a check run', { __typename: 'StatusContext', state: 'SUCCESS' }],
+      [
+        'belongs to another app',
+        { checkSuite: { app: { ...app, slug: 'vercel' }, commit: { oid: head } } },
+      ],
+      [
+        'only has the name of GitHub Actions',
+        { checkSuite: { app: { ...app, databaseId: 999 }, commit: { oid: head } } },
+      ],
+      ['ran on another commit', { checkSuite: { app, commit: { oid: base } } }],
+      ['names no commit', { checkSuite: { app } }],
+      ['names no app', { checkSuite: { commit: { oid: head } } }],
+      ['has no suite', { checkSuite: null }],
+      ['has no steps', { named: undefined }],
+      ['has steps that are no list', { named: { nodes: { 0: build, length: 1 } } }],
+    ])('does not count a job that %s', async (_, edit) => {
+      expect((await read(passed([job([lint]), job([build], edit)]))).ran).toEqual(['lint']);
+    });
+    it.each([
+      ['is pending', { state: 'PENDING' }],
+      ['failed', { state: 'FAILURE' }],
+      ['has no state', { state: undefined }],
+      ['is of another commit', { commit: { oid: base } }],
+      ['names no commit', { commit: null }],
+      ['counts no check', { contexts: { totalCount: 0, nodes: [job([build])] } }],
+      ['has no count', { contexts: { nodes: [job([build])] } }],
+      ['has no checks', { contexts: { totalCount: 1 } }],
+      ['has checks that are no list', { contexts: { totalCount: 1, nodes: 'build' } }],
+      ['has an empty check', { contexts: { totalCount: 1, nodes: [null] } }],
+    ])('names no script when the result of the commit %s', async (_, edit) => {
+      expect(await read(passed([job([build])], edit))).not.toHaveProperty('ran');
+      expect(await read({ ...row, statusCheckRollup: null })).not.toHaveProperty('ran');
+    });
+    it('asks for the steps of one pull request, and in a list only for the wanted ones', async () => {
+      const rows = [5, 6, 7].map((number) => ({ ...passed([job([build])]), number }));
+      const sent = answer(...rows);
+      expect((await api.view(6)).ran).toEqual(['build']);
+      const pulls = await api.list(new Set([6, 99]));
+      expect(pulls.map((pr) => [pr.number, pr.ran])).toEqual([
+        [5, undefined],
+        [6, ['build']],
+        [7, undefined],
+      ]);
+      expect(sent).toHaveLength(3);
+      expect(numbers(sent[2]!)).toEqual([6]);
+    });
+    it('asks for the steps of many pull requests in groups of ten', async () => {
+      const all = Array.from({ length: 12 }, (_, i) => i + 1);
+      const sent = answer(...all.map((number) => ({ ...passed([job([build])]), number })));
+      const pulls = await api.list(new Set(all));
+      expect(pulls.every((pr) => pr.ran?.[0] === 'build')).toBe(true);
+      expect(sent.slice(1).map(numbers)).toEqual([all.slice(0, 10), all.slice(10)]);
+    });
+    it('sends the same requests as before for a list without wanted pull requests', async () => {
+      const sent = answer(unavailable([billing]));
+      await github('https://github.com/owner/site', '/test/gh', true).list();
+      const checks = sent.map(
+        (q) => /statusCheckRollup (.*) reviewDecision/.exec(q.replace(/\s+/g, ' '))?.[1],
+      );
+      expect(checks).toEqual([
+        '{ state commit { oid } contexts { totalCount } }',
+        '{ state commit { oid } contexts(first: 10) { totalCount nodes { __typename ' +
+          '... on StatusContext { state } ... on CheckRun { ' +
+          'status conclusion isRequired(pullRequestNumber: 5) ' +
+          'checkSuite { app { databaseId slug } commit { oid } } steps(first: 1) { totalCount } ' +
+          'annotations(first: 1) { totalCount nodes { annotationLevel message } } } } } }',
+      ]);
+    });
+    it.each([false, true])(
+      'changes nothing else about a pull request when it asks for steps (local checks: %s)',
+      async (localChecks) => {
+        const stopped = unavailable([billing]);
+        // A list never asked for the billing evidence of a draft.
+        const draft = { ...stopped, number: 6, isDraft: true };
+        answer(stopped, draft, { ...passed([job([build])]), number: 7 });
+        const client = github('https://github.com/owner/site', '/test/gh', localChecks);
+        const blocked = localChecks ? 'billing' : undefined;
+        const plain = await client.list();
+        expect(plain.map((pr) => pr.ciUnavailable)).toEqual([blocked, undefined, undefined]);
+        expect(await client.list(new Set([5, 6, 7]))).toStrictEqual([
+          plain[0],
+          plain[1],
+          { ...plain[2], ran: ['build'] },
+        ]);
+        expect((await client.view(5)).ciUnavailable).toBe(blocked);
+        expect((await client.view(6)).ciUnavailable).toBe(blocked);
+      },
+    );
+  });
   it('never authorizes local fixes for a truncated branch name or sends a GitHub mutation', async () => {
     const tip = {
       oid: head,
