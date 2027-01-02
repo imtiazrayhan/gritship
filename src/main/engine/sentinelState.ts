@@ -197,6 +197,7 @@ function record(v: unknown) {
       (p.ciUnavailable === 'billing' && p.ci === 'failed' && p.merge === 'blocked') ||
       (p.ciUnavailable === 'absent' && p.ci === 'missing' && p.merge === 'clean')) &&
     (p.ran === undefined || (p.ci === 'passed' && checkNames(p.ran))) &&
+    (p.runs === undefined || (p.ci === 'failed' && checkNames(p.runs))) &&
     ['approved', 'required', 'changes', 'none', 'unknown'].some((x) => x === p.approval) &&
     ['clean', 'conflicts', 'behind', 'blocked', 'unknown'].some((x) => x === p.merge) &&
     ['merge', 'squash', 'rebase', null].some((x) => x === p.method)
