@@ -5266,6 +5266,31 @@ describe('Sentinel', () => {
       expect(get().error, JSON.stringify(edit)).toContain('sentinel.json');
     }
   });
+  it('keeps the checks that GitHub judges only beside failed checks', async () => {
+    const { run, put, get, folder } = project();
+    await run();
+    const state = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+    const [item] = state.pulls;
+    const save = (edit: object) =>
+      put('sentinel', { ...state, pulls: [{ ...item, pr: { ...item.pr, ...edit } }] });
+    for (const runs of [['build'], ['lint', 'typecheck', 'test', 'build']]) {
+      save({ ci: 'failed', runs });
+      expect(get()).toMatchObject({ error: null, pulls: [{ runs }] });
+    }
+    for (const edit of [
+      { ci: 'failed', runs: ['deploy'] },
+      { ci: 'failed', runs: [] },
+      { ci: 'failed', runs: 'build' },
+      { ci: 'failed', runs: ['build', 'lint'] },
+      { ci: 'failed', runs: null },
+      { ci: 'passed', runs: ['build'] },
+      { ci: 'pending', runs: ['build'] },
+      { ci: 'missing', runs: ['build'] },
+    ]) {
+      save(edit);
+      expect(get().error, JSON.stringify(edit)).toContain('sentinel.json');
+    }
+  });
   it('does not overwrite a corrupt hold or history', async () => {
     const { run, put, get, remote } = project('autonomous');
     put('sentinel', { pulls: [{}] });
