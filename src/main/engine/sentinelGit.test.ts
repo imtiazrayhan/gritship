@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isRecord } from './ask';
 import * as command from './exec';
 import { github } from './sentinelGit';
 import { request } from './sentinelReview';
@@ -173,24 +174,74 @@ describe('the GitHub requests of Sentinel', () => {
     });
     const lint = step('Run npm run lint'),
       build = step('Run npm run build');
-    const read = async (pullRequest: object) => {
-      response(graph({ pullRequest }));
+    const only = (value: object, asked: string) =>
+      Object.fromEntries(
+        Object.entries(value).filter(([key]) => new RegExp(`(?<!: )\\b${key}\\b`).test(asked)),
+      );
+    // The workflow files of a commit by name: a text, or what GitHub says in place of one.
+    type Files = Record<string, unknown> | null;
+    const workflow = (...lines: string[]) =>
+      [
+        'on: pull_request',
+        'jobs:',
+        '  check:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - uses: actions/checkout@v4',
+        ...lines.map((line) => '      ' + line),
+        '',
+      ].join('\n');
+    const all = ['lint', 'typecheck', 'test', 'build'];
+    const fine: Files = { 'ci.yml': workflow(...all.map((script) => `- run: npm run ${script}`)) };
+    const file = (edit: object) => ({
+      __typename: 'Blob',
+      isTruncated: false,
+      isBinary: false,
+      byteSize: 576,
+      text: fine['ci.yml'],
+      ...edit,
+    });
+    // Answers as GitHub does, with the fields that the request names and no others.
+    const folders = (
+      query: string,
+      files: (commit: string) => Files,
+    ): Record<string, { entries: unknown[] } | null> => {
+      const named = query.matchAll(
+        /(\w+):\s*object\(expression:\s*"([a-f0-9]{40}):\.github\/workflows"\)/g,
+      );
+      const folder = (found: Files) =>
+        found && {
+          __typename: 'Tree',
+          entries: Object.entries(found).map(([name, text]) => ({
+            name,
+            type: 'blob',
+            object: isRecord(text) || text === null ? text : only(file({ text }), query),
+          })),
+        };
+      return Object.fromEntries(
+        [...named].map(([, alias, commit]) => [alias, folder(files(commit!))]),
+      );
+    };
+    const respond = (
+      pullRequest: object,
+      files: (query: string) => unknown = (query) => graph(folders(query, () => fine)),
+    ) =>
+      vi.spyOn(command, 'exec').mockImplementation(async (_bin, _args, options) => {
+        const { query } = JSON.parse(options!.input!) as { query: string };
+        const out = query.includes('pullRequest(') ? graph({ pullRequest }) : files(query);
+        return { code: 0, err: '', out: JSON.stringify(out) ?? '<html>' };
+      });
+    const read = async (pullRequest: object, ...files: Parameters<typeof respond>[1][]) => {
+      respond(pullRequest, ...files);
       const pr = await api.view(5);
       vi.restoreAllMocks();
       return pr;
     };
-    // Answers as GitHub does, with the fields that the request names and no others.
     const answer = (...rows: ReturnType<typeof passed>[]) => {
       const one = (number: number, asked: string) => {
         const pr = rows.find((r) => r.number === number)!;
         const { totalCount, nodes } = pr.statusCheckRollup.contexts;
-        const shown = nodes.map((node) =>
-          Object.fromEntries(
-            Object.entries(node as object).filter(([key]) =>
-              new RegExp(`(?<!: )\\b${key}\\b`).test(asked),
-            ),
-          ),
-        );
+        const shown = nodes.map((node) => only(node as object, asked));
         const contexts = { totalCount, ...(asked.includes('contexts(') && { nodes: shown }) };
         return { ...pr, statusCheckRollup: { ...pr.statusCheckRollup, contexts } };
       };
@@ -202,17 +253,23 @@ describe('the GitHub requests of Sentinel', () => {
         };
         sent.push(query);
         const some = query.split(/\bpr(?=\d+:pullRequest)/).slice(1);
-        const out = variables.number
-          ? graph({ pullRequest: one(variables.number, query) })
-          : some.length
-            ? graph(Object.fromEntries(some.map((q) => ['pr' + parseInt(q), one(parseInt(q), q)])))
-            : page(rows.map((r) => one(r.number, query)));
+        const out = query.includes('.github/workflows')
+          ? graph(folders(query, () => fine))
+          : variables.number
+            ? graph({ pullRequest: one(variables.number, query) })
+            : some.length
+              ? graph(
+                  Object.fromEntries(some.map((q) => ['pr' + parseInt(q), one(parseInt(q), q)])),
+                )
+              : page(rows.map((r) => one(r.number, query)));
         return { code: 0, err: '', out: JSON.stringify(out) };
       });
       return sent;
     };
     const numbers = (query: string) =>
       [...query.matchAll(/pullRequest\(number:(\d+)\)/g)].map((found) => Number(found[1]));
+    const commits = (query: string) =>
+      [...query.matchAll(/([a-f0-9]{40}):\.github\/workflows/g)].map((found) => found[1]);
 
     it('names the scripts of a real run and leaves out the one that it did not run', async () => {
       const names = [
@@ -345,15 +402,17 @@ describe('the GitHub requests of Sentinel', () => {
         [6, ['build']],
         [7, undefined],
       ]);
-      expect(sent).toHaveLength(3);
-      expect(numbers(sent[2]!)).toEqual([6]);
+      const pullRequests = sent.filter((query) => !commits(query).length);
+      expect(pullRequests).toHaveLength(3);
+      expect(numbers(pullRequests[2]!)).toEqual([6]);
     });
     it('asks for the steps of many pull requests in groups of ten', async () => {
-      const all = Array.from({ length: 12 }, (_, i) => i + 1);
-      const sent = answer(...all.map((number) => ({ ...passed([job([build])]), number })));
-      const pulls = await api.list(new Set(all));
+      const wanted = Array.from({ length: 12 }, (_, i) => i + 1);
+      const sent = answer(...wanted.map((number) => ({ ...passed([job([build])]), number })));
+      const pulls = await api.list(new Set(wanted));
       expect(pulls.every((pr) => pr.ran?.[0] === 'build')).toBe(true);
-      expect(sent.slice(1).map(numbers)).toEqual([all.slice(0, 10), all.slice(10)]);
+      const groups = sent.map(numbers).filter((group) => group.length);
+      expect(groups).toEqual([wanted.slice(0, 10), wanted.slice(10)]);
     });
     it('sends the same requests as before for a list without wanted pull requests', async () => {
       const sent = answer(unavailable([billing]));
@@ -390,6 +449,216 @@ describe('the GitHub requests of Sentinel', () => {
         expect((await client.view(6)).ciUnavailable).toBe(blocked);
       },
     );
+    describe('and that the workflow files confirm', () => {
+      const ran = passed([job([lint, build])]);
+      // Other files confirm lint, so only the file under test decides about build.
+      const beside = { 'lint.yaml': workflow('- run: npm run lint') };
+      const on = (atHead: Files, atBase: Files) => (query: string) =>
+        graph(folders(query, (commit) => (commit === head ? atHead : atBase)));
+      // Both commits must confirm a script, so one that does not is enough.
+      const either = async (files: Files) => {
+        const first = (await read(ran, on(files, fine))).ran;
+        expect((await read(ran, on(fine, files))).ran).toEqual(first);
+        return first;
+      };
+
+      it.each([
+        ['a step of one line', ['- run: npm run build']],
+        ['a step with a name', ['- name: Lint and build', '  run: npm run build']],
+        ['more spaces after the dash', ['-   run: npm run build']],
+        ['spaces at the end', ['- run: npm run build  ']],
+        ['another package manager', ['- run: pnpm build']],
+        ['a block of text above it', ['- run: |', '    npm ci', '', '- run: npm run build']],
+        ['a key after a block of text', ['- name: |', '    Build', '  run: npm run build']],
+      ])('counts a script with %s', async (_, lines) => {
+        expect(await either({ 'build.yml': workflow(...lines) })).toEqual(['build']);
+        expect(await either({ 'build.yaml': workflow(...lines) })).toEqual(['build']);
+        const windows = workflow(...lines).replaceAll('\n', '\r\n');
+        expect(await either({ 'build.yml': windows })).toEqual(['build']);
+      });
+      it.each([
+        ['no such line', ['- run: npm ci']],
+        ['a step whose failure is ignored', ['- run: npm run build', '  continue-on-error: true']],
+        ['a step in another folder', ['- run: npm run build', '  working-directory: app']],
+        ['the words only in a comment', ['- run: npm run build', '# no continue-on-error']],
+        ['a flag', ['- run: npm run build --if-present']],
+        ['a second command', ['- run: npm run build && npm run deploy']],
+        ['double quotes', ['- run: "npm run build"']],
+        ['single quotes', ["- run: 'npm run build'"]],
+        ['a comment after it', ['- run: npm run build # the site']],
+        ['a comment in its place', ['# run: npm run build', '#- run: npm run build']],
+        ['another key', ['- pre-run: npm run build']],
+        ['only a name', ['- name: npm run build', '  run: npm ci']],
+        ['a block', ['- run: |', '    npm run build']],
+        ['a folded block', ['- run: >-', '    npm run build']],
+        ['a block that writes the line', ['- run: |', '    echo "', '', '    run: npm run build']],
+        ['a block of another key', ['- name: >', '    - run: npm run build', '  run: npm ci']],
+      ])('does not count a script with %s at the head or at the base', async (_, lines) => {
+        expect(await either({ ...beside, 'build.yml': workflow(...lines) })).toEqual(['lint']);
+      });
+      it('reads the steps after a block of text that stands above the jobs', async () => {
+        const text = 'name: >\n  Checks of the site\n' + workflow('- run: npm run build');
+        expect(await either({ 'build.yml': text })).toEqual(['build']);
+      });
+      it('needs each file with the line to be clean, and looks at no other file', async () => {
+        const clean = workflow('- run: npm run build');
+        const ignored = workflow('- run: npm run build', '  continue-on-error: true');
+        const elsewhere = workflow('- run: npm test', '  working-directory: app');
+        expect(await either({ ...beside, 'a.yml': clean, 'b.yml': ignored })).toEqual(['lint']);
+        expect(
+          await either({
+            ...beside,
+            'a.yml': clean,
+            'b.yml': elsewhere,
+            'c.yml': workflow('- run: npm run deploy', '  continue-on-error: true'),
+          }),
+        ).toEqual(['lint', 'build']);
+      });
+      it('ignores a file that is no workflow', async () => {
+        const others = {
+          'build.yml.txt': workflow('- run: npm run build'),
+          'notes.md': 'run: npm run build\nworking-directory: app',
+          'logo.png': file({ isBinary: true, text: null }),
+          scripts: { __typename: 'Tree' },
+        };
+        expect(await either({ ...beside, ...others })).toEqual(['lint']);
+        expect(await either({ ...fine, ...others })).toEqual(['lint', 'build']);
+      });
+      it.each([
+        ['no folder', null],
+        ['an empty folder', {}],
+        ['a file that GitHub cut', { ...fine, 'b.yml': file({ isTruncated: true }) }],
+        ['a binary file', { ...fine, 'b.yaml': file({ isBinary: true, text: null }) }],
+        ['a file that may be binary', { ...fine, 'b.yml': file({ isBinary: null }) }],
+        ['a file without a text', { ...fine, 'b.yml': file({ text: null }) }],
+        ['a file that is a folder', { ...fine, 'b.yml': { __typename: 'Tree' } }],
+        ['a file that GitHub does not have', { ...fine, 'b.yml': null }],
+      ])('counts nothing with %s at the head or at the base', async (_, files) => {
+        expect(await either(files)).toBeUndefined();
+      });
+      const edited = (edit: (entries: unknown[]) => unknown) => (query: string) =>
+        graph(
+          Object.fromEntries(
+            Object.entries(folders(query, () => fine)).map(([alias, folder]) => [
+              alias,
+              edit(folder!.entries),
+            ]),
+          ),
+        );
+      const malformed: [string, (query: string) => unknown][] = [
+        ['is no JSON', () => undefined],
+        ['is empty', () => null],
+        ['has errors', (query) => ({ ...graph(folders(query, () => fine)), errors: [{}] })],
+        ['has no repository', () => ({ data: { repository: null } })],
+        [
+          'is of another repository',
+          (query) => graph({ ...folders(query, () => fine), nameWithOwner: 'owner/other' }),
+        ],
+        ['names no commit', () => graph({})],
+        ['has a text for the folder', edited(() => 'run: npm run build')],
+        ['has no list of files', edited(() => ({ __typename: 'Blob' }))],
+        [
+          'has files that are no list',
+          edited((entries) => ({ entries: { 0: entries[0], length: 1 } })),
+        ],
+        ['has an empty file', edited((entries) => ({ entries: [...entries, null] }))],
+        [
+          'has a file without a name',
+          edited((entries) => ({ entries: [...entries, { object: null }] })),
+        ],
+      ];
+      it.each(malformed)('still reads the pull request when the answer %s', async (_, files) => {
+        const { ran: none, ...rest } = await read(ran);
+        expect(none).toEqual(['lint', 'build']);
+        expect(await read(ran, files)).toStrictEqual(rest);
+      });
+      it.each([
+        ['is refused', async () => ({ code: 1, err: 'HTTP 502', out: '' })],
+        ['takes too long', async () => ({ code: 124, err: '', out: '' })],
+        ['cannot start', () => Promise.reject(new Error('spawn gh ENOENT'))],
+        ['is too long', async () => ({ code: 0, err: '', out: ' '.repeat(10_000_000) })],
+      ])('still reads and lists pull requests when the request %s', async (_, fail) => {
+        answer(ran);
+        const good = vi.mocked(command.exec).getMockImplementation()!;
+        const [whole] = await api.list(new Set([5]));
+        const { ran: some, ...rest } = whole!;
+        expect(some).toEqual(['lint', 'build']);
+        vi.mocked(command.exec).mockImplementation((bin, args, options) =>
+          commits(options!.input!).length ? fail() : good(bin, args, options),
+        );
+        expect(await api.list(new Set([5]))).toStrictEqual([rest]);
+        expect(await api.view(5)).toStrictEqual(rest);
+      });
+      it.each([
+        ['before', 'pullRequest('],
+        ['during', '.github/workflows'],
+      ])('ends with an error when Sentinel is stopped %s the request', async (_, at) => {
+        for (const op of [() => api.view(5), () => api.list(new Set([5]))] as (() => unknown)[]) {
+          const sent = answer(ran);
+          const good = vi.mocked(command.exec).getMockImplementation()!;
+          vi.mocked(command.exec).mockImplementation(async (bin, args, options) => {
+            const done = await good(bin, args, options);
+            if (!sent.at(-1)!.includes(at)) return done;
+            command.stopScope('sentinel');
+            return at === 'pullRequest(' ? done : { code: 130, err: 'Stopped by user.', out: '' };
+          });
+          await expect(command.withScope('sentinel', op)).rejects.toThrow();
+          expect(sent.at(-1)).toContain(at);
+        }
+      });
+      it('lets no pull request lose its checks for the files of another one', async () => {
+        const other = 'c'.repeat(40);
+        const suite = { app, commit: { oid: other } };
+        const evidence = passed([job([build], { checkSuite: suite })], { commit: { oid: other } });
+        answer({ ...evidence, number: 4, headRefOid: other }, ran);
+        const good = vi.mocked(command.exec).getMockImplementation()!;
+        // GitHub names no entries when the path is a file and not a folder.
+        for (const broken of [null, {}]) {
+          vi.mocked(command.exec).mockImplementation(async (bin, args, options) => {
+            const { query } = JSON.parse(options!.input!) as { query: string };
+            if (!commits(query).length) return good(bin, args, options);
+            const found = folders(query, (commit) => (commit === other ? null : fine));
+            const answers = Object.entries(found).map(([alias, folder]) => [
+              alias,
+              folder ?? broken,
+            ]);
+            return { code: 0, err: '', out: JSON.stringify(graph(Object.fromEntries(answers))) };
+          });
+          const pulls = await api.list(new Set([4, 5]));
+          expect(pulls.map((pr) => pr.ran)).toEqual([undefined, ['lint', 'build']]);
+        }
+      });
+      it('asks for no workflow file without a step that ran a script', async () => {
+        const sent = answer(passed([job([step('Run npm ci')])]), { ...ran, number: 6 });
+        await api.view(5);
+        await api.list();
+        await api.list(new Set([5]));
+        expect(sent).toHaveLength(4);
+        expect(sent.flatMap(commits)).toEqual([]);
+        await api.view(6);
+        expect(sent.flatMap(commits)).toEqual([head, base]);
+      });
+      it('asks once for each commit, and at the live target in place of the recorded base', async () => {
+        const live = 'e'.repeat(40);
+        const pulls = Array.from({ length: 12 }, (_, i) => {
+          const oid = (i + 1).toString(16).padStart(40, '0');
+          const suite = { app, commit: { oid } };
+          return {
+            ...passed([job([build], { checkSuite: suite })], { commit: { oid } }),
+            number: i + 1,
+            headRefOid: oid,
+            baseRef: { name: 'main', target: { oid: live } },
+          };
+        });
+        const sent = answer(...pulls);
+        const listed = await api.list(new Set(pulls.map((pr) => pr.number)));
+        expect(listed.every((pr) => pr.ran?.[0] === 'build')).toBe(true);
+        const asked = sent.map(commits).filter((some) => some.length);
+        expect(asked.flat().sort()).toEqual([...pulls.map((pr) => pr.headRefOid), live].sort());
+        // A group of any size could give an answer that is too long to read.
+        expect(Math.max(...asked.map((some) => some.length))).toBe(10);
+      });
+    });
   });
   it('never authorizes local fixes for a truncated branch name or sends a GitHub mutation', async () => {
     const tip = {
