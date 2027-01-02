@@ -987,6 +987,8 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
               (task.worker === 'forge' ? 'Forge.' : 'Beacon.')) + credited,
       );
       checkpoint();
+      // The worker cannot ask GitHub. What a check printed is for this job alone and never saved.
+      const ci = !update && pr.ci === 'failed' && !pr.ciUnavailable ? await remote.failed(pr) : [];
       const result = await (io.repair ?? repairPull)(
         name,
         task.id,
@@ -1020,6 +1022,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
           ...(pr.merge === 'conflicts' && { base: pr.base }),
           ...(update && { base: pr.base, update: true as const }),
           ...(integrate && { base: pr.base, integrate: true as const }),
+          ...(ci.length && { ci }),
           found: update
             ? []
             : [
