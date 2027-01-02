@@ -7009,6 +7009,456 @@ describe('Sentinel in a fully autonomous project', () => {
     });
   });
 
+  describe('without CI on GitHub', () => {
+    const allowed = { ...grant, finishRepairs: true, finishVerified: true, localChecks: true };
+    const absent: Remote = { ...pr, ci: 'missing', ciUnavailable: 'absent' };
+    const billing: Remote = {
+      ...pr,
+      ci: 'failed',
+      merge: 'blocked',
+      ciUnavailable: 'billing',
+    };
+    const current = { ...passed, against: { head, base } };
+    const merges = 'Local checks and independent review passed without GitHub CI for task #1.';
+    const unavailable =
+      'CI is unavailable. Sentinel must run local tests and independently verify this PR before merging.';
+    const database =
+      'It changes the database, in schema.sql. An undo of the release does not undo that.';
+    const marks = {
+      none: {},
+      'could not be verified': { ownerMerge: true, unverifiedRepair: true, revalidated: true },
+      'needs approval after a repair': { ownerMerge: true, attempts: 1 },
+      'is sensitive': { sensitive: true },
+      'was corrected five times': { attempts: 5 },
+      'has every mark': {
+        ownerMerge: true,
+        unverifiedRepair: true,
+        sensitive: true,
+        attempts: 5,
+      },
+    };
+    /** A PR that GitHub has no CI for, reviewed with the checks that the task has. */
+    const unchecked = async (
+      autonomy?: object,
+      row: Remote = absent,
+      edit: object = {},
+      verdict = good,
+    ) => {
+      const p = setup(autonomy);
+      configure('demo', allowed, p.root);
+      const show = (row: Remote) => {
+        p.remote.list.mockResolvedValue([row]);
+        p.remote.view.mockResolvedValue(row);
+      };
+      const change = (edit: object) =>
+        p.put('board', { tasks: [{ ...own, forged: { ...made, checks: current, ...edit } }] });
+      show(row);
+      change(edit);
+      p.io.review.mockResolvedValue(verdict);
+      await p.run();
+      const said = () => p.get().history.map(({ what }) => what);
+      return { ...p, show, change, said, next: () => p.get().pulls[0]?.next };
+    };
+
+    it.each(
+      Object.entries(marks).flatMap(([name, flags]) => [
+        [name, 'absent', flags, absent] as const,
+        [name, 'billing', flags, billing] as const,
+      ]),
+    )(
+      'merges on the checks of this Mac and the review, whatever mark the PR has (%s, %s)',
+      async (_name, _why, flags, row) => {
+        const p = await unchecked(undefined, row);
+        p.mark(flags);
+        expect(p.get().pulls[0]).toMatchObject({ next: 'merge', blockers: [], manual: [] });
+        await p.tick();
+        expect(p.remote.merge).toHaveBeenCalledExactlyOnceWith(row, 'merge');
+        expect(p.said()).toContain(merges);
+        expect(p.recheck).not.toHaveBeenCalled();
+        expect(p.io.review).toHaveBeenCalledOnce();
+        expect(p.io.repair).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(['full', 'by area'])(
+      'lets the owner merge with one click what Sentinel could merge, only in %s',
+      async (kind) => {
+        const p = await unchecked(kind === 'full' ? undefined : byArea);
+        p.mark({ ownerMerge: true, unverifiedRepair: true });
+        const { error } = await p.ask('merge');
+        expect(p.remote.merge).toHaveBeenCalledTimes(kind === 'full' ? 1 : 0);
+        expect(error).toBe(kind === 'full' ? null : unavailable);
+      },
+    );
+
+    it('leaves the same PR to the owner outside full autonomy', async () => {
+      const free = await unchecked();
+      const p = await unchecked(byArea);
+      for (const { mark } of [free, p]) mark(marks['has every mark']);
+      expect(free.next()).toBe('merge');
+      expect(p.get().pulls[0]).toMatchObject({ next: 'owner' });
+      expect(p.get().pulls[0]?.blockers).toContain(unavailable);
+      await p.tick();
+      expect(p.remote.merge).not.toHaveBeenCalled();
+    });
+
+    const step = { name: 'test', ok: true, secs: 1, out: null };
+    const older = (against: object) => ({ checks: { ...passed, against } });
+    it.each<[string, string, Parameters<typeof unchecked>[2], Verdict, object, object]>([
+      [
+        'a step failed',
+        'recheck',
+        { checks: { ...current, steps: [step, { ...step, name: 'build', ok: false }] } },
+        good,
+        {},
+        {},
+      ],
+      [
+        'the tests did not run',
+        'recheck',
+        { checks: { ...current, steps: [{ ...step, name: 'lint' }] } },
+        good,
+        {},
+        {},
+      ],
+      ['a step was left out', 'recheck', { checks: { ...current, left: ['build'] } }, good, {}, {}],
+      [
+        'the test script ran no test',
+        'recheck',
+        { checks: { ...current, steps: [{ ...step, empty: true }] } },
+        good,
+        {},
+        {},
+      ],
+      ['nothing was checked', 'recheck', { checks: undefined }, good, {}, {}],
+      ['the checks name no merge', 'recheck', { checks: passed }, good, {}, {}],
+      ['the checks are of another head', 'recheck', older({ head: merged, base }), good, {}, {}],
+      ['the checks are of another base', 'recheck', older({ head, base: merged }), good, {}, {}],
+      ['the review is older than the checks', 'review', {}, good, { reviewedChecks: at }, {}],
+      [
+        'the change is on the database',
+        'owner',
+        { held: [{ stops: 'release', said: database }] },
+        good,
+        {},
+        {},
+      ],
+      [
+        'the review asks for a decision',
+        'owner',
+        {},
+        { ...good, owner: true, decision: true },
+        {},
+        {},
+      ],
+      ['GitHub requires an approval', 'wait', {}, good, {}, { approval: 'required' }],
+      ['a reviewer wants changes', 'owner', {}, good, {}, { approval: 'changes' }],
+      ['the PR is a draft', 'wait', {}, good, {}, { draft: true }],
+      ['the PR comes from outside', 'owner', {}, good, {}, { fork: true }],
+      ['the PR is on hold', 'wait', {}, good, { held: true }, {}],
+      [
+        'the PR has a conflict',
+        'fix',
+        {},
+        good,
+        {},
+        { merge: 'conflicts', ciUnavailable: undefined },
+      ],
+      ['a finding is open', 'fix', {}, { ...good, findings: ['Broken URL.'] }, {}, {}],
+    ])('does not merge when %s', async (_, next, edit, verdict, flags, github) => {
+      const free = await unchecked();
+      free.mark(marks['could not be verified']);
+      expect(free.next()).toBe('merge');
+      const p = await unchecked(undefined, { ...absent, ...github }, edit, verdict);
+      p.mark({ ...marks['could not be verified'], ...flags });
+      expect(p.next()).toBe(next);
+      p.recheck.mockResolvedValue(null);
+      p.io.review.mockRejectedValue(new Error('No reader.'));
+      p.io.repair.mockResolvedValue({ ok: false, why: 'busy', detail: null });
+      await p.tick();
+      expect(p.remote.merge).not.toHaveBeenCalled();
+    });
+
+    it.each(['absent', 'billing'])(
+      'checks the merge itself, and merges after a review of those checks (%s)',
+      async (why) => {
+        const row = why === 'absent' ? absent : billing;
+        const p = await unchecked(undefined, row, older({ head, base: merged }));
+        p.mark(marks['has every mark']);
+        expect(p.get().pulls[0]).toMatchObject({ next: 'recheck', needsChecks: true });
+        await p.tick();
+        expect(p.recheck).toHaveBeenCalledOnce();
+        expect(p.next()).toBe('review');
+        await p.tick();
+        expect(p.io.review).toHaveBeenCalledTimes(2);
+        expect(p.remote.merge).toHaveBeenCalledExactlyOnceWith(row, 'merge');
+        expect(p.said()).toContain(merges);
+      },
+    );
+
+    it.each<[string, object]>([
+      ['do not pass', { ...passed, steps: [{ ...step, ok: false }] }],
+      ['leave out the tests', { ...passed, steps: [{ ...step, name: 'lint' }] }],
+    ])('waits for its time before it checks again when the checks %s', async (_, result) => {
+      const p = await unchecked(undefined, billing, { checks: passed });
+      p.recheck.mockResolvedValue(result as typeof passed);
+      vi.useFakeTimers();
+      try {
+        for (let n = 1; n <= 3; n++) {
+          expect(p.next()).toBe('recheck');
+          await p.tick();
+          expect(p.recheck).toHaveBeenCalledTimes(n);
+          expect(p.next()).toBe('wait');
+          await p.tick();
+          expect(p.recheck).toHaveBeenCalledTimes(n);
+          vi.advanceTimersByTime(31 * 60_000);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(p.remote.merge).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, Partial<Remote>]>([
+      ['passed', { ci: 'passed', ciUnavailable: undefined }],
+      ['is pending', { ci: 'pending', ciUnavailable: undefined }],
+      ['failed', { ci: 'failed', merge: 'blocked', ciUnavailable: undefined }],
+      ['is missing for another reason', billing],
+    ])('does not merge on its own checks when CI %s in the last read', async (_, row) => {
+      const p = await unchecked();
+      expect(p.next()).toBe('merge');
+      p.remote.view.mockResolvedValue({ ...absent, ...row });
+      expect((await p.tick()).error).toBeNull();
+      expect(p.remote.view).toHaveBeenCalled();
+      expect(p.remote.merge).not.toHaveBeenCalled();
+      expect(p.said()).not.toContain(merges);
+    });
+
+    it('merges on the green CI that came back, and does not name its own checks', async () => {
+      const p = await unchecked();
+      p.remote.view.mockResolvedValue(pr);
+      await p.tick();
+      expect(p.remote.merge).not.toHaveBeenCalled();
+      p.show(pr);
+      await p.tick();
+      expect(p.remote.merge).toHaveBeenCalledExactlyOnceWith(pr, 'merge');
+      expect(p.said()).not.toContain(merges);
+    });
+
+    it('does not take its own checks for a green CI that went away in the last read', async () => {
+      const p = await unchecked(undefined, pr);
+      expect(p.next()).toBe('merge');
+      p.remote.view.mockResolvedValue(absent);
+      expect((await p.tick()).error).toBeNull();
+      expect(p.remote.merge).not.toHaveBeenCalled();
+    });
+
+    it('updates an outdated branch first, as with CI, unless the patch stays the same', async () => {
+      const lag = { behindOnly: true };
+      for (const row of [pr, absent, billing]) {
+        const p = await unchecked(undefined, row);
+        p.mark(lag);
+        expect(p.get().pulls[0]).toMatchObject({ next: 'update', canUpdate: true });
+        p.change({ checks: { ...current, against: { head, base, samePatch: true } } });
+        expect(p.next()).toBe('merge');
+      }
+    });
+
+    it('verifies the complete diff for a hold that only this can lift, as with CI', async () => {
+      const long = 'It is too long for the second reader, who was given a part of it.';
+      const held = [{ stops: 'release', said: long }];
+      for (const row of [pr, absent, billing]) {
+        const p = await unchecked(undefined, row, { held });
+        p.mark({ attempts: 1, ownerMerge: true });
+        expect(p.next()).toBe('verify');
+        // Nothing proves the PR here. The hold then stays, and it is a reason for the owner.
+        await p.tick();
+        expect(p.get().pulls[0]).toMatchObject({ next: 'owner' });
+        expect(p.get().pulls[0]?.blockers).toContain(long);
+        expect(p.remote.merge).not.toHaveBeenCalled();
+      }
+    });
+
+    it('merges nothing that the gate would not merge with green CI', async () => {
+      const p = await unchecked();
+      const item = p.saved();
+      const choices = {
+        checks: [
+          current,
+          passed,
+          undefined,
+          { ...passed, against: { head, base: merged } },
+          { ...current, against: { head, base, samePatch: true } },
+          { ...current, left: ['build'] },
+          { ...current, steps: [step, { ...step, name: 'build', ok: false, alone: true }] },
+        ],
+        held: [undefined, [{ stops: 'release', said: database }]],
+        approval: ['none', 'approved', 'required'],
+        method: ['merge', 'squash', null],
+        review: [
+          item.review,
+          { ...item.review, owner: true },
+          { ...item.review, owner: true, unattended: undefined },
+          { ...item.review, owner: true, decision: true },
+          { ...item.review, findings: ['Broken URL.'] },
+          { ...uncertain, unattended: true },
+        ],
+        flags: [
+          ...Object.values(marks),
+          { behindOnly: true },
+          { failure: { script: 'test', shared: false } },
+          { pendingChecks: ['test'] },
+          { reviewedChecks: at },
+        ],
+      };
+      let merged_ = 0;
+      for (const checks of choices.checks)
+        for (const held of choices.held) {
+          p.change({ checks, held });
+          const { tasks } = board('demo', p.root);
+          const next = (row: Remote, flags: object, review: object, github: object) =>
+            entry(
+              p.folder,
+              { ...item, ...flags, review, pr: { ...item.pr, ...row, ...github } } as never,
+              policy(p.folder),
+              tasks,
+            ).next;
+          for (const approval of choices.approval)
+            for (const method of choices.method)
+              for (const review of choices.review)
+                for (const flags of choices.flags) {
+                  const github = { approval, method };
+                  const green = next(pr, flags, review, github);
+                  for (const row of [absent, billing]) {
+                    if (next(row, flags, review, github) !== 'merge') continue;
+                    merged_++;
+                    // After a correction, green CI lets Sentinel verify first. That ends in a merge
+                    // too, as the ordinary rule does.
+                    expect(['merge', 'verify']).toContain(green);
+                  }
+                }
+        }
+      expect(merged_).toBeGreaterThan(0);
+    });
+  });
+
+  describe('a PR for which only the default branch has the answer', () => {
+    const allowed = { ...grant, finishRepairs: true, finishVerified: true, localChecks: true };
+    const failing = { name: 'test', ok: false, alone: true, secs: 1, out: null };
+    const apart = { ...passed, steps: [failing], against: { head, base } };
+    const repairs = (commit: string, ok: boolean, script = 'test') => ({
+      script,
+      out: null,
+      base: { at: '2026-12-05T00:00:00.000Z', commit, passed: ok },
+    });
+    /** The row that Sentinel saved for a task, as GitHub shows the PR in a later read. */
+    const read = async (
+      one: object,
+      others: object[],
+      verdict: Verdict,
+      row: Remote,
+      full = true,
+    ) => {
+      const p = setup(full ? undefined : byArea);
+      configure('demo', allowed, p.root);
+      const show = (one: object, others: object[]) => p.put('board', { tasks: [one, ...others] });
+      show(one, others);
+      p.io.review.mockResolvedValue(verdict);
+      p.remote.list.mockResolvedValue([row]);
+      p.remote.view.mockResolvedValue(row);
+      p.recheck.mockResolvedValue(null);
+      await p.run();
+      return { ...p, show, next: () => p.get().pulls[0]?.next };
+    };
+
+    it.each<[string, Remote]>([
+      ['passed', pr],
+      ['is unavailable', { ...pr, ci: 'missing', ciUnavailable: 'absent' }],
+    ])(
+      'checks and merges a repair although its check passes there by now, when CI %s',
+      async (_, row) => {
+        const repair = { ...own, repairs: repairs(merged, true) };
+        const theirs = await read(repair, [], good, row, false);
+        expect(theirs.next()).toBe('owner');
+        expect(theirs.get().pulls[0]?.manual.join(' ')).toContain('still needed');
+        const p = await read(repair, [], good, row);
+        p.recheck.mockResolvedValue(passed);
+        expect(p.get().pulls[0]).toMatchObject({ next: 'recheck', needsChecks: true });
+        await p.tick();
+        expect(p.remote.merge).not.toHaveBeenCalled();
+        await p.tick();
+        expect(p.recheck).toHaveBeenCalledOnce();
+        expect(p.io.review).toHaveBeenCalledTimes(2);
+        expect(p.remote.merge).toHaveBeenCalledExactlyOnceWith(row, 'merge');
+      },
+    );
+
+    const broken: Verdict = { ...good, findings: ['Broken URL.'] };
+    const red: Remote = { ...pr, ci: 'failed', merge: 'blocked' };
+    it.each<[string, Verdict, Remote]>([
+      ['a finding', broken, pr],
+      ['a finding, without CI', broken, { ...pr, ci: 'missing', ciUnavailable: 'absent' }],
+      ['failed CI', good, red],
+      ['a conflict', good, { ...pr, merge: 'conflicts' }],
+    ])('corrects %s when the check that fails there too is repaired', async (_, verdict, row) => {
+      const one = { ...own, forged: { ...made, checks: apart } };
+      const fix = (ok: boolean) => [
+        { ...own, id: 2, forged: undefined, repairs: repairs(base, ok) },
+      ];
+      expect((await read(one, [], verdict, row, false)).next()).toBe('owner');
+      // No task repairs it yet, then one does, and then the check passes.
+      const p = await read(one, [], verdict, row);
+      expect(p.next()).toBe('wait');
+      p.show(one, fix(false));
+      expect(p.next()).toBe('wait');
+      p.show(one, fix(true));
+      expect(p.next()).toBe('fix');
+    });
+
+    it('waits with a finding too while another task repairs the cause of its failure', async () => {
+      const out = '@app/web:build: Cannot find module x\nFailed: @app/web#build';
+      const one = { ...own, repairs: { ...repairs(base, false), out } };
+      const cause = {
+        ...own,
+        id: 2,
+        forged: undefined,
+        repairs: { ...repairs(base, false, 'build'), out },
+      };
+      // The review came first. Without one, Sentinel waits for the cause before it reads.
+      for (const full of [true, false]) {
+        const p = await read(one, [], broken, pr, full);
+        expect(p.next()).toBe('fix');
+        p.show(one, [cause]);
+        expect(p.get().pulls[0]?.blockers.join(' ')).toContain('task #2');
+        expect(p.next()).toBe(full ? 'wait' : 'owner');
+        p.show(one, []);
+        expect(p.next()).toBe('fix');
+      }
+    });
+
+    it('waits with a finding too while an earlier step of its group is open', async () => {
+      const initiative = { title: 'Links', acceptance: 'Both open.', steps: [2, 1] };
+      const first = { ...own, id: 2, forged: undefined, initiative };
+      for (const full of [true, false]) {
+        const p = await read(own, [], broken, pr, full);
+        expect(p.next()).toBe('fix');
+        p.show(own, [first]);
+        expect(p.get().pulls[0]?.blockers.join(' ')).toContain('on task #2');
+        expect(p.next()).toBe(full ? 'wait' : 'owner');
+      }
+    });
+
+    it('still leaves it to the owner when another reason for that stands', async () => {
+      const said =
+        'It changes the database, in schema.sql. An undo of the release does not undo that.';
+      const held = [{ stops: 'release', said }];
+      const one = { ...own, forged: { ...made, checks: apart, held } };
+      expect((await read(one, [], broken, pr)).next()).toBe('owner');
+      const free = { ...own, forged: { ...made, checks: apart } };
+      expect((await read(free, [], broken, { ...pr, approval: 'changes' })).next()).toBe('owner');
+    });
+  });
+
   describe('without the permission to repair PRs that need a review', () => {
     it.each(['full', 'by area'])(
       'asks the worker to correct a flagged PR with findings only in %s',
