@@ -5872,6 +5872,142 @@ describe('Sentinel in a fully autonomous project', () => {
       await p.run();
       expect(p.remote.list).toHaveBeenCalledExactlyOnceWith(new Set([11, 16]));
     });
+
+    describe('in a recheck of the proposed merge', () => {
+      const later = '2026-12-02T00:00:00.000Z';
+      const older = (steps: ReturnType<typeof step>[] = offline) => ({
+        checks: { ran: true, at, steps, left: [], against: { head, base: merged } },
+      });
+      const ended = { ran: true as const, at: later, steps: offline, left: [] };
+      const noted =
+        'Local checks passed on the proposed merge. GitHub ran the check build, which this Mac cannot judge.';
+      const change = (p: ReturnType<typeof routed>) => {
+        const made = board('demo', p.root).tasks[0]?.forged;
+        return made?.ok ? made : undefined;
+      };
+
+      it('keeps the pass beside the check that GitHub ran, and does not check again', async () => {
+        const p = routed(offline, { ...onGitHub, approval: 'required' }, older());
+        const repair = board('demo', p.root).tasks[1];
+        p.recheck.mockResolvedValue(ended);
+        vi.useFakeTimers();
+        try {
+          for (let n = 0; n < 5; n++) {
+            await p.tick();
+            vi.advanceTimersByTime(3 * 86_400_000);
+          }
+        } finally {
+          vi.useRealTimers();
+        }
+        expect(p.recheck).toHaveBeenCalledOnce();
+        expect(p.recheck.mock.lastCall?.[8]).toEqual(onGitHub.ran);
+        expect(change(p)).toMatchObject({
+          checks: { at: later, steps: [green, alone('build')], against: { head, base } },
+          held: [sharedHold],
+        });
+        expect(p.saved().failure).toBeUndefined();
+        expect(p.said()).toContain(noted);
+        // Nothing new was learned about the default branch, so its repair stays as it is.
+        expect(board('demo', p.root).tasks.slice(1)).toEqual([repair]);
+        expect(p.io.review).toHaveBeenCalledTimes(2);
+        p.show(onGitHub);
+        await p.rounds();
+        expect(p.remote.merge).toHaveBeenCalledOnce();
+      });
+
+      it('holds the release for a check that failed for the first time, and files no repair', async () => {
+        const p = routed([green, step('build')], onGitHub, { ...older([green]), held: [] });
+        p.recheck.mockResolvedValue(ended);
+        await p.tick();
+        expect(change(p)?.held).toEqual([sharedHold]);
+        expect(board('demo', p.root).tasks).toHaveLength(1);
+        await p.rounds();
+        expect(p.recheck).toHaveBeenCalledOnce();
+        expect(p.remote.merge).toHaveBeenCalledOnce();
+      });
+
+      it('drops the hold when the check passes on the proposed merge', async () => {
+        const p = routed(offline, onGitHub, older());
+        p.recheck.mockResolvedValue({ ...ended, steps: [green, step('build')] });
+        await p.tick();
+        expect(change(p)?.held).toBeUndefined();
+        expect(p.said()).toContain('Local checks passed on the proposed merge.');
+      });
+
+      it('merges a PR that only trails the default branch, without an update', async () => {
+        const p = routed();
+        p.remote.diff.mockResolvedValue({ patch: 'private patch', owner: true, behindOnly: true });
+        p.recheck.mockResolvedValue({
+          ...ended,
+          samePatch: true,
+          checkedTree: 'e'.repeat(40),
+        });
+        await p.rounds();
+        expect(p.recheck).toHaveBeenCalledOnce();
+        expect(p.recheck.mock.lastCall?.[7]).toBe(true);
+        expect(p.io.review).toHaveBeenCalledOnce();
+        expect(p.io.repair).not.toHaveBeenCalled();
+        expect(p.remote.merge).toHaveBeenCalledOnce();
+      });
+
+      it('clears a failure that an earlier recheck recorded as shared', async () => {
+        const p = routed(offline, { ...onGitHub, ci: 'pending', ran: undefined });
+        await p.tick();
+        p.mark({ failure: { script: 'build', shared: true }, retried: at });
+        p.show(onGitHub);
+        p.recheck.mockResolvedValue(ended);
+        await p.rounds();
+        expect(p.recheck).toHaveBeenCalledOnce();
+        expect(p.said()).toContain(noted);
+        expect(p.remote.merge).toHaveBeenCalledOnce();
+      });
+
+      it('records a check that passes on the default branch as a failure of the PR', async () => {
+        const p = routed(offline, onGitHub, older());
+        const broken = step('build', { ok: false });
+        p.recheck.mockResolvedValue({ ...ended, steps: [green, broken], failedOnMerge: 'build' });
+        await p.rounds();
+        expect(p.saved().failure).toEqual({ script: 'build', shared: false });
+        expect(p.said()).toContain(
+          'The build check failed on the proposed merge but passed on the default branch.',
+        );
+        expect(change(p)).toMatchObject(older());
+        expect(p.remote.merge).not.toHaveBeenCalled();
+      });
+
+      it('records a shared failure and files its repair when GitHub did not run the check', async () => {
+        const p = routed([green], { ...pr, ran: ['test'] }, { ...older([green]), held: [] });
+        const broken = step('build', { ok: false });
+        p.recheck.mockResolvedValue({ ...ended, steps: [green, broken], failedOnBase: broken });
+        await p.rounds();
+        expect(p.recheck).toHaveBeenCalledOnce();
+        expect(p.recheck.mock.lastCall?.[8]).toEqual(['test']);
+        expect(p.saved().failure).toEqual({ script: 'build', shared: true });
+        expect(board('demo', p.root).tasks[1]?.repairs).toMatchObject({ script: 'build' });
+        expect(p.get().pulls[0]).toMatchObject({ next: 'wait', shared: true });
+        expect(p.remote.merge).not.toHaveBeenCalled();
+      });
+
+      it('discards the result when GitHub no longer names the check after it', async () => {
+        const p = routed(offline, onGitHub, older());
+        p.recheck.mockImplementation(async () => {
+          p.show({ ...onGitHub, ran: ['test'] });
+          return ended;
+        });
+        await p.rounds();
+        expect(change(p)).toMatchObject(older());
+        expect(p.said()).not.toContain(noted);
+        expect(p.remote.merge).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not merge when GitHub no longer names the check at the last read', async () => {
+      const { remote, rounds } = routed();
+      remote.view.mockResolvedValue(pr);
+      await rounds();
+      expect(remote.view).toHaveBeenCalled();
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
   });
 
   describe('with a review of the other request', () => {
