@@ -5064,6 +5064,119 @@ describe('the push', () => {
       expect(there(at)).toBe(head);
     });
 
+    describe('a merge preview with a check that GitHub ran', () => {
+      type Fails = Parameters<typeof scripts>[0];
+      /** Checks the merge of a PR that changes the README to name /docs. */
+      const preview = async (
+        fails: (at: At) => Fails,
+        taken?: readonly string[],
+      ): Promise<{
+        at: At;
+        runs: ReturnType<typeof scripts>['runs'];
+        result: Awaited<ReturnType<typeof checkPull>>;
+      }> => {
+        const at = projects();
+        signed();
+        on(at, 'merge');
+        route(at);
+        await releasing(at, live(true));
+        theirs(at);
+        const { check, runs } = scripts(fails(at));
+        const io = { root: at.root, ...roomy, check };
+        const head = there(at)!;
+        const result = await checkPull(
+          'thing',
+          1,
+          head,
+          tip(at),
+          () => true,
+          io,
+          false,
+          true,
+          taken,
+        );
+        return { at, runs, result };
+      };
+      const offline: Fails = (name) => (name === 'test' ? 'offline' : null);
+      const lint = { name: 'lint', ok: true };
+
+      it('goes on when the check fails on the default branch too, and still compares the patch', async () => {
+        const { at, runs, result } = await preview(() => offline, ['test']);
+        expect(result).toMatchObject({
+          ran: true,
+          steps: [lint, { name: 'test', ok: false, alone: true }, { name: 'build', ok: true }],
+          left: [],
+          samePatch: true,
+          checkedTree: gitIn(at.clone, 'merge-tree', '--write-tree', tip(at), there(at)!),
+        });
+        expect(result?.failedOnBase).toBeUndefined();
+        expect(result?.failedOnMerge).toBeUndefined();
+        expect(runs.map(({ only }) => only)).toEqual([null, ['test']]);
+        expect(runs[1]?.readme).not.toContain('/docs');
+      });
+
+      it('ends when the check passes on the default branch, which ran it once', async () => {
+        const { runs, result } = await preview(
+          () => (name, readme) => (name === 'test' && readme.includes('/docs') ? 'broken' : null),
+          ['test'],
+        );
+        expect(result).toMatchObject({
+          failedOnMerge: 'test',
+          steps: [lint, { name: 'test', ok: false }],
+          left: ['build'],
+        });
+        expect(result?.ran && result.steps[1]?.alone).toBeUndefined();
+        expect(runs.map(({ only }) => only)).toEqual([null, ['test']]);
+      });
+
+      it.each([undefined, [], ['lint', 'build']])(
+        'ends at a check that fails on the default branch too when GitHub ran only %j',
+        async (taken) => {
+          const { runs, result } = await preview(() => offline, taken);
+          expect(result).toMatchObject({
+            failedOnBase: { name: 'test', ok: false },
+            steps: [lint, { name: 'test', ok: false }],
+            left: ['build'],
+          });
+          expect(result?.ran && result.steps[1]?.alone).toBeUndefined();
+          expect(runs.map(({ only }) => only)).toEqual([null, ['test']]);
+        },
+      );
+
+      it('still finds a later check that fails only on the proposed merge', async () => {
+        const { result } = await preview(
+          () => (name, readme) =>
+            name === 'test' || (name === 'build' && readme.includes('/docs')) ? 'broken' : null,
+          ['test'],
+        );
+        expect(result).toMatchObject({
+          failedOnMerge: 'build',
+          steps: [lint, { name: 'test', alone: true }, { name: 'build', ok: false }],
+        });
+        expect(result?.samePatch).toBeUndefined();
+      });
+
+      it('says nothing of the default branch when it moved meanwhile', async () => {
+        let moved = false;
+        const { result } = await preview(
+          (at) => (name) => {
+            if (name === 'test' && !moved) {
+              moved = true;
+              fs.writeFileSync(path.join(at.from, 'later.txt'), 'later');
+              gitIn(at.from, 'add', '-A');
+              gitIn(at.from, 'commit', '--quiet', '-m', 'later');
+            }
+            return name === 'test' ? 'offline' : null;
+          },
+          ['test'],
+        );
+        expect(result).toMatchObject({ steps: [lint, { name: 'test', ok: false }] });
+        expect(result?.ran && result.steps[1]?.alone).toBeUndefined();
+        expect(result?.failedOnBase).toBeUndefined();
+        expect(result?.failedOnMerge).toBeUndefined();
+      });
+    });
+
     it('repairs on the current base when only the previous shared check failed, without losing upstream edits', async () => {
       const at = projects();
       signed();
