@@ -347,6 +347,19 @@ afterEach(async () => {
 });
 
 describe('a project that is added', () => {
+  it('starts no reading for an empty repo', async () => {
+    const { root, io, order } = world();
+    const from = temp('gritship-origin-');
+    execFileSync('git', ['init', '--quiet'], { cwd: from, stdio: 'pipe' });
+
+    const added = await add(REPO, { ...io, add: { remotes: () => [from] } });
+
+    expect(added).toEqual({ ok: false, why: 'empty', detail: null });
+    expect(list(root)).toEqual([]);
+    expect(known('thing', root).reading).toBe(false);
+    expect(order).toEqual([]);
+  });
+
   it('is read, has Helm and its switches turned on, and has its first round, with no press', async () => {
     const { root, io, order, first, over, hold, end } = world();
     hold.add('read thing');

@@ -287,6 +287,7 @@ async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<A
   for (const candidate of remotes(to.owner, to.repo, to.ssh)) {
     const seen = await git(['ls-remote', '--heads', candidate], 30_000);
     if (seen.code === 0) {
+      if (!seen.out.trim()) return no('empty');
       remote = candidate;
       break;
     }

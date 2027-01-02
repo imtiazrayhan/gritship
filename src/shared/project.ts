@@ -31,6 +31,8 @@ export type Refusal =
   | 'taken'
   /** GitHub does not show the repo to this Mac. */
   | 'access'
+  /** The repo is accessible but has no branches. */
+  | 'empty'
   /** GitHub gave no answer. */
   | 'offline'
   /** The website gave no answer. `detail` is its host. */
