@@ -132,8 +132,13 @@ export function Launch({
   /** The address of Settings, where the part "Page speed" is. */
   settings: string;
 }) {
-  // The address as the user types it. It starts as the one that was saved.
+  // A new saved address resets only this field so the checks in Proof stay as typed.
   const [url, setUrl] = useState(release.url ?? '');
+  const [saved, setSaved] = useState(release.url);
+  if (release.url !== saved) {
+    setSaved(release.url);
+    setUrl(release.url ?? '');
+  }
   // Without an address there is no page to test a release on.
   const able = !doing && (release.on || url.trim() !== '');
 
