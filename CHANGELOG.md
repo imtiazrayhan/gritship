@@ -43,7 +43,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - Ask lets you confirm or dismiss a proposed action before an agent starts work, creates or comments on a task, or saves an instruction. Work opens prepared changes for review before you can close them.
 
 - A verified website URL enables monitoring only. New repositories leave merging to you. Choose automatic PR merges or direct pushes separately. Older Standard settings with unclear release permission wait for confirmation.
-- With Autonomous Sentinel on, Helm pauses routine code and content assignments when more than 25 of GritShip’s own PRs are open and resumes below ten. Until now it paused above ten and resumed below five. With five or more open, it also held routine assignments for one to six hours after each new PR. That delay is gone.
+- With Autonomous Sentinel on, Helm pauses routine code and content assignments when more than 25 of GritShip’s own PRs are open and resumes below ten. Until now it paused above ten and resumed below five. With five or more open, it also held routine assignments for one to six hours after each new PR. That delay is gone. A pause from an earlier version ends unless more than 25 PRs are open.
 - New maintenance projects leave outreach off unless you authorize a sender. The first manual search drafts up to three examples. Ordinary drafts have their own count. Uncertain delivery still needs a decision.
 
 - With **All verified GritShip repairs**, Sentinel can resolve incomplete local reviews and verify narrowly scoped Vitest worker limits or added Turbo build prerequisites. Fresh checks and independent review must confirm the repair preserves coverage. The PR queue shows when verification is pending.

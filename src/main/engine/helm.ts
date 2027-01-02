@@ -627,12 +627,12 @@ function backlogOf(
         if (item.held || item.closed) open.delete(item.number);
     } catch {
       // An unreadable snapshot cannot replace the board or release a previous pause.
-      if (saved.draining) return { pullsPaused: open.size };
+      if (saved.pullsPaused) return { pullsPaused: open.size };
     }
   }
-  const paused = open.size > PULLS.pause || (!!saved.draining && open.size >= PULLS.resume);
-  if (remember && paused !== !!saved.draining)
-    save(folder, { ...saved, draining: paused || undefined });
+  const paused = open.size > PULLS.pause || (!!saved.pullsPaused && open.size >= PULLS.resume);
+  if (remember && paused !== !!saved.pullsPaused)
+    save(folder, { ...saved, pullsPaused: paused || undefined });
   return paused ? { pullsPaused: open.size } : {};
 }
 
@@ -926,8 +926,11 @@ const fileOf = (folder: string) => path.join(folder, 'helm.json');
 
 /** What helm.json holds. */
 interface Saved {
-  /** True while the pause of `PULLS` goes on. Kept in the file so that it outlasts a restart. */
-  draining?: true;
+  /**
+   * True while the pause of `PULLS` goes on. Kept in the file so that it outlasts a restart. Versions
+   * that paused at a lower number wrote `draining`. It is not read, so that today's rule decides anew.
+   */
+  pullsPaused?: true;
   scan?: { at: string; area: Area; misses: number };
   allocation?: Allocation;
   budget?: boolean;
@@ -1155,7 +1158,7 @@ function load(folder: string): Saved {
   const quiet = quietOf(saved['quiet']);
   const full = autonomyOf(folder)?.mode === 'full';
   return {
-    ...(saved.draining === true && { draining: true }),
+    ...(saved.pullsPaused === true && { pullsPaused: true }),
     ...(area && isRecord(scan) && isDate(scan.at) && count(scan.misses)
       ? { scan: { at: scan.at, area, misses: Math.min(4, scan.misses) } }
       : {}),
