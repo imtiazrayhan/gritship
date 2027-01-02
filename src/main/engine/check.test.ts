@@ -28,7 +28,7 @@ import {
   type Shut,
   type Tools,
 } from './check';
-import { stopScope, withScope, type ExecResult } from './exec';
+import { exec, LEFT_OUT, stopScope, withScope, type ExecResult } from './exec';
 
 const made: string[] = [];
 function temp(name: string): string {
@@ -1685,6 +1685,86 @@ describe('check', () => {
       steps: [{ name: 'test', regressions: [file], out: null }],
     });
   });
+
+  describe('with more output than is kept', () => {
+    const file = (n: number) => `src/gritship-regression-${n}.test.ts`;
+    const pass = (n: number) => `✓ ${file(n)} > keeps the draft 3ms`;
+    /** In place of this script, a program prints the lines where the real `exec` leaves them out. */
+    function printing(script: string, lines: string[], code = 0) {
+      const { io } = runner();
+      const program = `
+        const more = 'more\\n'.repeat(60_000);
+        process.stdout.write(more + ${JSON.stringify(lines.join('\n') + '\n')} + more);
+        process.exitCode = ${code};`;
+      const shut = async (step: Shut): Promise<ExecResult> => {
+        if (step.cmd.at(-1) !== script) return io.shut(step);
+        const did = await exec(process.execPath, ['-e', program], { ...step, soft: true });
+        expect(did.out).toContain(LEFT_OUT);
+        expect(did.out).not.toContain('gritship-regression');
+        return did;
+      };
+      return { ...io, shut };
+    }
+
+    it('names each regression test that passed in the part that is left out', async () => {
+      // Vitest prints a line for each test, so one file can have more lines than files are kept.
+      const lines = [...Array.from({ length: 600 }, () => pass(8)), pass(9)];
+
+      expect(
+        await check(full, printing('test', lines), undefined, { only: ['test'] }),
+      ).toMatchObject({
+        ran: true,
+        steps: [{ name: 'test', ok: true, out: null, regressions: [file(8), file(9)] }],
+      });
+    });
+
+    it('names no more files than the board keeps', async () => {
+      const lines = Array.from({ length: 600 }, (_, n) => pass(n + 1));
+
+      const did = await check(full, printing('test', lines), undefined, { only: ['test'] });
+
+      expect(did.ran && did.steps[0]?.regressions).toHaveLength(500);
+    });
+
+    it('takes no other line of that part for a pass', async () => {
+      const lines = [
+        `↓ ${file(8)} > keeps the draft`,
+        `✓ ${file(8)} (1 test | 1 skipped)`,
+        `PASS ${file(8)} skipped`,
+        `× ${file(8)} > keeps the draft 3ms`,
+        `❯ ${file(8)} (1 test | 1 failed) 3ms`,
+        `FAIL ${file(8)}`,
+        `Warning: ✓ ${file(8)} is slow`,
+        file(8),
+      ];
+
+      const did = await check(full, printing('test', lines), undefined, { only: ['test'] });
+
+      expect(did).toMatchObject({ ran: true, steps: [{ name: 'test', ok: true }] });
+      expect(did.ran && did.steps[0]).not.toHaveProperty('regressions');
+    });
+
+    it('names none for a test script that failed, or for what another script printed', async () => {
+      const failed = await check(full, printing('test', [pass(8)], 1), undefined, {
+        only: ['test'],
+      });
+      const other = await check(full, printing('lint', [pass(8)]), undefined, {
+        only: ['lint', 'test'],
+      });
+
+      expect(failed).toMatchObject({ ran: true, steps: [{ name: 'test', ok: false }] });
+      expect(other).toMatchObject({
+        ran: true,
+        steps: [
+          { name: 'lint', ok: true },
+          { name: 'test', ok: true },
+        ],
+      });
+      for (const did of [failed, other])
+        for (const step of did.ran ? did.steps : []) expect(step).not.toHaveProperty('regressions');
+    });
+  });
+
   it('runs only the scripts that it is asked for', async () => {
     const { steps, io } = runner();
 
@@ -3417,6 +3497,27 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     expect(did.ran && did.steps[1]?.out).toContain('no way out: EPERM');
     expect(fs.readdirSync(outside)).toEqual([]);
     expect(fs.readdirSync(io.temp)).toEqual([]);
+  }, 120_000);
+
+  it('names a regression test that passed in the part of the output that is left out', async () => {
+    const file = 'src/gritship-regression-8.test.ts';
+    const io = { temp: temp('gritship-temp-'), caches: temp('gritship-cache-') };
+
+    const did = await check(
+      repoOf({
+        'package.json': pack({ test: 'node print.cjs' }),
+        'package-lock.json': lock,
+        'print.cjs': `
+          const more = 'more\\n'.repeat(60_000);
+          process.stdout.write(more + '✓ ${file} > keeps the draft 3ms\\n' + more);`,
+      }),
+      io,
+    );
+
+    expect(did).toMatchObject({
+      ran: true,
+      steps: [{ name: 'test', ok: true, out: null, regressions: [file] }],
+    });
   }, 120_000);
 
   it('runs a command of the site with the real npm, shut in, and says what it wrote', async () => {
