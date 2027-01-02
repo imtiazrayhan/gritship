@@ -26,6 +26,7 @@ import {
 } from './board';
 import { check as shipped, states, tools as nodeTools } from './check';
 import { aim, keep as tell } from './direct';
+import * as command from './exec';
 import { Stopped, stopScope } from './exec';
 import {
   branchOf,
@@ -6650,11 +6651,39 @@ describe('the push', () => {
       });
       const put = (at: At, file: string, data: unknown) =>
         fs.writeFileSync(path.join(at.root, 'thing', `${file}.json`), JSON.stringify(data));
-      /** The project, with a package.json in its repo. */
-      const autonomous = (more: Partial<Task> = {}) => {
+      const integrity = 'sha512-' + 'A'.repeat(86) + '==';
+      /** How a lockfile names version 1.0.0 of a package. */
+      const entry = (name: string) => ({
+        version: '1.0.0',
+        resolved: `https://registry.npmjs.org/${name}/-/${path.posix.basename(name)}-1.0.0.tgz`,
+        integrity,
+        license: 'MIT',
+      });
+      const lockfile = (dependencies: object, more: object = {}) =>
+        JSON.stringify({
+          lockfileVersion: 3,
+          packages: {
+            '': { dependencies },
+            ...Object.fromEntries(
+              Object.keys(dependencies).map((name) => ['node_modules/' + name, entry(name)]),
+            ),
+            ...more,
+          },
+        });
+      const write = (dir: string, files: Record<string, string>) => {
+        for (const [file, text] of Object.entries(files)) {
+          fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+          fs.writeFileSync(path.join(dir, file), text);
+        }
+      };
+      /** The project, with a package.json in its repo and the files of npm beside it. */
+      const autonomous = (
+        more: Partial<Task> = {},
+        files: Record<string, string> = { 'package-lock.json': lockfile({}) },
+      ) => {
         const at = projects([old(1, more)]);
         signed();
-        fs.writeFileSync(path.join(at.from, 'package.json'), '{}');
+        write(at.from, { 'package.json': '{}', ...files });
         gitIn(at.from, 'add', '-A');
         gitIn(at.from, 'commit', '--quiet', '-m', 'a package');
         on(at, 'merge');
@@ -6665,19 +6694,19 @@ describe('the push', () => {
       /** Has the owner approve version 1.0.0 of a package. */
       const approve = (at: At, name: string) =>
         put(at, 'resources', {
-          packages: [
-            {
-              name,
-              version: '1.0.0',
-              license: 'MIT',
-              integrity: 'sha512-' + 'A'.repeat(86) + '==',
-            },
-          ],
+          packages: [{ name, version: '1.0.0', license: 'MIT', integrity }],
         });
-      const depend = (dependencies: object) => (dir: string) => {
-        fixLink(dir);
-        fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies }));
-      };
+      /** Adds packages as GritShip does, and then writes more files. */
+      const depend =
+        (dependencies: object, files: Record<string, string> = {}) =>
+        (dir: string) => {
+          fixLink(dir);
+          write(dir, {
+            'package.json': JSON.stringify({ dependencies }),
+            'package-lock.json': lockfile(dependencies),
+            ...files,
+          });
+        };
       /** Has Forge go on with the change, and gives the jobs that an AI got for it. */
       const again = async (at: At, ...list: Act[]) => {
         const ai = acts(...list);
@@ -6716,6 +6745,81 @@ describe('the push', () => {
             expect(change, why).toMatchObject({ opened: { ...there12, routed: there(at) } });
           }
         }
+      });
+
+      const some = { '@some/one': '1.0.0' };
+      const nested = { 'node_modules/a/node_modules/@some/one': { version: '0.9.0' } };
+      it.each([
+        [
+          'the lockfile names another archive for it',
+          { 'package-lock.json': lockfile({}) },
+          {
+            'package-lock.json': lockfile(some, {
+              'node_modules/@some/one': { ...entry('@some/one'), resolved: entry('evil').resolved },
+            }),
+          },
+        ],
+        [
+          'the lockfile brings a second copy of it',
+          { 'package-lock.json': lockfile({}) },
+          { 'package-lock.json': lockfile(some, nested) },
+        ],
+        [
+          'the repo has the lockfile of another tool too',
+          { 'package-lock.json': lockfile({}), 'yarn.lock': '' },
+          {},
+        ],
+        [
+          'a package.json below the root asks for it',
+          { 'package-lock.json': lockfile({}), 'site/package.json': '{}' },
+          { 'site/package.json': JSON.stringify({ dependencies: some }) },
+        ],
+        // Git leaves it out of the change, so nobody who installs the change gets it.
+        ['the repo keeps no lockfile', { '.gitignore': 'package-lock.json' }, {}],
+      ] as [string, Record<string, string>, Record<string, string>][])(
+        'keeps an approved package on this Mac when %s',
+        async (_, before, files) => {
+          const at = autonomous({}, before);
+          approve(at, '@some/one');
+
+          await releasing(at, live(true), waits(), depend(some, files));
+
+          expect(at.task(1)?.forged).toMatchObject({ held: [brings('@some/one')] });
+          expect(there(at)).toBeNull();
+        },
+      );
+
+      it('asks git for the lockfile only when there is an approved package to clear', async () => {
+        const outside = { auto: false, outside: { able: true } } as Partial<Task>;
+        const exec = vi.spyOn(command, 'exec');
+        for (const [why, more, name, edit, asks] of [
+          ['approved', {}, '@some/one', depend(some), true],
+          ['nothing approved', {}, null, depend(some), false],
+          ['a task from outside', outside, '@some/one', depend(some), false],
+          ['no change to package.json', {}, '@some/one', fixLink, false],
+        ] as const) {
+          const at = autonomous(more);
+          if (name) approve(at, name);
+          exec.mockClear();
+          await releasing(at, live(true), waits(), edit);
+          const asked = exec.mock.calls.some(([, args]) => args.includes(':package-lock.json'));
+          expect(asked, why).toBe(asks);
+        }
+      });
+
+      it('sends off an approved package beside another copy that the project had', async () => {
+        const at = autonomous({}, { 'package-lock.json': lockfile({}, nested) });
+        approve(at, '@some/one');
+
+        await releasing(
+          at,
+          live(true),
+          waits(),
+          depend(some, { 'package-lock.json': lockfile(some, nested) }),
+        );
+
+        expect(at.task(1)?.forged).not.toHaveProperty('held');
+        expect(at.task(1)?.forged).toMatchObject({ opened: { ...there12, routed: there(at) } });
       });
 
       it('asks for no correction of a waiting change after the owner approved its package', async () => {

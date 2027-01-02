@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { approvedPackages, catalog, provide, type ResourceIo } from './resources';
+import { pinnedPackages } from './resourcePackages';
 import type { Shut } from './check';
 import { lookup } from './outer';
 
@@ -290,6 +291,13 @@ describe('approved npm requests', () => {
     expect(json('package-lock.json')).toMatchObject({
       packages: { 'node_modules/sample': { integrity: pkg.integrity } },
     });
+  });
+  it('writes a lockfile that proves the package to be the approved one', async () => {
+    const was = fs.readFileSync(join('package-lock.json'), 'utf8');
+    await provide(folder, work, request, run());
+    const is = fs.readFileSync(join('package-lock.json'), 'utf8');
+    const approved = approvedPackages(folder);
+    expect(pinnedPackages(approved, fs.readdirSync(work), was, is)).toEqual(approved);
   });
   it('leaves the originals when the package, source, integrity, license or resolver fails validation', async () => {
     for (const bad of [

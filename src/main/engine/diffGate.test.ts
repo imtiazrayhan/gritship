@@ -612,6 +612,12 @@ describe('weigh', () => {
       expect(held({ dependencies: { b: '1.0.0' } }, { approved })).toEqual(brings('b'));
     });
 
+    it('keeps its hold below the root of the repo, where no lockfile was looked at', () => {
+      const asks = json({ dependencies: { b: '1.0.0' } });
+      const files: Files = { 'package.json': ['{}', asks], 'site/package.json': ['{}', asks] };
+      expect(weigh(change(files, { unattended: true, approved }))).toEqual(brings('b'));
+    });
+
     it.each([
       ['another version', { dependencies: { b: '1.0.1' } }],
       ['a range', { dependencies: { b: '^1.0.0' } }],
