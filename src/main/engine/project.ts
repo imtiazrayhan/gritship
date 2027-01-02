@@ -64,7 +64,8 @@ export function list(root = projectsRoot): Project[] {
   return projects;
 }
 
-const repoAddress = (to: Target) =>
+/** The address of a repo in the form that this app writes. Null for anything else. */
+export const repoAddress = (to: Target) =>
   to.kind === 'repo' && !to.ssh ? `https://github.com/${to.owner}/${to.repo}` : null;
 
 /** The last thing a program said, short enough for the screen. */
@@ -246,6 +247,13 @@ async function save(
     // Gone already when the project got its name.
     fs.rmSync(draft, { recursive: true, force: true });
   }
+}
+
+/** Gives a project the new address of its repo. The caller knows that it is the same repo. */
+export function readdress(folder: string, repo: string): void {
+  const file = path.join(folder, 'project.json');
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+  write(file, { ...saved, repo });
 }
 
 function folderOwner(root: string, projects: Project[], candidate: string) {

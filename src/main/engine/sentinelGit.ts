@@ -9,7 +9,7 @@ import { prose } from './diffGate';
 import { exec, halted, LEFT_OUT } from './exec';
 import { visible } from './fence';
 import { line } from './profile';
-import { target } from './project';
+import { repoAddress, target } from './project';
 import { find, START } from './pull';
 import { redact } from './redact';
 import { keepsAssertions } from './sentinelSettings';
@@ -19,6 +19,17 @@ const LONG = 10_000_000;
 const LOG = 300_000;
 const invalid = () =>
   new Error('GitHub returned incomplete pull request data. Refresh to try again.');
+/** GitHub answered with the same repository at another address. `ours` says whether the signed-in
+ * account administers it there. */
+export class Moved extends Error {
+  constructor(
+    readonly from: string,
+    readonly to: string,
+    readonly ours: boolean,
+  ) {
+    super('The repository moved to ' + to);
+  }
+}
 const count = (x: unknown): x is number =>
   typeof x === 'number' && Number.isSafeInteger(x) && x >= 0;
 export const oid = (x: unknown): x is string => typeof x === 'string' && /^[a-f0-9]{40}$/.test(x);
@@ -772,7 +783,8 @@ export function github(repo: string, bin = find(), localChecks = false) {
     const batch = Array.isArray(which);
     const query = `query($owner:String!,$name:String!${many ? ',$after:String' : batch ? '' : ',$number:Int!'}){
       repository(owner:$owner,name:$name){
-        nameWithOwner defaultBranchRef { name } mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
+        nameWithOwner viewerCanAdminister
+        defaultBranchRef { name } mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
         ${
           many
             ? `pullRequests(first:50,after:$after,states:[OPEN],orderBy:{field:CREATED_AT,direction:ASC}){
@@ -806,11 +818,14 @@ export function github(repo: string, bin = find(), localChecks = false) {
     )
       throw invalid();
     const project = result.data.repository;
-    if (
-      typeof project.nameWithOwner !== 'string' ||
-      project.nameWithOwner.toLowerCase() !== `${owner}/${name}`.toLowerCase()
-    )
-      throw invalid();
+    const { nameWithOwner: now, viewerCanAdminister: ours } = project;
+    if (typeof now !== 'string') throw invalid();
+    if (now.toLowerCase() !== `${owner}/${name}`.toLowerCase()) {
+      // For an old name GitHub answers with the new one. Any other form is a broken answer.
+      const to = 'https://github.com/' + now;
+      if (repoAddress(target(to)) !== to || typeof ours !== 'boolean') throw invalid();
+      throw new Moved(repo, to, ours);
+    }
     return project;
   }
   /** Names in `ran` the scripts with a step that its own file confirms at the head and the base.

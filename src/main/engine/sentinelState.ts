@@ -61,6 +61,8 @@ export interface RecordOfPull {
 
 export interface Snapshot {
   repo: string;
+  /** The address before the repository moved. project.json has it until the move is complete. */
+  was?: string;
   at: string | null;
   error: string | null;
   pulls: RecordOfPull[];
@@ -217,7 +219,7 @@ export function load(folder: string, repo: string): Snapshot {
     const state: unknown = JSON.parse(fs.readFileSync(file(folder), 'utf8'));
     if (
       isRecord(state) &&
-      state.repo === repo &&
+      (state.repo === repo || state.was === repo) &&
       (state.at === null || isDate(state.at)) &&
       (state.error === null || typeof state.error === 'string') &&
       Array.isArray(state.pulls) &&

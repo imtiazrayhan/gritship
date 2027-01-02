@@ -31,6 +31,7 @@ import {
   verifiedCorrection,
 } from './forge';
 import { jobs } from './jobs';
+import { followMove, shown } from './moved';
 import { find, short } from './profile';
 import { projectsRoot } from './project';
 import { missingRegression, passing, regressionHold } from './regression';
@@ -49,7 +50,7 @@ import {
   sharedChecks,
   unattended,
 } from './sentinelGate';
-import { github, incompleteDiff, numbered, oid, type Remote } from './sentinelGit';
+import { github, incompleteDiff, Moved, numbered, oid, type Remote } from './sentinelGit';
 import {
   addsAssertions,
   matchingRepair,
@@ -266,6 +267,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
   let stopped: number | undefined;
   let stale = false;
   let changedBase = false;
+  let moved = false;
   const active = (worker?: Worker) =>
     mode !== 'off' &&
     !jobs.waiting &&
@@ -1869,12 +1871,25 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       return perform(item, action.action);
     });
   } catch (error) {
-    state.error = reason(error);
-    if (action) log(state, action, state.error);
+    try {
+      if (!(error instanceof Moved)) throw error;
+      await withScope(name, () => followMove(root, name, state, error));
+      moved = true;
+      if (action)
+        throw new Error(
+          `The repository moved to ${shown(error.to)}, and GritShip followed it. Choose the action again.`,
+          { cause: error },
+        );
+    } catch (why) {
+      state.error = reason(why);
+      if (action) log(state, action, state.error);
+    }
   } finally {
     busy.delete(folder);
-    if (find(name, root)?.repo === repo) checkpoint();
+    if (moved || find(name, root)?.repo === repo) checkpoint();
   }
+  // The owner asked for the pull requests, and Helm comes back by itself.
+  if (moved && !action && !io.automatic) return run(value, null, io);
   const report = view();
   if (previewFix) report.previewFix = previewFix;
   if (io.automatic && io.again && !action && advanced && !stale && !report.error && active()) {

@@ -97,6 +97,8 @@ export class Stopped extends Error {
 interface Run {
   scope: string;
   stops: number;
+  /** The run in which this one began. */
+  from: Run | undefined;
 }
 
 /** A program that runs, with what it started. */
@@ -111,6 +113,8 @@ interface Program {
 
 const running = new Set<Program>();
 const scopeStore = new AsyncLocalStorage<Run>();
+/** The runs that go on now. */
+const runs = new Set<Run>();
 const scoped = new Map<string, Set<() => void>>();
 /** How often each scope was stopped since the app started. */
 const stops = new Map<string, number>();
@@ -122,7 +126,23 @@ let quitting = false;
  * is one run of work: `halted()` says inside it whether the scope was stopped since.
  */
 export function withScope<T>(scope: string, fn: () => T): T {
-  return jobs.track(scopeStore.run({ scope, stops: stops.get(scope) ?? 0 }, fn));
+  const run: Run = { scope, stops: stops.get(scope) ?? 0, from: scopeStore.getStore() };
+  const did = jobs.track(scopeStore.run(run, fn));
+  if (did instanceof Promise) {
+    runs.add(run);
+    const end = () => runs.delete(run);
+    void did.then(end, end);
+  }
+  return did;
+}
+
+/** True while other work goes on in the scope of this run. The runs in which this one began wait
+ * for it, so they are none. */
+export function besides(): boolean {
+  const own = new Set<Run>();
+  for (let run = scopeStore.getStore(); run; run = run.from) own.add(run);
+  const scope = currentScope();
+  return [...runs].some((run) => run.scope === scope && !own.has(run));
 }
 
 /** A command without a project scope can still be running, for instance while adding a repo. */
