@@ -15,7 +15,7 @@ export function originFromFolder(folder: string): string | null {
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (line.startsWith('[')) {
-      inOrigin = /^\[remote\s+"origin"\]$/i.test(line);
+      inOrigin = /^\[remote\s+"([^"]*)"\]$/i.exec(line)?.[1] === 'origin';
       continue;
     }
     if (!inOrigin) continue;
