@@ -5177,6 +5177,207 @@ describe('the push', () => {
       });
     });
 
+    describe('a correction beside a check that GitHub ran', () => {
+      const kinds = ['correction', 'update'] as const;
+      type Repair = Parameters<typeof repairPull>[2];
+      /** The build of this project fails on this Mac with or without a change. */
+      const blind = () => scripts((name) => (name === 'build' ? 'offline' : null)).check;
+      const edits = add('fix.txt');
+      const shared = {
+        stops: 'release',
+        said: 'The check build fails without this change too, so it says nothing about it.',
+      };
+      /** A PR that was opened with such a build, and a default branch that moved since. */
+      const open = async (task: Partial<Task> = {}) => {
+        const at = projects([old(1, task)]);
+        signed();
+        on(at, 'merge');
+        route(at);
+        const ask = acts({ edit: fixLink }, { value: fine }).ask;
+        await work('thing', 1, { root: at.root, models: readers, ask, check: blind() });
+        expect(at.task(1)?.forged).toMatchObject({ held: [shared], opened: { ok: true } });
+        theirs(at);
+        const head = there(at)!;
+        const correct = async (
+          kind: (typeof kinds)[number],
+          more: Partial<Repair>,
+          { check = blind(), list = [{ edit: edits }, { value: fine }] as Act[] } = {},
+        ) => {
+          const verify = vi.fn<NonNullable<Repair['verify']>>(async () => true);
+          const how =
+            kind === 'update'
+              ? { update: true as const, found: [] }
+              : { integrate: true as const, found: ['Write the file.'] };
+          const ai = acts(...(kind === 'update' ? list.slice(1) : list));
+          const io = { root: at.root, ...roomy, models: readers, open: gh().open };
+          await repairPull(
+            'thing',
+            1,
+            { head, base: tip(at), ...how, allowed: () => true, verify, ...more },
+            { ...io, ask: ai.ask, check },
+          );
+          const made = at.task(1)?.forged;
+          if (!made?.ok) throw new Error('The change is gone.');
+          return { made, verify, sent: there(at) !== head };
+        };
+        return { at, head, correct };
+      };
+
+      it.each(kinds)(
+        'pushes the %s, and keeps which check it took from GitHub',
+        async (kind) => {
+          const { at, head, correct } = await open();
+          const base = tip(at);
+          const { made, verify } = await correct(kind, { taken: ['lint', 'test', 'build'] });
+          const sent = there(at)!;
+          expect(sent).not.toBe(head);
+          expect(made).toMatchObject({
+            pushed: { ok: true, commit: sent },
+            checks: {
+              steps: [
+                { name: 'lint', ok: true },
+                { name: 'test', ok: true },
+                { name: 'build', ok: false, alone: true },
+              ],
+              against: { head: sent, base },
+            },
+            held: [shared],
+            repair: { sending: sent, taken: ['build'] },
+          });
+          // Only for the checks that this Mac could not judge does the push rely on GitHub.
+          expect(verify).toHaveBeenCalledExactlyOnceWith(['build']);
+          expect(tip(at)).toBe(base);
+        },
+        20000,
+      );
+
+      it.each(kinds.flatMap((kind) => [undefined, [], ['lint']].map((taken) => ({ kind, taken }))))(
+        'keeps the $kind on this Mac when GitHub ran $taken',
+        async ({ kind, taken }) => {
+          const { correct } = await open();
+          const { made, verify, sent } = await correct(kind, { taken });
+          expect(sent).toBe(false);
+          expect(verify).not.toHaveBeenCalled();
+          expect(made.pushed).toBeUndefined();
+          expect(made.repair?.sending).toBeUndefined();
+          expect(made.repair).not.toHaveProperty('taken');
+        },
+        20000,
+      );
+
+      it('takes nothing from GitHub for a correction that passes each check here', async () => {
+        const { correct } = await open();
+        const { made, verify, sent } = await correct(
+          'correction',
+          { taken: ['build'] },
+          { check: scripts(() => null).check },
+        );
+        expect(sent).toBe(true);
+        expect(verify).toHaveBeenCalledExactlyOnceWith([]);
+        expect(made.repair).not.toHaveProperty('taken');
+      }, 20000);
+
+      const all = ['lint', 'typecheck', 'test', 'build'];
+      const broken = (name: string) =>
+        scripts((script, readme) =>
+          script === name && readme.includes('/docs') ? 'broken' : script === 'build' ? 'no' : null,
+        ).check;
+      const cannot: Act[] = [{ edit: edits }, { value: said({ blocked: 'I cannot.' }) }];
+      const reads = (value: object): Act[] => [{ edit: edits }, { value: { ...fine, ...value } }];
+      const row = { number: 1, status: 'uncertain', evidence: 'No test opens the link.' };
+      it.each<[string, { check?: Io['check']; list?: Act[] }]>([
+        ['the same check fails only with the change', { check: broken('build'), list: cannot }],
+        ['another check fails only with the change', { check: broken('test'), list: cannot }],
+        [
+          'the check ran nothing',
+          {
+            check: checks({
+              ...passed,
+              ran: true,
+              left: [],
+              steps: [
+                ...['lint', 'test'].map((name) => ({ name, ok: true, secs: 1, out: null })),
+                { name: 'build', ok: false, secs: 1, out: null, alone: true, empty: true },
+              ],
+            }).check,
+          },
+        ],
+        [
+          'another hold stops the release',
+          {
+            list: [
+              { edit: (dir) => void fs.writeFileSync(path.join(dir, 'vercel.json'), '{}') },
+              { value: fine },
+            ],
+          },
+        ],
+        [
+          'another hold stops the push',
+          {
+            list: [
+              {
+                edit: (dir) => {
+                  fs.mkdirSync(path.join(dir, '.github', 'workflows'), { recursive: true });
+                  fs.writeFileSync(path.join(dir, '.github', 'workflows', 'ci.yml'), 'on: push\n');
+                },
+              },
+              { value: fine },
+            ],
+          },
+        ],
+        ['the reader is uncertain of a criterion', { list: reads({ criteria: [row] }) }],
+        [
+          'the reader found something that stays',
+          {
+            list: [{ edit: edits }, { value: wrong }, { value: said({ blocked: 'I cannot.' }) }],
+          },
+        ],
+      ])(
+        'keeps the correction on this Mac when %s',
+        async (_, how) => {
+          const { correct } = await open();
+          const { made, sent } = await correct('correction', { taken: all }, how);
+          expect(made.repair).toBeDefined();
+          expect(sent).toBe(false);
+          expect(made.repair).not.toHaveProperty('taken');
+        },
+        20000,
+      );
+
+      it('pushes nothing when the word of GitHub is gone before the push', async () => {
+        const { correct } = await open();
+        const verify = vi.fn(async () => false);
+        const { made, sent } = await correct('correction', { taken: ['build'], verify });
+        expect(sent).toBe(false);
+        expect(made.pushed).toMatchObject({ ok: false, why: 'moved' });
+        expect(made.repair).not.toHaveProperty('sending');
+        expect(made.repair).not.toHaveProperty('taken');
+      }, 20000);
+
+      it('keeps which check it took through a push that GitHub refused', async () => {
+        const { at, correct } = await open();
+        const hook = path.join(at.from, '.git', 'hooks', 'pre-receive');
+        fs.mkdirSync(path.dirname(hook), { recursive: true });
+        fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+        const first = await correct('correction', { taken: ['build'] });
+        expect(first.sent).toBe(false);
+        expect(first.made).toMatchObject({
+          pushed: { ok: false },
+          repair: { sending: expect.any(String), taken: ['build'] },
+        });
+        fs.rmSync(hook);
+        // The next correction is another commit. Nothing of the refused one stays with it.
+        const next = await correct(
+          'correction',
+          { taken: ['build'] },
+          { check: scripts(() => null).check },
+        );
+        expect(next.sent).toBe(true);
+        expect(next.made.repair?.sending).toBe(there(at));
+        expect(next.made.repair).not.toHaveProperty('taken');
+      }, 20000);
+    });
+
     it('repairs on the current base when only the previous shared check failed, without losing upstream edits', async () => {
       const at = projects();
       signed();
