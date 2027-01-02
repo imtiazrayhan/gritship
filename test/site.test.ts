@@ -325,6 +325,62 @@ describe('the docs', () => {
     expect(built).not.toContain('download the new version');
   });
 
+  it('names every service in each summary on the Services page', () => {
+    const html = read('docs/services/index.html');
+    const summaries = {
+      description: one(html, /<meta name="description" content="([^"]+)">/),
+      sharing: one(html, /<meta property="og:description" content="([^"]+)">/),
+      opening: one(html, /<p class="lede">(.*?)<\/p>/s),
+      agents: one(html, /<h2 id="who">.*?<ul>(.*?)<\/ul>/s),
+    };
+    const services = [
+      'PostHog',
+      'Stripe',
+      'Sentry',
+      'Google Search Console (Pulse)',
+      'GitHub',
+      'Gmail',
+      'browser checks',
+      'page speed',
+    ];
+    for (const [name, summary] of Object.entries(summaries)) {
+      for (const service of services) expect(summary, name).toContain(service);
+    }
+  });
+
+  it('keeps the agent summary consistent with the service details', () => {
+    const html = read('docs/services/index.html');
+    const section = (id: string) =>
+      one(html, new RegExp(`<h[23] id="${id}">(.*?)<h[23] `, 's')) ?? '';
+    const entries = all(section('who'), /<li>(.*?)<\/li>/gs).map((item) =>
+      item.replace(/<[^>]+>/g, ''),
+    );
+    const agent = (name: string) => entries.find((item) => item.startsWith(name + ' '));
+
+    expect(section('outcomes')).toMatch(/aggregate figures and goals.*through Radar/);
+    expect(agent('Radar')).toMatch(/product outcome findings.*PostHog, Stripe and Sentry/);
+    expect(section('experiments')).toMatch(/Radar receives.*flag keys and decisions/);
+    expect(agent('Radar')).toContain('up to three previous flag keys and decisions');
+    expect(section('browser')).toContain('observations can guide Radar');
+    expect(agent('Radar')).toContain('observations from browser checks');
+    expect(agent('Radar')).toContain('no Google Search Console data');
+
+    const opportunities = section('opportunities');
+    expect(opportunities).toContain('Turning off opportunities stops sharing with both agents');
+    expect(opportunities).toContain('does not give the AI the search term or key file');
+    expect(agent('Beacon')).toContain('leaves out the search term and key file');
+    for (const text of [opportunities, agent('Beacon')]) {
+      expect(text).toMatch(/URL, a task key.*numbers for the page and one unnamed query/);
+    }
+    for (const text of [opportunities, agent('Signal')]) {
+      expect(text).toMatch(/can receive the public URL alone.*a growing page/);
+    }
+    expect(section('pulse')).toContain('scheduled Helm round');
+    expect(section('outcomes')).toContain('Helm uses the observations to break ties');
+    expect(agent('Helm')).toContain('uses product outcomes and search priority to rank work');
+    expect(section('who')).not.toContain('Helm, Forge, Beacon and Signal get none of it');
+  });
+
   it('show the same list of pages on every page', () => {
     const unmarked = (page: string) => listOf(page).replace(' aria-current="page"', '');
     const first = unmarked('docs/index.html');

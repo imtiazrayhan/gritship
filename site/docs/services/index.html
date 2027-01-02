@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Services · GritShip docs</title>
-<meta name="description" content="How to let GritShip read GitHub and Gmail for your agents, what it reads there and what it never does, and which tasks then wait for you.">
+<meta name="description" content="How to set up PostHog, Stripe, Sentry, Google Search Console (Pulse), GitHub, Gmail, browser checks and page speed in GritShip, and which agent gets each.">
 <link rel="canonical" href="https://www.gritship.com/docs/services">
 <meta property="og:url" content="https://www.gritship.com/docs/services">
 <meta property="og:title" content="Services · GritShip docs">
-<meta property="og:description" content="How to let GritShip read GitHub and Gmail for your agents, what it reads there and what it never does, and which tasks then wait for you.">
+<meta property="og:description" content="How to set up PostHog, Stripe, Sentry, Google Search Console (Pulse), GitHub, Gmail, browser checks and page speed in GritShip, and which agent gets each.">
 <meta property="og:type" content="article">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#08121b">
@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Services</h1>
-      <p class="lede">A service is a place outside your product that holds something about it, such as GitHub or your mail. Each project has its own switches. New repositories start with GitHub on. Gmail needs your permission. Before a run of an agent, GritShip then reads there, and gives the agent what it read. GitHub and Gmail work this way. Pulse reads Google Search Console separately and keeps the results on your Mac. A third switch, page speed, asks no service. With it on, GritShip measures how fast your live page loads, for Radar.</p>
+      <p class="lede">Choose which services GritShip uses for each project. Connect PostHog, Stripe and Sentry to measure product outcomes. With Google Search Console (Pulse) connected, GritShip saves search totals on your Mac. If “Find opportunities for Beacon” is on, Pulse also looks for pages to improve. New repository projects start with GitHub on. Gmail stays off until you enable it for the project. Before each run, GritShip reads only the GitHub and Gmail data you allow that agent to see. On your Mac, GritShip runs browser checks and measures page speed for Radar. Browser checks start on for eligible public HTTPS pages. Page speed has its own switch.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#outcomes">Measure product outcomes</a>
@@ -242,9 +242,12 @@
 
       <h2 id="who">Which agent gets what</h2>
       <ul>
-        <li><strong><a href="/docs/tasks">Radar</a></strong> gets the failed runs and the alerts, in each run while GitHub is on, and <a href="#measured">the numbers of the live page</a> while page speed is on. It gets no issues and no mail, and it is not told that there are any. Forge can work on a task of Radar with no person in between, while <a href="/docs/tasks#give">Helm gives Forge tasks</a>. So Radar gets nothing there that a stranger can write.</li>
-        <li><strong><a href="/docs/your-agents">An agent of your own</a></strong> gets all three lists of GitHub when you turned on “Reads GitHub” for it, and the mails when you turned on “Reads Gmail”. It does not get the numbers of the live page.</li>
-        <li><strong>Helm, Forge, Beacon and Signal</strong> get none of it.</li>
+        <li><strong><a href="/docs/tasks">Radar</a></strong> gets failed GitHub Actions runs and open Dependabot alerts while GitHub is on. Radar can also receive <a href="#measured">page speed measurements</a> and observations from <a href="#browser">browser checks</a> when the corresponding check is on. On repo projects, Radar can receive selected <a href="#outcomes">product outcome findings</a> and goals from PostHog, Stripe and Sentry. For an authorized <a href="#experiments">PostHog experiment</a>, Radar can get the assigned feature flag key and up to three previous flag keys and decisions. It gets no GitHub issues, no Gmail mails and no Google Search Console data. Forge can work on a task of Radar with no person in between, while <a href="/docs/tasks#give">Helm gives Forge tasks</a>, so Radar gets nothing from GitHub issues or Gmail that a stranger can write.</li>
+        <li><strong><a href="/docs/tasks#beacon">Beacon</a></strong> can receive <a href="#opportunities">Google Search Console (Pulse) opportunities</a> during page reviews while “Find opportunities for Beacon” is on. For a matching page, Beacon gets the URL, a task key and the numbers for the page and one unnamed query. Pulse leaves out the search term and key file. It does not get PostHog, Stripe, Sentry, GitHub, Gmail, browser checks or page speed data.</li>
+        <li><strong><a href="/docs/signal">Signal</a></strong> can receive the public URL alone of a growing page from <a href="#opportunities">Pulse</a> while “Find opportunities for Beacon” is on, so it can prepare an outreach draft for that page. It receives no search terms, no click numbers and none of the other services.</li>
+        <li><strong><a href="/docs/tasks#helm">Helm</a></strong> checks PostHog, Stripe, Sentry and Google Search Console (Pulse) on schedule and uses <a href="#outcomes">product outcomes</a> and <a href="#pulse">search priority</a> to rank work, break ties and choose which agent or task leads next. Its AI jobs do not receive GitHub lists, Gmail mails, browser checks or page speed numbers.</li>
+        <li><strong><a href="/docs/your-agents">An agent of your own</a></strong> gets all three lists of GitHub when you turned on “Reads GitHub” for it, and the Gmail mails when you turned on “Reads Gmail”. It does not get PostHog, Stripe or Sentry outcomes, Google Search Console (Pulse) data, browser checks or page speed numbers.</li>
+        <li><strong><a href="/docs/tasks#forge">Forge</a></strong> gets none of these services directly: it works from the task on the board and the repository.</li>
       </ul>
       <p>The agents are told how to use the lists. They are to look in the code before they file a task about a failed run, because the list does not say whether it was repaired since. One update of a package is one task, also when it closes several alerts, and also when <a href="/docs/tasks#advisories">an advisory of the lockfile</a> is about the same fault. An issue or a mail is the word of the person who wrote it, and not yours. The agent is to look in the product whether it is right. Mail is private, so the agent is also told to write no name, no address and nothing else about a person from a mail into a task. These are instructions to an AI, and an AI can be wrong.</p>
 
