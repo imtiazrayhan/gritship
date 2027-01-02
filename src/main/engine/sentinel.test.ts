@@ -8349,6 +8349,59 @@ describe('a PR of GritShip whose task lost it', () => {
     expect(p.said()).toHaveLength(1);
   });
 
+  /** An older version pushed a correction and left it in the record as one that is still to go out. */
+  function pending(push: object = {}, before: object = {}, more: object = {}) {
+    const p = lost('grant');
+    const earlier = 'e'.repeat(40);
+    const correction = {
+      ...p.made,
+      at: later,
+      pushed: { ok: true, at: later, commit: p.row.head, base: 'main', ...push },
+      opened: undefined,
+      repair: {
+        repo: 'https://github.com/owner/demo',
+        added,
+        base: p.row.base,
+        tree: 'd'.repeat(40),
+        published: {
+          ...p.made,
+          pushed: { ok: true, at, commit: earlier, base: 'main' },
+          opened: { ok: true, at, number: 12, routed: earlier, ...before },
+        },
+      },
+      ...more,
+    };
+    p.put('board', { tasks: [{ ...own, forged: correction }] });
+    return p;
+  }
+
+  it('takes a correction that is on GitHub for the published version', async () => {
+    const p = pending();
+    await p.run();
+    expect(p.get().pulls[0]).toMatchObject({ managed: 'existing', task: { id: 1 } });
+    expect(p.saved()).toEqual({
+      ...p.made,
+      at: later,
+      pushed: { ok: true, at: later, commit: p.row.head, base: 'main' },
+      opened: { ok: true, at: later, number: 12, existing: p.row.head },
+    });
+    expect(p.said()).toHaveLength(1);
+  });
+
+  it.each<[string, object?, object?, object?]>([
+    ['its push names another commit', { commit: 'f'.repeat(40) }],
+    ['its push names another target', { base: 'next' }],
+    ['the record names another PR', {}, { number: 11 }],
+    ['the PR was closed', {}, { end: { as: 'closed', at } }],
+    ['it was cleared', {}, {}, { cleared: later }],
+  ])('leaves a pending correction alone when %s', async (_, push, before, more) => {
+    const p = pending(push, before, more);
+    const was = p.raw();
+    await p.tick();
+    expect(p.get().pulls[0]?.managed).toBeUndefined();
+    expect(p.raw()).toBe(was);
+  });
+
   it.each(['failed', 'draft'])(
     'takes the published version for the record when no local change stands in a folder (%s)',
     async (kind) => {
