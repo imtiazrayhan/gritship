@@ -118,6 +118,7 @@ function project(mode: Mode = 'assisted') {
       owner: false,
     })),
     merge: vi.fn<(pr: Revision) => Promise<string>>().mockResolvedValue(merged),
+    failed: vi.fn<ReturnType<typeof github>['failed']>(async () => []),
   };
   const io = {
     root,

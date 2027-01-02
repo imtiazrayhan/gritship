@@ -147,6 +147,18 @@ export interface Verdict {
   criteria?: CriterionReview[];
 }
 
+/** A check that failed on GitHub for the head of a pull request, as the worker that corrects it is
+ * told. All of it is text from outside. */
+export interface FailedCheck {
+  name: string;
+  /** The step of a job of GitHub Actions that failed. */
+  step?: string;
+  /** What GitHub says where no step tells it, such as why a job never started. */
+  note?: string;
+  /** What the step printed: all of it, or the beginning and the end. */
+  out?: string;
+}
+
 export interface Entry extends PullRequest {
   /** Next step for an enabled scheduler, before worker and project pauses. */
   next?:

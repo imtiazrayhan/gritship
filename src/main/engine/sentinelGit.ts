@@ -1,9 +1,9 @@
 // A fixed set of GitHub requests through the owner's gh. No branch, title or model
 // output is ever used as a command, URL, GraphQL selection or merge argument.
-import type { PullRequest, Revision } from '../../shared/sentinel';
+import type { FailedCheck, PullRequest, Revision } from '../../shared/sentinel';
 import { isRecord } from './ask';
 import { json } from './audit';
-import { isDate } from './board';
+import { isDate, printed, PRINTED } from './board';
 import { KNOWN } from './check';
 import { prose } from './diffGate';
 import { exec, halted } from './exec';
@@ -15,6 +15,8 @@ import { redact } from './redact';
 import { keepsAssertions } from './sentinelSettings';
 
 const LONG = 10_000_000;
+/** The end of the log of a job that is kept: the failed step, and the little that comes after it. */
+const LOG = 300_000;
 const invalid = () =>
   new Error('GitHub returned incomplete pull request data. Refresh to try again.');
 const count = (x: unknown): x is number =>
@@ -266,6 +268,83 @@ function billingOnly(rollup: unknown, head: string) {
     unavailable = true;
   }
   return unavailable;
+}
+
+// A request of its own, since only a correction needs it and it would make each list longer.
+const FAILED = `query($owner:String!,$name:String!,$number:Int!){
+  repository(owner:$owner,name:$name){
+    nameWithOwner
+    pullRequest(number:$number){ statusCheckRollup { commit { oid } contexts(first: 100) { nodes {
+      ... on StatusContext { context state description }
+      ... on CheckRun {
+        name databaseId conclusion title
+        checkSuite { app { databaseId slug } commit { oid } }
+        steps(first: 50) { nodes { name conclusion startedAt } }
+        annotations(first: 10) { nodes { annotationLevel message } }
+      }
+    } } } }
+  }
+}`;
+
+const nodesOf = (list: unknown) =>
+  isRecord(list) && Array.isArray(list.nodes) ? (list.nodes as unknown[]).filter(isRecord) : [];
+
+/** How a failed check ends. STALE is none: GitHub sets it when nobody reported for 14 days. */
+const FAILS = /^(?:FAILURE|ERROR|TIMED_OUT|CANCELLED|ACTION_REQUIRED|STARTUP_FAILURE)$/;
+
+/** The first checks that failed on a commit, each with the job whose log tells more. */
+function failures(row: unknown, head: string) {
+  const rollup = isRecord(row) && row.statusCheckRollup;
+  if (!isRecord(rollup) || !isRecord(rollup.commit) || rollup.commit.oid !== head) return [];
+  return nodesOf(rollup.contexts)
+    .filter((check) => FAILS.test(String(check.conclusion ?? check.state)))
+    .slice(0, 3)
+    .map((check) => {
+      const { databaseId: id } = check;
+      const actions = ofActions(check.checkSuite, head);
+      const step =
+        actions &&
+        nodesOf(check.steps).find(
+          (s) => s.conclusion === 'FAILURE' || s.conclusion === 'TIMED_OUT',
+        );
+      // Only GitHub itself says why it did not start a job, or why it ended one.
+      const ended =
+        actions && nodesOf(check.annotations).find((a) => a.annotationLevel === 'FAILURE');
+      const note = step
+        ? ''
+        : clean(ended ? ended.message : (check.title ?? check.description), 300);
+      const failed: FailedCheck = {
+        name: clean(check.name ?? check.context, 200),
+        ...(step && { step: clean(step.name, 200) }),
+        ...(note && { note }),
+      };
+      // The id of a check run of GitHub Actions is the one of its job.
+      return { failed, job: step && count(id) && id, began: step && step.startedAt };
+    });
+}
+
+/** What the failed step of a job printed, out of the log of the job. `began` is when that step
+ * began: one before it whose failure the workflow ignored ends in the log in the same way. */
+export function failedStep(log: string, began: unknown): string {
+  const since = typeof began === 'string' ? began.slice(0, 19) : '';
+  const rows = log.split('\n');
+  // A log that was cut begins with a part of a line, and a part of a secret has no form.
+  let start = 1;
+  let end = rows.length;
+  let after = true;
+  for (const [i, row] of rows.entries()) {
+    const [stamp = '', time = ''] = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\.\d+Z ?/.exec(row) ?? [];
+    const text = row.slice(stamp.length);
+    rows[i] = text;
+    if (text.startsWith('##[group]Run ')) {
+      start = i;
+      after = time >= since;
+    } else if (after && text.startsWith('##[error]Process completed with exit code')) {
+      end = i + 1;
+      break;
+    }
+  }
+  return printed(rows.slice(start, end).join('\n'), PRINTED);
 }
 
 function status(pr: Record<string, unknown>): PullRequest['merge'] {
@@ -610,18 +689,22 @@ export function github(repo: string, bin = find(), localChecks = false) {
   const to = target(repo);
   if (to.kind !== 'repo') throw invalid();
   const { owner, repo: name } = to;
-  async function api(args: string[], input?: string) {
+  async function text(args: string[], last: number, input?: string) {
     if (!bin) throw new Error('Install the GitHub CLI (gh) and sign in to review pull requests.');
     if (halted()) throw new Error('Sentinel was stopped.');
-    const did = await exec(bin, args, { ...START, last: LONG, input });
+    const did = await exec(bin, args, { ...START, last, input });
     if (did.code !== 0)
       throw new Error(
         did.code === 4
           ? 'Sign in with gh auth login first.'
           : 'GitHub could not confirm the request. Check access, repository rules and network, then refresh.',
       );
-    if (did.out.length >= LONG) throw invalid();
-    return json(did.out);
+    return did.out;
+  }
+  async function api(args: string[], input?: string) {
+    const out = await text(args, LONG, input);
+    if (out.length >= LONG) throw invalid();
+    return json(out);
   }
   async function query(which: Detail | Detail[] | null, after: string | null = null) {
     if (
@@ -789,6 +872,28 @@ export function github(repo: string, bin = find(), localChecks = false) {
         `repos/${owner}/${name}/compare/${pr.base}...${pr.head}?per_page=1`,
       ]);
       return comparison(result, pr, pins, verified, written);
+    },
+    /** The checks that failed on the head of a pull request, for the worker that corrects it: it has
+     * no way to ask GitHub. Without an answer there is none, and the worker goes on without it. */
+    async failed({ number, head }: Revision): Promise<FailedCheck[]> {
+      const unlessHalted = (error: unknown) => {
+        if (halted()) throw error;
+      };
+      const found: FailedCheck[] = [];
+      try {
+        const project = await ask(FAILED, { owner, name, number });
+        let logs = 0;
+        for (const { failed, job, began } of failures(project.pullRequest, head)) {
+          const path = job && logs++ < 2 && `repos/${owner}/${name}/actions/jobs/${job}/logs`;
+          const log =
+            path && (await text(['api', '--method', 'GET', path], LOG).catch(unlessHalted));
+          const out = log && failedStep(log, began);
+          found.push({ ...failed, ...(out && { out }) });
+        }
+      } catch (error) {
+        unlessHalted(error);
+      }
+      return found;
     },
     async merge(pr: Revision, method: PullRequest['method']) {
       if (

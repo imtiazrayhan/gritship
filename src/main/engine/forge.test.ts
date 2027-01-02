@@ -5402,6 +5402,7 @@ describe('the push', () => {
           remote: {
             view,
             list: async () => (merged.length ? [] : [await view()]),
+            failed: async () => [],
             diff: async () => ({ patch: 'Fix', owner: false }),
             merge: async (pr) => {
               merged.push(pr.head);
@@ -5889,6 +5890,7 @@ describe('the push', () => {
           remote: {
             view,
             list: async () => [await view()],
+            failed: async () => [],
             diff: async () => ({ patch: 'Fix', owner: false }),
             merge,
           },
@@ -11307,7 +11309,13 @@ describe('the commands of the site that Beacon names', () => {
       const result = await patrol('thing', {
         root: at.root,
         automatic: () => true,
-        remote: { view, list: async () => [await view()], diff, merge: async () => head },
+        remote: {
+          view,
+          list: async () => [await view()],
+          failed: async () => [],
+          diff,
+          merge: async () => head,
+        },
         review: async (_folder, pr) => ({
           ...{ at: new Date().toISOString(), by: 'codex', summary: 'A post', owner: false },
           findings: pr.head === head ? ['The number is wrong.'] : [],
